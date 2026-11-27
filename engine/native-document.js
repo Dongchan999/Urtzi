@@ -20,6 +20,8 @@ var nativeDocument = (function (engine) {
   }
   function open(html) { return useDocument(engine.loadDocument(html, { selectable:true,tableView:typeof UrtziChart!=='undefined'?UrtziChart.tableView:null })); }
   function openWord(json) { return useDocument(wordPages.open(JSON.parse(json))); }
+  // Start screen: the page is generated from host data (recent files, now) by start-page.js.
+  function openStart(json) { return open(UrtziStart.html(JSON.parse(json))); }
   function openText(source) {
     const next = engine.loadDocument('<body style="padding:24px;font-family:Malgun Gothic;line-height:1.65"></body>');
     next.plainText = source.replace(/\r\n?/g, '\n');
@@ -106,6 +108,12 @@ var nativeDocument = (function (engine) {
     }
     return JSON.stringify(best);
   }
+  // Link under a point (document coordinates), after table scrolling; '' when none.
+  function linkAt(x,y) {
+    const visible=[];
+    for (const source of commands) { if(!source.href) continue; const c=visibleCommand(source); if(c) visible.push(c); }
+    return engine.linkAt(visible,x,y) || '';
+  }
   function step() {
     if (doc.sections) return 0;
     const result = engine.solveStep(doc, { budget: 32, timeMs: 3 });
@@ -149,5 +157,5 @@ var nativeDocument = (function (engine) {
     }
     return JSON.stringify(tables);
   }
-  return { open, openText, openWord, imageSources, accessibleTables, layout, viewport, nearest, scrollTable, step, locate };
+  return { open, openStart, openText, openWord, imageSources, accessibleTables, layout, viewport, nearest, scrollTable, step, locate, linkAt };
 })(UrtziEngine);

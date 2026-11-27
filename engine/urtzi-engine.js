@@ -313,6 +313,8 @@
     cs.anchor = props.anchor || 'left';
     cs.strictOrder = props['flow-order'] === 'strict';
     cs.kin = props.kin || null;
+    // Link target: set on <a href>, inherited by everything inside it. Hosts decide what a click does.
+    cs.href = node.tag === 'a' && node.attrs.href ? String(node.attrs.href).trim() : (parentCs && parentCs.href) || null;
     cs.likes = props.likes ? props.likes.split(/[\s,]+/).filter(Boolean) : [];
     cs.avoids = props.avoids ? props.avoids.split(/[\s,]+/).filter(Boolean) : [];
     cs.kinPull = props['kin-pull'] !== undefined ? parseFloat(props['kin-pull']) || 0 : 0;
@@ -1620,6 +1622,7 @@ function skyTop(sk) { let m = 0; for (let i = 0; i < sk.length; i++) if (sk[i].t
           if (f.space && !opts.selectable && !f.deco) continue;
           const cmd = { t: 'text', x: x + f.x, y: y + ln.y + ln.lh / 2, text: f.text, font: f.font, color: f.color };
           if (opts.selectable && Number.isFinite(f.offset)) { cmd.offset = f.offset; cmd.width = f.w; cmd.lineHeight = ln.lh; }
+          if (f.cs && f.cs.href) { cmd.href = f.cs.href; cmd.width = f.w; cmd.lineHeight = ln.lh; }
           dl.push(cmd);
           if (f.deco && f.deco.indexOf('underline') >= 0 && !f.space) {
             dl.push({ t: 'line', x1: x + f.x, x2: x + f.x + f.w, y: y + ln.y + ln.lh / 2 + f.cs.fontSize * 0.55, color: f.color });
@@ -1631,6 +1634,8 @@ function skyTop(sk) { let m = 0; for (let i = 0; i < sk.length; i++) if (sk[i].t
     if (cs.background || cs.borderWidth) {
       dl.push({ t: 'rect', x, y, w: box.w, h: box.h, fill: cs.background, stroke: cs.borderWidth ? cs.borderColor : null, sw: cs.borderWidth, r: cs.radius });
     }
+    // A block-level <a> (a card, a tile) is clickable over its whole box, not only its glyphs.
+    if (cs.href && box.node && box.node.tag === 'a') dl.push({ t: 'link', x, y, w: box.w, h: box.h, href: cs.href });
     if (box.replaced && box.replaced.vector) {
       paintVector(box.replaced, x + cs.padding[3] + cs.borderWidth, y + cs.padding[0] + cs.borderWidth, dl);
     } else if (box.replaced && box.replaced.ref) {
@@ -2270,9 +2275,27 @@ function skyTop(sk) { let m = 0; for (let i = 0; i < sk.length; i++) if (sk[i].t
       moved, shared:shared.length, movedFraction:shared.length ? moved / shared.length : 0};
   }
 
+  // Topmost link under a point, in paint coordinates. Text links use their glyph box;
+  // block links (t:'link') their whole box. Commands clipped by a table only count
+  // inside the visible part. Returns null when the point is not on a link.
+  function linkAt(commands, px, py) {
+    for (let i = commands.length - 1; i >= 0; i--) {
+      const c = commands[i];
+      if (!c || !c.href) continue;
+      if (c.clipW > 0 && (px < c.clipX || px > c.clipX + c.clipW)) continue;
+      if (c.t === 'text') {
+        const half = (c.lineHeight || 0) / 2;
+        if (px >= c.x && px <= c.x + (c.width || 0) && py >= c.y - half && py <= c.y + half) return c.href;
+      } else if (c.t === 'link') {
+        if (px >= c.x && px <= c.x + c.w && py >= c.y && py <= c.y + c.h) return c.href;
+      }
+    }
+    return null;
+  }
+
   const Urtzi = {
     version: '0.4.1',translateCommand,tableWidths,
-    balanceSubtitle, layoutBoard,
+    balanceSubtitle, layoutBoard, linkAt,
     parseHTML, parseSheet, loadDocument, layoutDocument, paintDocument, walkBoxes,
     canvasMeasurer, attachedCtx, drawList, loadImages,
     solveStep, counters, createFeed,
