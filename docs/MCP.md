@@ -1,0 +1,57 @@
+# Urtzi MCP 서버 (mcp/urtzi-mcp.js)
+
+AI 에이전트가 Urtzi 엔진을 도구로 부를 수 있게 하는 MCP 서버입니다. 표준 입출력(stdio)으로 한 줄에 JSON-RPC 메시지 하나씩 주고받습니다. Node.js 18 이상만 있으면 되고 설치할 패키지는 없습니다.
+
+```
+node mcp/urtzi-mcp.js [--root <폴더>] [--max-bytes 2000000]
+```
+
+- `--root`: `path` 인수로 읽을 수 있는 폴더입니다. 기본값은 실행한 폴더이며, 바로가기·심볼릭 링크를 따라가도 이 폴더 밖은 읽지 않습니다.
+- `--max-bytes`: 파일과 직접 넘긴 문서의 최대 크기입니다.
+- 서버는 파일을 쓰지 않고, 네트워크에 연결하지 않으며, 문서 속 스크립트를 실행하지 않습니다.
+
+## 연결
+
+**Claude Desktop** — 설정의 `claude_desktop_config.json`에 추가합니다(경로는 압축을 푼 위치로 바꾸세요).
+
+```json
+{
+  "mcpServers": {
+    "urtzi": {
+      "command": "node",
+      "args": ["C:\\Users\\이름\\Desktop\\Urtzi_0.4.2_Windows\\mcp\\urtzi-mcp.js",
+               "--root", "C:\\Users\\이름\\Documents"]
+    }
+  }
+}
+```
+
+**Claude Code**
+
+```
+claude mcp add urtzi -- node /경로/mcp/urtzi-mcp.js --root /경로/문서폴더
+```
+
+## 도구
+
+| 도구 | 하는 일 | 주요 인수 |
+|---|---|---|
+| `urtzi_render` | 문서를 폭에 맞춰 배치하고 줄 상자·원문 위치·넘침·경고를 돌려줍니다(`urtzi.layout/1`). | `html`·`text`·`svg`·`path` 중 하나, `width`, `maxLines`(기본 300), `includeText` |
+| `urtzi_query` | 원문 위치의 글자 상자(`at`), 글귀의 화면 상자(`find`), 영역의 글(`region`), 넘친 곳(`overflow`) 중 하나를 묻습니다. | 문서 인수 + 질문 하나 |
+| `urtzi_board` | 카드를 균형 배치합니다(`urtzi.board/1`). 이전 결과와 관성, 핀을 넘길 수 있습니다. | `cards`, `width`, `options`, `explain` |
+| `urtzi_subtitle` | 대사가 폭을 넘으면 두 줄로 고르게 나눕니다. 조사 앞에서 끊지 않습니다. | `text`, `width`, `fontSize`, `twoLines` |
+| `urtzi_info` | 버전, 출력 형식, 지원하는 HTML·CSS·SVG 범위 | 없음 |
+
+결과는 사람이 읽을 수 있는 JSON 글(`content`)과 같은 내용의 구조화 결과(`structuredContent`)로 함께 옵니다. 잘못된 인수(폭이 음수, 폴더 밖 경로, 알 수 없는 인수 등)는 프로토콜 오류가 아니라 `isError: true` 결과로 돌아가서 모델이 고쳐 다시 부를 수 있습니다.
+
+## 같은 결과와 한계
+
+- 같은 입력이면 같은 JSON이 나옵니다. 평형 배치는 시간이 아닌 평가 횟수로 풀고, 글자 폭은 어느 호스트에서나 같은 근사 측정기를 씁니다(`measure.exact: false`). 실제 서체와는 줄바꿈 위치가 몇 글자 다를 수 있습니다.
+- DOCX·PDF는 Windows 앱에서만 읽습니다. 외부 CSS·외부 이미지·네트워크는 다루지 않습니다.
+- 계산은 요청마다 동기로 수행합니다. 매우 큰 문서나 수천 장의 보드는 응답이 느릴 수 있습니다.
+
+## 쓰임 예
+
+- "이 공지문 HTML이 360px 화면에서 넘치는 곳이 있는지 확인하고 고쳐 줘" → `urtzi_query`(`overflow: true`) → 수정 → 다시 확인
+- "이 대사 목록을 화면 폭 600px 자막으로 나눠 줘" → 대사마다 `urtzi_subtitle`
+- "메모 카드 20장을 주제별로 묶어 보드로 배치해 줘" → 모델이 kin을 정하고 `urtzi_board`

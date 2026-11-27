@@ -1,0 +1,241 @@
+#!/usr/bin/env node
+// Urtzi MCP server: lets AI agents call the layout engine as tools.
+// Transport: MCP stdio (one JSON-RPC 2.0 message per line). Node.js 18+, no packages.
+//
+//   node mcp/urtzi-mcp.js [--root <folder>] [--max-bytes 2000000]
+//
+// --root limits which files the `path` argument may read (default: current folder).
+// The server never writes files, opens network connections or runs page scripts.
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const readline = require('readline');
+const cli = require('../cli/urtzi.js');
+const E = require('../engine/urtzi-engine.js');
+
+const PROTOCOLS = ['2025-06-18', '2025-03-26', '2024-11-05'];
+const args = process.argv.slice(2);
+const opt = (name, fallback) => { const i = args.indexOf(name); return i >= 0 && i + 1 < args.length ? args[i + 1] : fallback; };
+const ROOT = fs.realpathSync(path.resolve(opt('--root', process.cwd())));
+const MAX_BYTES = Number(opt('--max-bytes', 2000000));
+const MAX_WIDTH = 20000;
+
+const INSTRUCTIONS = [
+  'Urtzi is a deterministic layout engine for a subset of HTML/CSS, SVG and plain text.',
+  'Use urtzi_render to see where every line of a document lands at a given width, which lines or tables overflow, and which SVG parts are unsupported.',
+  'Use urtzi_query to locate a source offset or a phrase on screen, or read the text inside a rectangle.',
+  'Use urtzi_board to place cards (id, w, h, kin) as a balanced board; urtzi_subtitle to split one line of dialogue into two balanced lines.',
+  'Widths come from an approximate, host-independent measure (measure.exact=false): line breaks can differ from a real font by a few characters.',
+  'Call urtzi_info for the supported HTML/CSS subset before writing a document for Urtzi.',
+].join(' ');
+
+// ------------------------------------------------------------------ inputs
+const sourceProps = {
+  html: { type: 'string', description: 'HTML document or fragment to lay out.' },
+  text: { type: 'string', description: 'Plain text; spaces, tabs and blank lines are kept.' },
+  svg: { type: 'string', description: 'One SVG element.' },
+  path: { type: 'string', description: 'File under the server root (.html .htm .svg .txt). Use instead of html/text/svg.' },
+  width: { type: 'number', description: 'Viewport width in CSS px (default 760).', minimum: 1, maximum: MAX_WIDTH },
+  readingWidth: { type: 'number', description: 'Reading column limit when the body has no width; 0 disables (default 760, like Urtzi.exe).', minimum: 0 },
+};
+
+function sourceOf(a) {
+  const given = ['html', 'text', 'svg', 'path'].filter((k) => a[k] != null);
+  if (given.length !== 1) throw fail('give exactly one of html, text, svg or path');
+  if (a.path != null) {
+    const full = path.resolve(ROOT, String(a.path));
+    let real;
+    try { real = fs.realpathSync(full); } catch (_) { throw fail('file not found under root: ' + a.path); }
+    if (real !== ROOT && !real.startsWith(ROOT + path.sep)) throw fail('path is outside the server root');
+    const st = fs.statSync(real);
+    if (!st.isFile()) throw fail('not a file: ' + a.path);
+    if (st.size > MAX_BYTES) throw fail('file is larger than ' + MAX_BYTES + ' bytes');
+    return cli.readSource(real);
+  }
+  const key = given[0], value = String(a[key]);
+  if (Buffer.byteLength(value, 'utf8') > MAX_BYTES) throw fail(key + ' is larger than ' + MAX_BYTES + ' bytes');
+  return cli.sourceFromText(value, key === 'text' ? 'txt' : key, 'inline.' + (key === 'text' ? 'txt' : key));
+}
+function layoutOpts(a) {
+  const width = a.width == null ? 760 : Number(a.width);
+  if (!(width > 0 && width <= MAX_WIDTH)) throw fail('width must be in 1..' + MAX_WIDTH);
+  const readingWidth = a.readingWidth == null ? 760 : Number(a.readingWidth);
+  if (!(readingWidth >= 0)) throw fail('readingWidth must be >= 0');
+  return { width, readingWidth };
+}
+function fail(message) { const e = new Error(message); e.toolError = true; return e; }
+
+// ------------------------------------------------------------------ tools
+const TOOLS = [
+  {
+    name: 'urtzi_render',
+    title: 'Lay out a document',
+    description: 'Lay out HTML, SVG or text at a width and return line boxes with source offsets, overflow and warnings (schema urtzi.layout/1). Deterministic: the same input always returns the same JSON.',
+    inputSchema: { type: 'object', properties: Object.assign({}, sourceProps, {
+      maxLines: { type: 'integer', description: 'Return at most this many lines (default 300); the rest are counted in stats.', minimum: 0, maximum: 20000 },
+      includeText: { type: 'boolean', description: 'Include the full source-order text (default false).' },
+    }), additionalProperties: false },
+    annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
+    run(a) {
+      const o = layoutOpts(a);
+      const out = cli.render(sourceOf(a), o).out;
+      const max = a.maxLines == null ? 300 : a.maxLines;
+      if (out.lines.length > max) { out.truncated = { lines: out.lines.length - max }; out.lines = out.lines.slice(0, max); }
+      if (!a.includeText) { out.textLength = out.text.length; delete out.text; }
+      return out;
+    },
+  },
+  {
+    name: 'urtzi_query',
+    title: 'Ask where text is',
+    description: 'One question about a laid-out document: `at` (UTF-16 source offset → character box), `find` (phrase → screen boxes, max 1000 hits), `region` ([x,y,w,h] → text inside, in source order) or `overflow` (true → lines and tables that exceed the width).',
+    inputSchema: { type: 'object', properties: Object.assign({}, sourceProps, {
+      at: { type: 'integer', minimum: 0 },
+      find: { type: 'string', minLength: 1 },
+      region: { type: 'array', items: { type: 'number' }, minItems: 4, maxItems: 4 },
+      overflow: { type: 'boolean' },
+    }), additionalProperties: false },
+    annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
+    run(a) {
+      const asked = ['at', 'find', 'region', 'overflow'].filter((k) => a[k] != null && a[k] !== false);
+      if (asked.length !== 1) throw fail('give exactly one of at, find, region or overflow');
+      const o = Object.assign(layoutOpts(a), { at: a.at, find: a.find, region: a.region, overflow: a.overflow });
+      const src = sourceOf(a);
+      return cli.query(cli.render(src, o), o);
+    },
+  },
+  {
+    name: 'urtzi_board',
+    title: 'Place cards on a board',
+    description: 'Balanced card placement (schema urtzi.board/1). Cards need a unique string id and w, h in px; kin groups attract, likes/avoids list kins to approach or keep away from. Pass the previous items back as options.previous with options.inertia to limit movement; options.pins fixes {id:{x,y}}.',
+    inputSchema: { type: 'object', required: ['cards'], properties: {
+      cards: { type: 'array', maxItems: 2000, items: { type: 'object', required: ['id', 'w', 'h'], properties: {
+        id: { type: 'string' }, w: { type: 'number', exclusiveMinimum: 0 }, h: { type: 'number', exclusiveMinimum: 0 },
+        kin: { type: 'string' }, likes: { type: 'array', items: { type: 'string' } }, avoids: { type: 'array', items: { type: 'string' } } } } },
+      width: { type: 'number', minimum: 1, maximum: MAX_WIDTH, description: 'Board width (default 900).' },
+      options: { type: 'object', properties: {
+        previous: { type: 'array' }, pins: { type: 'object' },
+        inertia: { type: 'number', minimum: 0 }, gap: { type: 'number', minimum: 0 }, pull: { type: 'number', minimum: 0 } } },
+      explain: { type: 'boolean', description: 'Add per-card cost breakdown.' },
+    }, additionalProperties: false },
+    annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
+    run(a) {
+      if (!Array.isArray(a.cards)) throw fail('cards must be an array');
+      if (a.cards.length > 2000) throw fail('at most 2000 cards');
+      const width = a.width == null ? 900 : Number(a.width);
+      if (!(width > 0 && width <= MAX_WIDTH)) throw fail('width must be in 1..' + MAX_WIDTH);
+      return cli.boardFrom({ cards: a.cards, options: a.options || {} }, { width, explain: !!a.explain });
+    },
+  },
+  {
+    name: 'urtzi_subtitle',
+    title: 'Balance a subtitle',
+    description: 'Keep a short line as is, or split a long line of dialogue into at most two lines of similar width, avoiding breaks before Korean particles and inside phrases. Returns lines and whether they fit the width.',
+    inputSchema: { type: 'object', required: ['text', 'width'], properties: {
+      text: { type: 'string', maxLength: 2000 },
+      width: { type: 'number', exclusiveMinimum: 0, maximum: MAX_WIDTH, description: 'Line width in px.' },
+      fontSize: { type: 'number', exclusiveMinimum: 0, description: 'Font size in px for the approximate measure (default 22).' },
+      twoLines: { type: 'boolean', description: 'Always split into two lines, even when one line fits (default false).' },
+    }, additionalProperties: false },
+    annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
+    run(a) {
+      if (typeof a.text !== 'string') throw fail('text must be a string');
+      const width = Number(a.width), size = a.fontSize == null ? 22 : Number(a.fontSize);
+      if (!(width > 0) || !(size > 0)) throw fail('width and fontSize must be positive');
+      const m = cli.approxMeasure(), font = '400 ' + size + 'px sans-serif';
+      const measure = (s) => m(font, s);
+      measure.clusters = m.clusters;
+      const r = E.balanceSubtitle(a.text, width, measure, { twoLines: !!a.twoLines });
+      return { schema: 'urtzi.subtitle/1', engine: E.version, measure: { kind: 'approx', exact: false, fontSize: size },
+        width, lines: r.lines, fits: r.fits, widths: r.lines.map((l) => Math.round(measure(l) * 100) / 100) };
+    },
+  },
+  {
+    name: 'urtzi_info',
+    title: 'What Urtzi supports',
+    description: 'Versions, output schemas and the supported HTML/CSS/SVG subset. Read this before writing a document for Urtzi.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
+    run() {
+      return {
+        engine: E.version, cli: cli.CLI_VERSION, schemas: [cli.SCHEMA, cli.BOARD_SCHEMA, 'urtzi.subtitle/1'],
+        inputs: ['html', 'svg', 'txt (UTF-8)'], notAvailable: ['DOCX and PDF (Windows host only)', 'network', 'page scripts', 'external CSS and images'],
+        html: 'headings, p, strong/b, em/i, ul/ol/li, br, img (embedded data), figure, table (colspan/rowspan), svg',
+        css: {
+          selectors: 'tag, .class, #id, *, descendant, child (>) ; <style> and style="" with !important',
+          units: 'px em rem pt',
+          properties: 'font-family font-size font-weight font-style line-height color text-align text-decoration margin(+sides, auto) padding border border-width border-color border-radius background width min-width max-width',
+          urtzi: 'layout: field | references | interactive-field ; kin ; want ; gap ; kin-pull ; order-pull ; height-pull ; flow-order ; text-wrap: balance ; table-layout: balance ; table-narrow: cards ; data-chart on <table> ; data-for on blocks inside layout:references',
+        },
+        svg: 'path (M L H V Q C Z, relative too), rect, circle, line, polyline, text, viewBox; no gradients, filters, masks, transforms, groups, CSS',
+        measure: 'approximate, host-independent character-class widths; measure.exact=false',
+        limits: { maxBytes: MAX_BYTES, maxWidth: MAX_WIDTH, root: ROOT },
+      };
+    },
+  },
+];
+
+// ------------------------------------------------------------------ JSON-RPC
+function send(msg) { process.stdout.write(JSON.stringify(msg) + '\n'); }
+function reply(id, result) { send({ jsonrpc: '2.0', id, result }); }
+function error(id, code, message) { send({ jsonrpc: '2.0', id: id === undefined ? null : id, error: { code, message } }); }
+
+function handle(msg) {
+  if (!msg || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string') {
+    if (msg && msg.id !== undefined && msg.method === undefined) return;   // a response to us; we send no requests
+    return error(msg && msg.id, -32600, 'invalid request');
+  }
+  const { id, method } = msg, params = msg.params || {};
+  const isNote = id === undefined;
+  switch (method) {
+    case 'initialize': {
+      const asked = params.protocolVersion;
+      return reply(id, {
+        protocolVersion: PROTOCOLS.includes(asked) ? asked : PROTOCOLS[0],
+        capabilities: { tools: { listChanged: false } },
+        serverInfo: { name: 'urtzi', title: 'Urtzi layout engine', version: cli.CLI_VERSION },
+        instructions: INSTRUCTIONS,
+      });
+    }
+    case 'notifications/initialized':
+    case 'notifications/cancelled':
+      return;
+    case 'ping':
+      return reply(id, {});
+    case 'tools/list':
+      return reply(id, { tools: TOOLS.map(({ run, ...t }) => t) });
+    case 'tools/call': {
+      const tool = TOOLS.find((t) => t.name === params.name);
+      if (!tool) return error(id, -32602, 'unknown tool: ' + params.name);
+      const a = params.arguments || {};
+      if (typeof a !== 'object' || Array.isArray(a)) return error(id, -32602, 'arguments must be an object');
+      const known = Object.keys(tool.inputSchema.properties);
+      const extra = Object.keys(a).filter((k) => !known.includes(k));
+      try {
+        if (extra.length) throw fail('unknown argument: ' + extra.join(', '));
+        const result = tool.run(a);
+        return reply(id, { content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result, isError: false });
+      } catch (e) {
+        // Tool-level failures go back to the model so it can correct the call.
+        const message = e.toolError || e.usage || e instanceof RangeError ? e.message : 'internal error: ' + e.message;
+        return reply(id, { content: [{ type: 'text', text: message }], isError: true });
+      }
+    }
+    default:
+      if (!isNote) error(id, -32601, 'method not found: ' + method);
+  }
+}
+
+if (require.main === module) {
+  const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+  rl.on('line', (line) => {
+    if (!line.trim()) return;
+    let msg;
+    try { msg = JSON.parse(line); } catch (_) { return error(null, -32700, 'parse error'); }
+    if (Array.isArray(msg)) return error(null, -32600, 'batches are not supported');
+    handle(msg);
+  });
+  rl.on('close', () => process.exit(0));
+  process.stderr.write('urtzi mcp ready, root ' + ROOT + '\n');
+}
+module.exports = { TOOLS, handle };

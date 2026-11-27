@@ -75,14 +75,22 @@ function loadMeasure(file) {
 }
 
 // ---------------------------------------------------------------- documents
-function readSource(file) {
-  const bytes = fs.readFileSync(file);
-  const ext = path.extname(file).toLowerCase();
+function typeOf(name) {
+  const ext = path.extname(name).toLowerCase();
   const type = ext === '.txt' ? 'txt' : ext === '.svg' ? 'svg' : (ext === '.html' || ext === '.htm') ? 'html' : null;
-  if (!type) throw usage('unsupported input ' + ext + ' (html, htm, svg, txt; DOCX/PDF need the Windows host)');
+  if (!type) throw usage('unsupported input ' + (ext || name) + ' (html, htm, svg, txt; DOCX/PDF need the Windows host)');
+  return type;
+}
+function sourceFromBytes(bytes, type, name) {
   let text = bytes.toString('utf8');
   if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
-  return { file, type, bytes: bytes.length, sha256: crypto.createHash('sha256').update(bytes).digest('hex'), text };
+  return { file: name, type, bytes: bytes.length, sha256: crypto.createHash('sha256').update(bytes).digest('hex'), text };
+}
+function readSource(file) { return sourceFromBytes(fs.readFileSync(file), typeOf(file), file); }
+// In-memory input (used by the MCP server): same bytes in, same JSON out.
+function sourceFromText(text, type, name) {
+  if (!['html', 'svg', 'txt'].includes(type)) throw usage('type must be html, svg or txt');
+  return sourceFromBytes(Buffer.from(String(text), 'utf8'), type, name || 'inline.' + type);
 }
 
 // Mirrors engine/native-document.js so the CLI and Urtzi.exe follow one path.
@@ -233,8 +241,8 @@ function query(r, opts) {
 }
 
 // ---------------------------------------------------------------- board
-function board(file, opts) {
-  const input = JSON.parse(fs.readFileSync(file, 'utf8'));
+function board(file, opts) { return boardFrom(JSON.parse(fs.readFileSync(file, 'utf8')), opts); }
+function boardFrom(input, opts) {
   const cards = Array.isArray(input) ? input : input.cards;
   if (!Array.isArray(cards)) throw usage('board input must be an array of cards or {cards:[...]}');
   for (const c of cards) if (typeof c.id !== 'string' || !(c.w > 0) || !(c.h > 0)) throw usage('each card needs string id, w > 0, h > 0');
@@ -303,4 +311,4 @@ if (require.main === module) {
     process.exit(e.usage ? 2 : 3);
   }
 }
-module.exports = { main, approxMeasure, SCHEMA, BOARD_SCHEMA };
+module.exports = { main, render, query, boardFrom, readSource, sourceFromText, typeOf, approxMeasure, usage, SCHEMA, BOARD_SCHEMA, CLI_VERSION };

@@ -1,8 +1,12 @@
-# Urtzi 0.4.1 · Windows Native Preview
+# Urtzi 0.4.2 · Windows Native Preview
 
 ## 명령줄 도구 (창 없이 JSON)
 
 `node cli/urtzi.js render 문서.html --width 760`은 창 없이 공통 엔진으로 배치해 줄 위치·원문 위치·넘침·경고를 JSON(`urtzi.layout/1`)으로 출력합니다. `query`로 원문 위치의 글자 상자(`--at`), 찾은 글자의 화면 상자(`--find`), 영역의 글(`--region`), 넘친 곳(`--overflow`)을 묻고, `board`로 카드 JSON의 보드 배치와 설명을 받습니다. Node.js 18 이상이면 Windows·macOS·Linux에서 같은 결과가 나옵니다. HTML·SVG·TXT를 읽으며 DOCX·PDF는 Windows 호스트 전용입니다. 기본 글자 폭은 어느 호스트에서나 같은 근사 측정기이므로 실제 서체의 줄바꿈과 다를 수 있습니다. 자세한 형식은 `docs/CLI.md`와 `schema/urtzi.layout-1.schema.json`에 있습니다.
+
+## AI 에이전트 연결 (MCP)
+
+`node mcp/urtzi-mcp.js --root <문서 폴더>`는 Claude 같은 AI 에이전트가 엔진을 도구로 부를 수 있게 하는 MCP 서버입니다. 문서 배치(`urtzi_render`), 위치 질의(`urtzi_query`), 보드 배치(`urtzi_board`), 자막 두 줄 균형(`urtzi_subtitle`), 지원 범위(`urtzi_info`)를 제공합니다. 명령줄 도구와 같은 결과를 내며 파일 쓰기·네트워크·스크립트 실행은 하지 않습니다. 연결 방법은 `docs/MCP.md`에 있습니다.
 
 ## 표와 차트
 
