@@ -1,4 +1,8 @@
-# Urtzi 0.4.0 · Windows Native Preview
+# Urtzi 0.4.1 · Windows Native Preview
+
+## 명령줄 도구 (창 없이 JSON)
+
+`node cli/urtzi.js render 문서.html --width 760`은 창 없이 공통 엔진으로 배치해 줄 위치·원문 위치·넘침·경고를 JSON(`urtzi.layout/1`)으로 출력합니다. `query`로 원문 위치의 글자 상자(`--at`), 찾은 글자의 화면 상자(`--find`), 영역의 글(`--region`), 넘친 곳(`--overflow`)을 묻고, `board`로 카드 JSON의 보드 배치와 설명을 받습니다. Node.js 18 이상이면 Windows·macOS·Linux에서 같은 결과가 나옵니다. HTML·SVG·TXT를 읽으며 DOCX·PDF는 Windows 호스트 전용입니다. 기본 글자 폭은 어느 호스트에서나 같은 근사 측정기이므로 실제 서체의 줄바꿈과 다를 수 있습니다. 자세한 형식은 `docs/CLI.md`와 `schema/urtzi.layout-1.schema.json`에 있습니다.
 
 ## 표와 차트
 
@@ -109,7 +113,7 @@ DOCX 가져오기의 목표는 본문과 자료를 읽기 편하게 배치하는
 
 ## 지원 범위
 
-Windows 10/11 데스크톱의 .NET Framework 4.8 및 시스템 Chakra.dll을 대상으로 합니다. 제목, 문단, 인라인 강조, 목록, 명시적 줄바꿈, 일부 CSS와 Urtzi의 `layout:field`를 지원합니다. 이 프리뷰는 한글·영문 가로쓰기에 맞춰져 있습니다. 양방향 텍스트 편집, 링크 탐색, 외부 CSS·이미지 로딩, 웹 페이지 스크립트, 폼 입력, 스크린리더용 문서 트리는 후속 범위입니다. 이미지는 엔진의 자리 표시로 나타납니다.
+Windows 10/11 데스크톱의 .NET Framework 4.8 및 시스템 Chakra.dll을 대상으로 합니다. 제목, 문단, 인라인 강조, 목록, 명시적 줄바꿈, 일부 CSS와 Urtzi의 `layout:field`를 지원합니다. 이 프리뷰는 한글·영문 가로쓰기에 맞춰져 있습니다. 양방향 텍스트 편집, 링크 탐색, 외부 CSS·이미지 로딩, 웹 페이지 스크립트, 폼 입력, 스크린리더용 문서 트리는 후속 범위입니다. HTML에 내장한 PNG·JPEG는 그림으로, 외부 이미지는 자리 표시로 나타납니다.
 
 ## 빌드와 검사
 

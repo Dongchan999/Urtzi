@@ -1,4 +1,4 @@
-/*! Urtzi Layout Engine · shared core 0.4.0
+/*! Urtzi Layout Engine · shared core 0.4.1
  * 브라우저의 DOM·CSS 레이아웃을 쓰지 않는 독립 파이프라인.
  *
  *   HTML ─parse→ DOM ─style→ 계산된 스타일 ─build→ 박스 트리
@@ -2133,6 +2133,7 @@ function skyTop(sk) { let m = 0; for (let i = 0; i < sk.length; i++) if (sk[i].t
       const p = old.get(a.id);
       return p ? Math.abs(a.x - p.x) + Math.abs(a.y - p.y) : 0;
     }
+    let spanL = new Float64Array(16), spanR = new Float64Array(16);
     const placed = [];
     for (const a of items) {
       if (!a.pinned) continue;
@@ -2164,12 +2165,72 @@ function skyTop(sk) { let m = 0; for (let i = 0; i < sk.length; i++) if (sk[i].t
       }
       const ox = a.x, oy = a.y;
       let bestX = ox, bestY = oy, best = keep ? score() : Infinity;
+      // Same candidates in the same order as a full scan. A candidate is skipped only
+      // when a lower bound on score() shows it cannot beat the current best:
+      //   score >= y + inertia*|y-last.y| + pull*sum|dy|  (row part)
+      //          + inertia*|x-last.x| + pull*sum|dx|     (column part)
+      // over attracting links; repulsion costs are nonnegative. Bounds are shrunk by a
+      // relative margin so rounding can never skip a candidate the full scan would take.
+      const attract = links.filter(l => l[1] > 0).map(l => l[0]);
+      const cy = attract.map(b => b.y + b.h / 2).sort((p, q) => p - q), cx = attract.map(b => b.x + b.w / 2);
+      const prefix = [0];
+      for (const c of cy) prefix.push(prefix[prefix.length - 1] + c);
+      // sum |v - c| over cy in O(log n); only used inside a bound with a margin
+      function spread(v) {
+        let lo = 0, hi = cy.length;
+        while (lo < hi) { const m = (lo + hi) >> 1; if (cy[m] < v) lo = m + 1; else hi = m; }
+        return Math.max(0, v * lo - prefix[lo] + (prefix[cy.length] - prefix[lo]) - v * (cy.length - lo));
+      }
+      const lastY = last ? last.y : null;
+      const moveX = last ? last.x : null;
+      const xsList = [], gx = [];
+      for (const x of xs) {
+        if (x < 0 || x + a.w > width + 1e-7) continue;
+        let g = moveX === null ? 0 : inertia * Math.abs(x - moveX);
+        for (const c of cx) g += pull * Math.abs(x + a.w / 2 - c);
+        xsList.push(x); gx.push(g);
+      }
+      let minG = Infinity, xMin = Infinity, xMax = -Infinity;
+      for (const x of xsList) { if (x < xMin) xMin = x; if (x > xMax) xMax = x; }
+      for (const g of gx) if (g < minG) minG = g;
+      const safe = v => v - Math.abs(v) * 1e-9 - 1e-6;
+      const byY = others.slice().sort((p, q) => p.y - q.y);
+      if (spanL.length < byY.length) { spanL = new Float64Array(byY.length * 2); spanR = new Float64Array(byY.length * 2); }
+      let tallest = 0;
+      for (const b of byY) if (b.h > tallest) tallest = b.h;
       for (const y of ys) {
         if (y < 0 || y > best) continue;
-        for (const x of xs) {
-          if (x < 0 || x + a.w > width + 1e-7) continue;
+        let gy = y + (lastY === null ? 0 : inertia * Math.abs(y - lastY)) + pull * spread(y + a.h / 2);
+        if (safe(gy + minG) >= best - 1e-7) continue;
+        // Cards that overlap this row in y (the vertical half of collides()).
+        let lo = 0, hi = byY.length;
+        const from = y - gap - tallest - 1;
+        while (lo < hi) { const m = (lo + hi) >> 1; if (byY[m].y < from) lo = m + 1; else hi = m; }
+        let k = 0;
+        for (let i = lo; i < byY.length; i++) {
+          const b = byY[i];
+          if (!(b.y < y + a.h + gap - 1e-7)) break;
+          if (y < b.y + b.h + gap - 1e-7) {
+            // x is blocked by b iff left < x < right; keep spans sorted by left (insertion sort)
+            const left = b.x - a.w - gap + 1e-7, right = b.x + b.w + gap - 1e-7;
+            let j = k++;
+            while (j > 0 && spanL[j - 1] > left) { spanL[j] = spanL[j - 1]; spanR[j] = spanR[j - 1]; j--; }
+            spanL[j] = left; spanR[j] = right;
+          }
+        }
+        // Fast path: when the union of the open spans contains every candidate, skip the row.
+        if (k && xsList.length) {
+          let R = spanR[0];
+          for (let i = 1; i < k && spanL[i] < R; i++) if (spanR[i] > R) R = spanR[i];
+          if (spanL[0] < xMin && R > xMax) continue;
+        }
+        for (let i = 0; i < xsList.length; i++) {
+          if (safe(gy + gx[i]) >= best - 1e-7) continue;
+          const x = xsList[i];
+          let hit = false;
+          for (let j = 0; j < k; j++) if (spanL[j] < x && x < spanR[j]) { hit = true; break; }
+          if (hit) continue;
           a.x = x; a.y = y;
-          if (others.some(b => collides(a,b))) continue;
           const cost = score();
           if (cost < best - 1e-7) { best = cost; bestX = x; bestY = y; }
         }
@@ -2210,7 +2271,7 @@ function skyTop(sk) { let m = 0; for (let i = 0; i < sk.length; i++) if (sk[i].t
   }
 
   const Urtzi = {
-    version: '0.4.0',translateCommand,tableWidths,
+    version: '0.4.1',translateCommand,tableWidths,
     balanceSubtitle, layoutBoard,
     parseHTML, parseSheet, loadDocument, layoutDocument, paintDocument, walkBoxes,
     canvasMeasurer, attachedCtx, drawList, loadImages,

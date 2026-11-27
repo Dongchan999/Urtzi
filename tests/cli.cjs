@@ -39,7 +39,7 @@ for (const width of [760, 320]) {
 }
 // Pinned: changes when the engine, the approximate measure table or the output format changes.
 const pinned = crypto.createHash('sha256').update(JSON.stringify(run('render', light, '--width', '760'))).digest('hex');
-assert.equal(pinned.slice(0, 16), 'f456b9abb62581c6', 'render output hash ' + pinned);
+assert.equal(pinned.slice(0, 16), 'e1c5023c3629e47a', 'render output hash ' + pinned);
 
 // 2. queries
 const find = run('query', light, '--find', '쉼표');
