@@ -24,4 +24,10 @@ E.layoutDocument(t,420,measure);assert.equal(box.h,h);
 assert.deepEqual(E.tableWidths([10,20],[30,60],60),[20,40]);
 const scroll=E.loadDocument(table.replace('table-narrow:cards',''),{selectable:true});
 E.layoutDocument(scroll,55,measure);assert(E.paintDocument(scroll).some(c=>c.t==='tableBar' && c.range>0));
+// Exact decimal steps: 0.001/5 is exactly 2e-4 and must choose a 2-unit step in every runtime.
+const tickText=(lo,hi)=>C.layout({type:'bar',categories:['a','b'],series:[{name:'s',values:[lo,hi]}],width:400,height:240},measure)
+  .commands.filter(c=>c.t==='text').map(c=>c.text).filter((t,i,a)=>i>=a.indexOf('0')).slice(0,6);
+assert.deepEqual(tickText(0,0.001),['0','0.0002','0.0004','0.0006','0.0008','0.0010']);
+assert.deepEqual(tickText(0,1000),['0','200','400','600','800','1000']);
+assert(!/Math\.(log|pow|exp)\b/.test(require('fs').readFileSync(require('path').join(__dirname,'../engine/urtzi-chart.js'),'utf8').replace(/\/\/.*$/mg,'')));
 console.log('PASS chart types, ticks, missing/negative data, grouping, source offsets, span geometry, narrow cards, scroll and resize');

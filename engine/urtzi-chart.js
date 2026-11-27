@@ -3,12 +3,22 @@
   'use strict';
   const colors=['#266b61','#b25b42','#4666a2','#9b7024','#795689','#4e7742','#a24869','#5d646b'];
   const font='400 12px Malgun Gothic';
+  // Decimal powers are found with exact integer powers and single IEEE operations only;
+  // Math.log and Math.pow are not required to round the same way in every JS engine.
+  function pow10(n) { let v=1; for(let i=0;i<n;i++) v*=10; return v; }   // exact up to 1e22
+  function decade(x) {            // floor(log10(x)) for finite x>0, without Math.log
+    let p=0;
+    if(x>=1) while(p<308 && x>=pow10(p+1)) p++;
+    else while(p>-323 && x*pow10(-p)<1) p--;
+    return p;
+  }
+  function scaleBy(x,p) { return p>=0 ? x/pow10(p) : x*pow10(-p); }
   function ticks(low,high,count) {
-    const ideal=Math.max(1e-300,(high-low || 1)/count), power=Math.floor(Math.log(ideal)/Math.LN10);
+    const ideal=Math.max(1e-300,(high-low || 1)/count), power=decade(ideal);
     let unit=1,exp=power;
-    const scaled=ideal/Math.pow(10,power);
+    const scaled=scaleBy(ideal,power);
     if(scaled>5) exp++; else if(scaled>2) unit=5; else if(scaled>1) unit=2;
-    const step=unit*Math.pow(10,exp);
+    const step=exp>=0 ? unit*pow10(exp) : unit/pow10(-exp);
     const first=Math.floor(low/step+1e-12),last=Math.max(first+1,Math.ceil(high/step-1e-12));
     function label(integer) {
       const sign=integer<0?'-':'',digits=String(Math.abs(integer));
