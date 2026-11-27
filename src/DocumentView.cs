@@ -1,0 +1,307 @@
+using System;
+using System.Collections.Generic;
+using System.Windows;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
+
+namespace Urtzi {
+    // Bounds over paint order let scrolling skip off-screen subtrees without
+    // changing stacking order when a card overlaps another background.
+    sealed class PaintIndex {
+        readonly Command[] items;
+        readonly double[] top,bottom;
+        public PaintIndex(Command[] commands) {
+            items=commands;
+            top=new double[4*items.Length+4]; bottom=new double[top.Length];
+            if(items.Length>0) Build(1,0,items.Length);
+        }
+        void Build(int n,int first,int end) {
+            if(end-first==1) {
+                var c=items[first];
+                if(c.svgClip!=null) {top[n]=c.svgClip[1];bottom[n]=top[n]+c.svgClip[3];return;}
+                if(c.t=="arc") {top[n]=c.cy-c.r-2*c.sw;bottom[n]=c.cy+c.r+2*c.sw;return;}
+                if(c.t=="path" && c.d!=null) {
+                    top[n]=Double.PositiveInfinity;bottom[n]=Double.NegativeInfinity;
+                    foreach(var op in c.d) for(int i=2;i<op.Length;i+=2) {
+                        double sy=Convert.ToDouble(op[i]);top[n]=Math.Min(top[n],sy-2*c.sw);bottom[n]=Math.Max(bottom[n],sy+2*c.sw);
+                    }
+                    return;
+                }
+                double half=c.t=="text" ? Math.Max(c.lineHeight/2,32) : 1;
+                top[n]=c.y-half; bottom[n]=c.y+Math.Max(c.h,half)+1;
+                return;
+            }
+            int mid=(first+end)/2;
+            Build(n*2,first,mid); Build(n*2+1,mid,end);
+            top[n]=Math.Min(top[n*2],top[n*2+1]); bottom[n]=Math.Max(bottom[n*2],bottom[n*2+1]);
+        }
+        public void Visit(double from,double to,Action<Command> visit) {
+            if(items.Length>0) Visit(1,0,items.Length,from,to,visit);
+        }
+        void Visit(int n,int first,int end,double from,double to,Action<Command> visit) {
+            if(bottom[n]<from || top[n]>to) return;
+            if(end-first==1) { visit(items[first]); return; }
+            int mid=(first+end)/2;
+            Visit(n*2,first,mid,from,to,visit); Visit(n*2+1,mid,end,from,to,visit);
+        }
+    }
+    sealed class DocumentView : FrameworkElement {
+        readonly Engine engine; readonly FontBook fonts;
+        readonly DispatcherTimer resize = new DispatcherTimer();
+        readonly DispatcherTimer solver = new DispatcherTimer(DispatcherPriority.Background);
+        readonly DispatcherTimer dragScroll = new DispatcherTimer();
+        readonly Brush selection;
+        Frame frame; PaintIndex paint;
+        double scroll,laidWidth=-1;
+        bool opened,dragging;
+        Command activeBar;
+        double grip;
+        int anchor,caret;
+        string searchTerm;
+        int match=-1;
+        public Action<double,double> ScrollChanged;
+        public Action<string> Report;
+        public DocumentView(Engine engine,FontBook fonts) {
+            this.engine=engine; this.fonts=fonts;
+            Focusable=true; ClipToBounds=true; Cursor=Cursors.IBeam; FocusVisualStyle=null;
+            LostKeyboardFocus+=delegate { SetFocusCue(false); };
+            selection=fonts.Color("#a6daef");
+            resize.Interval=TimeSpan.FromMilliseconds(30);
+            resize.Tick+=delegate { resize.Stop(); Guard(delegate { Reflow(true); }); };
+            solver.Interval=TimeSpan.FromMilliseconds(16);
+            solver.Tick+=delegate {
+                if(dragging) return;
+                Guard(delegate {
+                    int state=engine.Step();
+                    if((state & 1)!=0) Reflow(false);
+                    if((state & 2)==0) solver.Stop();
+                });
+            };
+            dragScroll.Interval=TimeSpan.FromMilliseconds(32);
+            dragScroll.Tick+=delegate {
+                var pos=Mouse.GetPosition(this);
+                if(pos.Y>=0 && pos.Y<=ActualHeight) return;
+                SetScroll(scroll+(pos.Y<0 ? Math.Max(-75,pos.Y) : Math.Min(75,pos.Y-ActualHeight)));
+                Drag(new Point(pos.X,Math.Max(0,Math.Min(ActualHeight,pos.Y))));
+            };
+            SizeChanged+=delegate { if(opened) { resize.Stop(); resize.Start(); } };
+            LostMouseCapture+=delegate { dragging=false; activeBar=null;dragScroll.Stop(); };
+            Unloaded+=delegate { resize.Stop();solver.Stop();dragScroll.Stop(); };
+        }
+        void Guard(Action a) { try { a(); } catch(Exception e) { solver.Stop(); resize.Stop(); if(Report!=null) Report(e.Message); } }
+        public void Open(string content,bool plainText=false) {
+            if(plainText) engine.OpenText(content); else engine.Open(content);
+            ResetDocument();
+        }
+        public void OpenWord(List<WordSection> sections) {
+            engine.OpenWord(sections);
+            ResetDocument();
+        }
+        void ResetDocument() {
+            var peer=System.Windows.Automation.Peers.UIElementAutomationPeer.FromElement(this) as ReaderPeer;
+            if(peer!=null)peer.Reset();
+            searchTerm=null; match=-1;
+            opened=true; anchor=caret=0; scroll=0; laidWidth=-1;
+            Reflow(true);
+        }
+        protected override System.Windows.Automation.Peers.AutomationPeer OnCreateAutomationPeer(){return new ReaderPeer(this,engine);}
+        void Reflow(bool restart) {
+            double width=Math.Max(1,Math.Floor(ActualWidth));
+            if(restart && laidWidth==width) { SetScroll(scroll); return; }
+            frame=engine.VisibleLayout(width,scroll,ActualHeight); laidWidth=width;
+            paint=new PaintIndex(frame.commands); SetScroll(scroll);
+            if(restart) solver.Start();
+        }
+        internal void RemeasureNow() { Reflow(true); }
+        internal void Stop() {
+            opened=false; resize.Stop(); solver.Stop(); dragScroll.Stop();
+        }
+        public void SetScroll(double y) {
+            double max=frame==null ? 0 : Math.Max(0,frame.height-ActualHeight);
+            scroll=Math.Max(0,Math.Min(max,y));
+            if(frame!=null && (scroll<frame.from || scroll+ActualHeight>frame.to)) {
+                frame=engine.Viewport(scroll,ActualHeight);
+                paint=new PaintIndex(frame.commands);
+            }
+            if(ScrollChanged!=null) ScrollChanged(scroll,max);
+            InvalidateVisual();
+        }
+        public double Scroll {get{return scroll;}}
+        public void Remember(ReadingPosition mark) {
+            if(frame==null) return;
+            mark.offset=-1; mark.fraction=scroll/Math.Max(1,frame.height-ActualHeight);
+            if(scroll<1 || mark.fraction>=.99999) return;
+            Command best=null;
+            foreach(var c in frame.commands) {
+                if(c.offset.HasValue && c.y>=scroll && c.y<=scroll+ActualHeight &&
+                    (best==null || c.y<best.y)) best=c;
+            }
+            if(best!=null) {mark.offset=best.offset.Value;mark.displacement=scroll-best.y;}
+        }
+        public void Restore(ReadingPosition mark) {
+            if(frame==null) return;
+            RemeasureNow();
+            double y=mark.offset<0 ? -1 : engine.Locate(mark.offset,false);
+            SetScroll(y<0 ? mark.fraction*Math.Max(0,frame.height-ActualHeight) : y+mark.displacement);
+        }
+        public bool FindText(string term,bool backwards,bool restart) {
+            string text=engine.Plain ?? "";
+            if(String.IsNullOrEmpty(term)) {searchTerm=null;match=-1;anchor=caret;InvalidateVisual();return false;}
+            bool again=!restart && searchTerm==term && match>=0;
+            int start=again ? (backwards ? match-1 : match+term.Length) : (backwards ? text.Length-1 : 0);
+            const StringComparison cmp=StringComparison.OrdinalIgnoreCase;
+            int index=backwards ? (start>=0 ? text.LastIndexOf(term,start,cmp) : -1) :
+                text.IndexOf(term,Math.Min(start,text.Length),cmp);
+            if(index<0 && again) index=backwards ? text.LastIndexOf(term,cmp) : text.IndexOf(term,cmp);
+            searchTerm=term;match=index;
+            if(index<0) {anchor=caret;InvalidateVisual();return false;}
+            anchor=index;caret=index+term.Length;
+            double y=engine.Locate(index,true);
+            if(y>=0) {
+                if(y<scroll+12 || y>scroll+ActualHeight-12) SetScroll(y-ActualHeight*.35);
+                frame=engine.Viewport(scroll,ActualHeight);paint=new PaintIndex(frame.commands);
+            }
+            InvalidateVisual();return true;
+        }
+        protected override void OnRender(DrawingContext dc) {
+            string background=frame!=null && frame.commands.Length>0 ? frame.commands[0].color : null;
+            dc.DrawRectangle(fonts.Color(background) ?? Brushes.White,null,new Rect(RenderSize));
+            if(paint==null) return;
+            dc.PushTransform(new TranslateTransform(0,-scroll));
+            paint.Visit(scroll,scroll+ActualHeight,delegate(Command c) {
+                if(c.clipW>0) dc.PushClip(new RectangleGeometry(new Rect(c.clipX,scroll,c.clipW,ActualHeight)));
+                if(c.svgClip!=null) dc.PushClip(new RectangleGeometry(new Rect(c.svgClip[0],c.svgClip[1],c.svgClip[2],c.svgClip[3])));
+                switch(c.t) {
+                    case "path": case "arc": VectorDrawing.Draw(dc,c,fonts);break;
+                    case "image":
+                        System.Windows.Media.Imaging.BitmapSource image;
+                        string key=c.@ref ?? c.key ?? "";
+                        var area=new Rect(c.x,c.y,c.w,c.h);
+                        if(engine.Images.TryGetValue(key,out image)) dc.DrawImage(image,area);
+                        else {
+                            dc.PushClip(new RectangleGeometry(area));dc.DrawRectangle(fonts.Color("#fff1d3"),null,area);
+                            var missing=fonts.Run("400 12px Malgun Gothic","이미지 없음 · "+key,"#683c13");
+                            dc.DrawText(missing,new Point(c.x+4,c.y+(c.h-missing.Height)/2));dc.Pop();
+                        }
+                        break;
+                    case "tableBar":
+                        dc.DrawRectangle(fonts.Color("#e6ebeb"),null,new Rect(c.x,c.y,c.w,c.h));
+                        double thumb=Thumb(c);
+                        dc.DrawRoundedRectangle(fonts.Color("#7b9290"),null,new Rect(c.x+c.shift/c.range*(c.w-thumb),c.y+2,thumb,c.h-4),3,3);
+                        break;
+                    case "rect":
+                        var stroke=fonts.Color(c.stroke);
+                        dc.DrawRoundedRectangle(fonts.Color(c.fill),stroke==null ? null : new Pen(stroke,Math.Max(0,c.sw)),
+                            new Rect(c.x,c.y,Math.Max(0,c.w),Math.Max(0,c.h)),Math.Max(0,c.r),Math.Max(0,c.r)); break;
+                    case "line":
+                        dc.DrawLine(new Pen(fonts.Color(c.color),1),new Point(c.x1,c.y),new Point(c.x2,c.y)); break;
+                    case "leader":
+                        var pen=new Pen(fonts.Color(c.color),1);
+                        if(c.pattern=="dot" || c.pattern=="middleDot") pen.DashStyle=DashStyles.Dot;
+                        else if(c.pattern=="hyphen") pen.DashStyle=DashStyles.Dash;
+                        dc.DrawLine(pen,new Point(c.x1,c.y),new Point(c.x2,c.y)); break;
+                    case "text":
+                        if(c.offset.HasValue) {
+                            int from=Math.Max(0,Math.Min(anchor,caret)-c.offset.Value);
+                            int to=Math.Min(c.text.Length,Math.Max(anchor,caret)-c.offset.Value);
+                            if(to>from) {
+                                double left=fonts.Prefix(c,from),right=fonts.Prefix(c,to);
+                                dc.DrawRectangle(selection,null,new Rect(c.x+left,c.y-c.lineHeight/2,Math.Max(0,right-left),c.lineHeight));
+                            }
+                        }
+                        if(c.text!=" ") {
+                            var run=fonts.Run(c.font,c.text,c.color);
+                            dc.DrawText(run,new Point(c.x,c.y-(c.baseline=="alphabetic" ? run.Baseline : run.Height/2)));
+                        }
+                        break;
+                }
+                if(c.svgClip!=null) dc.Pop();
+                if(c.clipW>0) dc.Pop();
+            });
+            dc.Pop();
+            if(showFocusCue && ActualWidth>4 && ActualHeight>4)
+                dc.DrawRectangle(null,new Pen(SystemColors.HighlightBrush,1){DashStyle=DashStyles.Dot},new Rect(2,2,ActualWidth-4,ActualHeight-4));
+        }
+        bool showFocusCue;
+        internal void SetFocusCue(bool visible) {
+            if(showFocusCue==visible) return;
+            showFocusCue=visible; InvalidateVisual();
+        }
+        public int Hit(Point local) {
+            if(frame==null) return 0;
+            double y=local.Y+scroll, bestY=double.PositiveInfinity,bestX=double.PositiveInfinity;
+            Command best=null;
+            Action<Command> consider=delegate(Command c) {
+                if(!c.offset.HasValue) return;
+                if(c.clipW>0 && (local.X<c.clipX || local.X>c.clipX+c.clipW)) return;
+                double dy=Math.Max(0,Math.Abs(c.y-y)-c.lineHeight/2);
+                double dx=Math.Max(0,Math.Max(c.x-local.X,local.X-c.x-c.width));
+                if(dy<bestY || (dy==bestY && dx<bestX)) {bestY=dy; bestX=dx; best=c;}
+            };
+            paint.Visit(y-48,y+48,consider);
+            if(best==null || bestY>0) best=engine.Nearest(local.X,y);
+            return best==null ? 0 : best.offset.Value+fonts.Nearest(best,local.X-best.x);
+        }
+        public void Begin(Point p,bool extend) { caret=Hit(p); if(!extend) anchor=caret; InvalidateVisual(); }
+        public void Drag(Point p) { caret=Hit(p); InvalidateVisual(); }
+        public string Selected {
+            get { return engine.Plain==null ? "" : engine.Plain.Substring(Math.Min(anchor,caret),Math.Abs(anchor-caret)); }
+        }
+        public void SelectAll() { anchor=0; caret=(engine.Plain ?? "").Length; InvalidateVisual(); }
+        public void Copy(Action<string> write) {
+            string text=Selected;
+            if(text.Length==0) return;
+            try { write(text.Replace("\n","\r\n")); if(Report!=null) Report("선택한 글을 복사했습니다."); }
+            catch(System.Runtime.InteropServices.ExternalException) { if(Report!=null) Report("클립보드가 사용 중입니다. 다시 복사해 주세요."); }
+        }
+        static double Thumb(Command c) {return Math.Min(c.w,Math.Max(18,c.w*c.w/(c.w+c.range)));}
+        Command TableAt(Point p,bool barOnly) {
+            Command result=null;
+            if(paint==null) return null;
+            double y=p.Y+scroll;
+            paint.Visit(y,y,delegate(Command c) {
+                if(c.table==0 || c.range<=0 || y<c.y || y>c.y+c.h) return;
+                double x=c.t=="tableBar" ? c.x : c.clipX, w=c.t=="tableBar" ? c.w : c.clipW;
+                if((!barOnly || c.t=="tableBar") && p.X>=x && p.X<=x+w) result=c;
+            });
+            return result;
+        }
+        internal void MoveTable(Command c,double x) {
+            engine.ScrollTable(c.table,Math.Max(0,Math.Min(c.range,x)));
+            frame=engine.Viewport(scroll,ActualHeight); paint=new PaintIndex(frame.commands); InvalidateVisual();
+        }
+        void DragBar(double x) {
+            MoveTable(activeBar,(x-activeBar.x-grip)*activeBar.range/Math.Max(1,activeBar.w-Thumb(activeBar)));
+        }
+        protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e) {
+            base.OnMouseLeftButtonDown(e); Focus();
+            var point=e.GetPosition(this); activeBar=TableAt(point,true);
+            if(activeBar!=null) {
+                double thumb=Thumb(activeBar),delta=point.X-activeBar.x-activeBar.shift/activeBar.range*(activeBar.w-thumb);
+                grip=delta>=0 && delta<=thumb ? delta : thumb/2;
+                CaptureMouse(); DragBar(point.X); e.Handled=true; return;
+            }
+            Begin(point,(Keyboard.Modifiers & ModifierKeys.Shift)!=0);
+            dragging=CaptureMouse(); if(dragging) dragScroll.Start(); e.Handled=true;
+        }
+        protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); if(activeBar!=null) DragBar(e.GetPosition(this).X); else if(dragging) Drag(e.GetPosition(this)); }
+        protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e) {
+            base.OnMouseLeftButtonUp(e);
+            if(activeBar!=null) {DragBar(e.GetPosition(this).X); ReleaseMouseCapture();activeBar=null;e.Handled=true;}
+            else if(dragging) {Drag(e.GetPosition(this)); ReleaseMouseCapture(); e.Handled=true;}
+        }
+        protected override void OnMouseWheel(MouseWheelEventArgs e) {
+            var c=(Keyboard.Modifiers & ModifierKeys.Shift)!=0 ? TableAt(e.GetPosition(this),false) : null;
+            if(c!=null) MoveTable(c,c.shift-e.Delta*.7); else SetScroll(scroll-e.Delta*.7);
+            e.Handled=true;
+        }
+        public bool Navigate(Key k) {
+            switch(k) {
+                case Key.Home: SetScroll(0); break; case Key.End: SetScroll(double.MaxValue); break;
+                case Key.PageUp:SetScroll(scroll-ActualHeight+30); break; case Key.PageDown:SetScroll(scroll+ActualHeight-30); break;
+                case Key.Up:SetScroll(scroll-32);break; case Key.Down:SetScroll(scroll+32);break; default:return false;
+            } return true;
+        }
+    }
+}

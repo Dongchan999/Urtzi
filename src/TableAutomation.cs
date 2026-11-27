@@ -1,0 +1,66 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Automation.Peers;
+using System.Windows.Automation.Provider;
+using System.Windows.Controls;
+
+namespace Urtzi {
+    public class AccessibleCell { public string text;public int row,col,span,depth;public bool header,rowHeader; }
+    public class AccessibleTable { public string name;public int rows,cols;public AccessibleCell[] cells; }
+    sealed class ReaderPeer:FrameworkElementAutomationPeer {
+        readonly Engine engine;
+        List<AutomationPeer> tables;
+        internal ReaderPeer(DocumentView owner,Engine e):base(owner){engine=e;}
+        internal void Reset(){tables=null;InvalidatePeer();}
+        protected override string GetClassNameCore(){return "UrtziDocument";}
+        protected override AutomationControlType GetAutomationControlTypeCore(){return AutomationControlType.Document;}
+        protected override string GetNameCore(){return "읽기 문서";}
+        protected override List<AutomationPeer> GetChildrenCore(){
+            if(tables==null)tables=engine.Tables().Select(t=>(AutomationPeer)new GridPeer(t)).ToList();
+            return tables;
+        }
+    }
+    sealed class GridPeer:FrameworkElementAutomationPeer,ITableProvider {
+        readonly AccessibleTable table;
+        readonly List<CellPeer> cells;
+        internal GridPeer(AccessibleTable t):base(new Grid()){
+            table=t;cells=t.cells.Select(c=>new CellPeer(this,c)).ToList();
+        }
+        protected override List<AutomationPeer> GetChildrenCore(){return cells.Cast<AutomationPeer>().ToList();}
+        protected override string GetClassNameCore(){return "Table";}
+        protected override string GetNameCore(){return table.name;}
+        protected override AutomationControlType GetAutomationControlTypeCore(){return AutomationControlType.Table;}
+        public override object GetPattern(PatternInterface p){return p==PatternInterface.Table || p==PatternInterface.Grid?this:base.GetPattern(p);}
+        public int RowCount{get{return table.rows;}} public int ColumnCount{get{return table.cols;}}
+        public RowOrColumnMajor RowOrColumnMajor{get{return RowOrColumnMajor.RowMajor;}}
+        public IRawElementProviderSimple GetItem(int row,int column){
+            if(row<0||row>=RowCount||column<0||column>=ColumnCount)throw new ArgumentOutOfRangeException();
+            var c=cells.FirstOrDefault(p=>row>=p.Row && row<p.Row+p.RowSpan && column>=p.Column && column<p.Column+p.ColumnSpan);
+            return c==null?null:ProviderFromPeer(c);
+        }
+        internal IRawElementProviderSimple[] Headers(bool row,int index){
+            return cells.Where(p=>p.Data.header && p.Data.rowHeader==row && (index<0 ||
+                (row?index>=p.Row && index<p.Row+p.RowSpan:index>=p.Column && index<p.Column+p.ColumnSpan)))
+                .Select(p=>ProviderFromPeer(p)).ToArray();
+        }
+        public IRawElementProviderSimple[] GetColumnHeaders(){return Headers(false,-1);}
+        public IRawElementProviderSimple[] GetRowHeaders(){return Headers(true,-1);}
+    }
+    sealed class CellPeer:FrameworkElementAutomationPeer,ITableItemProvider {
+        readonly GridPeer grid;
+        internal readonly AccessibleCell Data;
+        internal CellPeer(GridPeer p,AccessibleCell c):base(new TextBlock()){grid=p;Data=c;}
+        protected override string GetClassNameCore(){return "TableCell";}
+        protected override string GetNameCore(){return Data.text;}
+        protected override AutomationControlType GetAutomationControlTypeCore(){return Data.header?AutomationControlType.HeaderItem:AutomationControlType.DataItem;}
+        public override object GetPattern(PatternInterface p){return p==PatternInterface.TableItem || p==PatternInterface.GridItem?this:base.GetPattern(p);}
+        public int Row{get{return Data.row;}} public int Column{get{return Data.col;}}
+        public int RowSpan{get{return Data.depth;}} public int ColumnSpan{get{return Data.span;}}
+        public IRawElementProviderSimple ContainingGrid{get{return ProviderFromPeer(grid);}}
+        public IRawElementProviderSimple[] GetColumnHeaderItems(){return grid.Headers(false,Column);}
+        public IRawElementProviderSimple[] GetRowHeaderItems(){return grid.Headers(true,Row);}
+    }
+}

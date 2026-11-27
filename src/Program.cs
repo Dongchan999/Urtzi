@@ -1,0 +1,208 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Threading.Tasks;
+using System.Threading;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
+using Microsoft.Win32;
+
+namespace Urtzi {
+    sealed partial class Reader : Window {
+        readonly FontBook fonts=new FontBook();
+        readonly DocumentView view; readonly Engine engine;
+        readonly ScrollBar bar=new ScrollBar();
+        readonly TextBlock status=new TextBlock(),label=new TextBlock();
+        bool updatingBar;
+        readonly Button encodingButton=new Button {Visibility=Visibility.Collapsed,Margin=new Thickness(4),Padding=new Thickness(6,2,6,2)};
+        byte[] currentTextBytes;
+        string currentName;
+        int openRequest;
+        CancellationTokenSource extracting;
+        Task pdfTask;
+        readonly Button cancelPdf=new Button { Content="취소",Visibility=Visibility.Collapsed,Margin=new Thickness(4) };
+        public Reader(string path) {
+            Title="Urtzi · 문서 읽기"; Width=850; Height=760; MinWidth=290; MinHeight=240;
+            FontFamily=new FontFamily("Malgun Gothic"); WindowStartupLocation=WindowStartupLocation.CenterScreen;
+            engine=new Engine(fonts); view=new DocumentView(engine,fonts);
+            var frame=new DockPanel(); Content=frame;
+            KeyboardNavigation.SetTabNavigation(frame,KeyboardNavigationMode.Cycle);
+            var tools=new DockPanel {Background=fonts.Color("#204b4a"),LastChildFill=true};
+            DockPanel.SetDock(tools,Dock.Top); frame.Children.Add(tools);
+            var open=new Button {Content="열기…",ToolTip="문서 열기 (Ctrl+O)",Margin=new Thickness(6),Padding=new Thickness(10,2,10,2)};
+            open.Click+=delegate { Choose(); }; DockPanel.SetDock(open,Dock.Right); tools.Children.Add(open);
+            cancelPdf.Click+=delegate { CancelExtraction(); }; DockPanel.SetDock(cancelPdf,Dock.Right); tools.Children.Add(cancelPdf);
+            DockPanel.SetDock(encodingButton,Dock.Right); tools.Children.Add(encodingButton);
+            var encodings=new ContextMenu();
+            foreach(int code in new[]{0,65001,949}) {
+                int selectedCode=code;
+                var item=new MenuItem {Header=code==0 ? "자동 판별" : code==949 ? "CP949" : "UTF-8"};
+                item.Click+=delegate { try { ShowText(currentTextBytes,currentName,selectedCode); } catch(Exception e) { MessageBox.Show(this,e.Message,"인코딩을 적용할 수 없습니다"); } };
+                encodings.Items.Add(item);
+            }
+            encodingButton.Click+=delegate { encodings.PlacementTarget=encodingButton; encodings.Placement=PlacementMode.Bottom; encodings.IsOpen=true; };
+            var brand=new TextBlock {Text="Urtzi",FontFamily=new FontFamily("Georgia"),FontSize=23,Foreground=Brushes.White,Margin=new Thickness(12,5,14,5)};
+            DockPanel.SetDock(brand,Dock.Left); tools.Children.Add(brand);
+            label.Foreground=fonts.Color("#d0e3dd"); label.VerticalAlignment=VerticalAlignment.Center;label.TextTrimming=TextTrimming.CharacterEllipsis; tools.Children.Add(label);
+            AddReadingTools(frame);
+            status.Margin=new Thickness(10,4,10,4); status.FontSize=12; status.TextTrimming=TextTrimming.CharacterEllipsis;
+            DockPanel.SetDock(status,Dock.Bottom); frame.Children.Add(status);
+            bar.Orientation=Orientation.Vertical;bar.Width=16; bar.SmallChange=32; bar.Focusable=false;
+            DockPanel.SetDock(bar,Dock.Right); frame.Children.Add(bar);
+            var stage=new Grid();stage.Children.Add(view);stage.Children.Add(paperScroll);frame.Children.Add(stage);
+            view.ScrollChanged=delegate(double y,double max) {
+                updatingBar=true;bar.Maximum=max; bar.ViewportSize=view.ActualHeight; bar.LargeChange=Math.Max(1,view.ActualHeight-30);
+                bar.Value=y; bar.IsEnabled=max>0; updatingBar=false;
+            };
+            bar.ValueChanged+=delegate { if(!updatingBar) view.SetScroll(bar.Value); };
+            view.Report=delegate(string msg) { status.Text=msg; };
+            var menu=new ContextMenu(); var copy=new MenuItem {Header="복사",InputGestureText="Ctrl+C"};
+            copy.Click+=delegate { view.Copy(Clipboard.SetText); }; menu.Items.Add(copy);
+            var all=new MenuItem {Header="모두 선택",InputGestureText="Ctrl+A"};
+            all.Click+=delegate { view.SelectAll(); }; menu.Items.Add(all);
+            menu.Opened+=delegate {copy.IsEnabled=view.Selected.Length>0;}; view.ContextMenu=menu;
+            Loaded+=delegate { LoadExample(); if(path!=null) ReadFile(path); else view.Focus(); };
+            Closed+=delegate {
+                SaveReading();openRequest++; CancelExtraction();
+                if(pdfTask!=null) try {pdfTask.Wait(1500);} catch(AggregateException) {}
+                view.Stop(); engine.Dispose();
+            };
+            AllowDrop=true;
+            DragOver+=delegate(object sender,DragEventArgs e) { e.Effects=e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None; e.Handled=true; };
+            Drop+=delegate(object sender,DragEventArgs e) { var files=e.Data.GetData(DataFormats.FileDrop) as string[]; if(files!=null && files.Length>0) ReadFile(files[0]); };
+            PreviewMouseDown+=delegate {view.SetFocusCue(false);};
+            PreviewMouseMove+=delegate {view.SetFocusCue(false);};
+            PreviewMouseWheel+=delegate(object sender,MouseWheelEventArgs e) {
+                view.SetFocusCue(false);
+                if((Keyboard.Modifiers & ModifierKeys.Control)!=0) {
+                    ChangeZoom(zoom*(e.Delta>0 ? 1.1 : 1/1.1));e.Handled=true;
+                }
+            };
+            PreviewKeyDown+=delegate(object sender,KeyEventArgs e) {
+                if(ReadingKey(e)) return;
+                if(e.Key==Key.Escape && extracting!=null) {CancelExtraction(); e.Handled=true; return;}
+                if(e.Key==Key.Tab && (Keyboard.Modifiers & ~ModifierKeys.Shift)==0) {
+                    var focus=Keyboard.FocusedElement as UIElement;
+                    if(focus!=null && focus.MoveFocus(new TraversalRequest(Keyboard.Modifiers==ModifierKeys.Shift ? FocusNavigationDirection.Previous : FocusNavigationDirection.Next))) {
+                        view.SetFocusCue(view.IsKeyboardFocused); e.Handled=true;
+                    }
+                    return;
+                }
+                if((Keyboard.Modifiers & ModifierKeys.Control)!=0) {
+                    if(e.Key==Key.O) Choose();
+                    else if(e.Key==Key.A) view.SelectAll();
+                    else if(e.Key==Key.C) view.Copy(Clipboard.SetText);
+                    else return;
+                    e.Handled=true;
+                } else if(view.Navigate(e.Key)) e.Handled=true;
+            };
+        }
+        void Choose() {
+            var dialog=new OpenFileDialog {Filter="읽을 수 있는 문서|*.html;*.htm;*.svg;*.txt;*.docx;*.pdf|텍스트 문서|*.txt|Word 문서|*.docx|PDF 문서|*.pdf|HTML 문서|*.html;*.htm|SVG 그림|*.svg"};
+            if(dialog.ShowDialog(this)==true) ReadFile(dialog.FileName);
+        }
+        void ShowDocument(string content,string name,bool plain=false) {
+            view.Open(content,plain); DocumentOpened(name);
+        }
+        void DocumentOpened(string name) {
+            label.Text=name; Title=name+" · Urtzi";
+            currentTextBytes=null; currentName=null; encodingButton.Visibility=Visibility.Collapsed;
+            view.SetFocusCue(false);
+            status.Text="드래그로 선택　·　Ctrl+C 복사　·　Ctrl+O 열기"; view.Focus();
+        }
+        void LoadExample() { ShowDocument(Engine.Resource("first-light.html"),"첫 빛을 읽는 창"); }
+        void ShowText(byte[] bytes,string name,int codePage) {
+            string encoding;
+            var text=TextFile.Read(bytes,codePage,out encoding);
+            ShowDecoded(bytes,name,text,encoding);
+        }
+        void ShowDecoded(byte[] bytes,string name,string text,string encoding) {
+            view.Open(text,true); currentTextBytes=bytes; currentName=name;
+            label.Text=name; Title=name+" · Urtzi"; encodingButton.Content=encoding+" ▾";
+            encodingButton.ToolTip="텍스트 인코딩 변경"; encodingButton.Visibility=Visibility.Visible;
+            status.Text="드래그로 선택　·　Ctrl+C 복사　·　Ctrl+O 열기"; view.SetFocusCue(false); view.Focus();
+        }
+        void CancelExtraction() { if(extracting!=null) extracting.Cancel(); }
+        void ReadFile(string path) {OpenPath(path,null,null,false);}
+        async void OpenPath(string path,bool? original,int? targetPage,bool searchAfter) {
+            int request=++openRequest;
+            CancelExtraction();
+            cancelPdf.Visibility=Visibility.Collapsed;
+            try {
+                path=Path.GetFullPath(path);string key=history.Key(path);
+                SaveReading();
+                var saved=key==historyKey ? position : history.Read(key);
+                var ext=Path.GetExtension(path).ToLowerInvariant();
+                string name=Path.GetFileName(path),content=null,encoding=null;byte[] bytes=null; PdfSheet sheet=null;
+                System.Collections.Generic.List<WordSection> sections=null;
+                if(ext==".txt") {bytes=File.ReadAllBytes(path);content=TextFile.Read(bytes,0,out encoding);}
+                else if(ext==".html" || ext==".htm" || ext==".svg") content=File.ReadAllText(path,new UTF8Encoding(false,true));
+                else if(ext==".docx") {
+                    sections=await Task.Run(() => WordText.Read(path));
+                    if(!sections.Any(s=>s.paragraphs.Any(p=>!String.IsNullOrWhiteSpace(p.text) || p.visuals!=null || p.cells!=null)))
+                        throw new InvalidDataException("이 문서에서 읽을 본문 글자를 찾지 못했습니다.");
+                } else if(ext==".pdf") {
+                    status.Text=name+" 여는 중…";
+                    using(var cancel=new CancellationTokenSource()) {
+                        extracting=cancel; cancelPdf.Visibility=Visibility.Visible;
+                        try {
+                            if(original ?? saved.paper) {
+                                var task=Task.Run(()=>PdfSheet.Read(path,targetPage ?? saved.page,cancel.Token));
+                                pdfTask=task;sheet=await task;
+                            } else {
+                                var task=Task.Run(()=>PdfWorker.Read(path,cancel.Token));pdfTask=task;content=await task;
+                            }
+                        }
+                        finally { if(extracting==cancel) {pdfTask=null;extracting=null;cancelPdf.Visibility=Visibility.Collapsed;} }
+                    }
+                } else throw new InvalidDataException("HTML, HTM, TXT, DOCX, PDF 파일을 열 수 있습니다.");
+                if(request!=openRequest) return;
+                SaveReading();
+                if(key!=historyKey) findBox.Clear();
+                ShowSurface(ext==".pdf",sheet!=null);
+                SetScale(saved.zoom);UpdateLayout();
+                if(sheet!=null) {
+                    if(targetPage.HasValue && targetPage.Value!=saved.page) saved.paperX=saved.paperY=0;
+                    DisplayPage(sheet,saved); DocumentOpened(name);paperScroll.Focus();
+                    status.Text="원본 지면　·　Ctrl+휠 확대/축소　·　Ctrl+F 본문 검색";
+                } else {
+                    if(sections!=null) {view.OpenWord(sections); DocumentOpened(name);}
+                    else if(bytes!=null) ShowDecoded(bytes,name,content,encoding);
+                    else ShowDocument(content,name,ext==".pdf");
+                    view.Restore(saved);
+                }
+                currentPath=path;historyKey=key;position=saved;
+                if(searchAfter) ShowFind();
+            }
+            catch(OperationCanceledException) { if(request==openRequest) status.Text="추출을 취소했습니다."; }
+            catch(Exception e) {
+                if(request!=openRequest) return;
+                status.Text="문서를 열 수 없습니다.";
+                MessageBox.Show(this,e.Message,"문서를 열 수 없습니다");
+            }
+        }
+    }
+    static class Program {
+        [STAThread] static int Main(string[] args) {
+            if(args.Length>0 && args[0]=="--hosted") {
+                if(Console.OpenStandardInput().ReadByte()!=1) return 3;
+                args=args.Skip(1).ToArray();
+            }
+            if(args.Length==2 && args[0]=="--extract") return PdfWorker.Execute(()=>PdfText.Read(args[1]));
+            int page;
+            if(args.Length==3 && args[0]=="--page" && Int32.TryParse(args[1],out page)) return PdfWorker.Execute(()=>Task.Run(()=>PdfSheet.Render(args[2],page)).GetAwaiter().GetResult());
+            try {
+                if(args.Length==2 && args[0]=="--self-test") { SelfTest.Run(args[1]); return 0; }
+                var app=new Application(); app.Run(new Reader(args.Length>0 ? args[0] : null)); return 0;
+            } catch(Exception ex) {
+                if(args.Length==2 && args[0]=="--self-test") File.WriteAllText(args[1],ex.ToString());
+                else MessageBox.Show(ex.Message,"Urtzi 실행 오류");
+                return 1;
+            }
+        }
+    }
+}

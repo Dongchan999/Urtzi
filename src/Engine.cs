@@ -1,0 +1,184 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Web.Script.Serialization;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Linq;
+
+[assembly: DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+
+namespace Urtzi {
+    // Windows' JavaScript runtime hosts only the two bundled engine resources.
+    // Document bytes always cross the API as a string value, never as a script.
+    sealed class Engine : IDisposable {
+        const string Lib = "Chakra.dll";
+        [UnmanagedFunctionPointer(CallingConvention.Winapi)]
+        delegate IntPtr Native(IntPtr callee, [MarshalAs(UnmanagedType.I1)] bool construct,
+            IntPtr args, ushort count, IntPtr data);
+        [DllImport(Lib)] static extern int JsCreateRuntime(uint attributes, IntPtr threadCallback, out IntPtr runtime);
+        [DllImport(Lib)] static extern int JsCreateContext(IntPtr runtime, out IntPtr context);
+        [DllImport(Lib)] static extern int JsSetCurrentContext(IntPtr context);
+        [DllImport(Lib)] static extern int JsDisposeRuntime(IntPtr runtime);
+        [DllImport(Lib)] static extern int JsAddRef(IntPtr value,out uint count);
+        [DllImport(Lib)] static extern int JsRelease(IntPtr value,out uint count);
+        [DllImport(Lib, CharSet=CharSet.Unicode, ExactSpelling=true)] static extern int JsRunScript(string script, UIntPtr id, string url, out IntPtr result);
+        [DllImport(Lib)] static extern int JsGetGlobalObject(out IntPtr obj);
+        [DllImport(Lib, CharSet=CharSet.Unicode, ExactSpelling=true)] static extern int JsGetPropertyIdFromName(string name, out IntPtr property);
+        [DllImport(Lib)] static extern int JsSetProperty(IntPtr obj, IntPtr key, IntPtr value, [MarshalAs(UnmanagedType.I1)] bool strict);
+        [DllImport(Lib)] static extern int JsGetProperty(IntPtr obj, IntPtr key, out IntPtr value);
+        [DllImport(Lib)] static extern int JsCreateFunction(Native fn, IntPtr data, out IntPtr value);
+        [DllImport(Lib)] static extern int JsCallFunction(IntPtr fn, IntPtr[] args, ushort count, out IntPtr value);
+        [DllImport(Lib)] static extern int JsConvertValueToString(IntPtr value, out IntPtr str);
+        [DllImport(Lib)] static extern int JsStringToPointer(IntPtr str, out IntPtr ptr, out UIntPtr size);
+        [DllImport(Lib, CharSet=CharSet.Unicode, ExactSpelling=true)] static extern int JsPointerToString(string str, UIntPtr size, out IntPtr value);
+        [DllImport(Lib)] static extern int JsDoubleToNumber(double num, out IntPtr value);
+        [DllImport(Lib)] static extern int JsNumberToDouble(IntPtr value, out double num);
+        [DllImport(Lib)] static extern int JsGetAndClearException(out IntPtr error);
+        [DllImport(Lib)] static extern int JsSetException(IntPtr error);
+        IntPtr runtime, global, api, context;
+        readonly List<GCHandle> scriptPins=new List<GCHandle>();
+        readonly List<Native> callbacks = new List<Native>();
+        readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
+        readonly FontBook fonts;
+        public string Plain { get; private set; }
+        public Engine(FontBook fontBook) {
+            fonts = fontBook;
+            try { Check(JsCreateRuntime(0, IntPtr.Zero, out runtime)); }
+            catch(DllNotFoundException e) { throw MissingRuntime(e); }
+            catch(EntryPointNotFoundException e) { throw MissingRuntime(e); }
+            try {
+                Check(JsCreateContext(runtime, out context));
+                Hold(context);
+                Check(JsSetCurrentContext(context)); Check(JsGetGlobalObject(out global));
+                Register("measureNative", delegate(IntPtr a) { return Num(fonts.Width(Str(Arg(a,1)), Str(Arg(a,2)))); });
+                Register("isLetter", delegate(IntPtr a) { double n; Check(JsNumberToDouble(Arg(a,1),out n)); return Num(char.IsLetter(char.ConvertFromUtf32((int)n),0) ? 1 : 0); });
+                Register("clusterNative", delegate(IntPtr a) {
+                    var words = new List<string>();
+                    var e = StringInfo.GetTextElementEnumerator(Str(Arg(a,1)));
+                    while(e.MoveNext()) words.Add((string)e.Current);
+                    return JsString(json.Serialize(words));
+                });
+                Run("urtzi-engine.js", 1); Run("urtzi-chart.js",4); Run("word-pages.js", 2); Run("native-document.js", 3);
+                api = Property(global, "nativeDocument");
+            } catch(EntryPointNotFoundException e) { Dispose(); throw MissingRuntime(e); }
+              catch { Dispose(); throw; }
+        }
+        static Exception MissingRuntime(Exception cause) {
+            return new InvalidOperationException("이 Windows에서 Urtzi에 필요한 시스템 Chakra JSRT API를 찾을 수 없습니다. Windows 버전: "+Environment.OSVersion.Version,cause);
+        }
+        static IntPtr Arg(IntPtr a, int i) { return Marshal.ReadIntPtr(a, i*IntPtr.Size); }
+        static IntPtr Num(double n) { IntPtr v; Check(JsDoubleToNumber(n, out v)); return v; }
+        static string Str(IntPtr v) {
+            IntPtr p; UIntPtr size; Check(JsStringToPointer(v, out p, out size));
+            return Marshal.PtrToStringUni(p, checked((int)size.ToUInt64()));
+        }
+        static IntPtr JsString(string s) { IntPtr v; Check(JsPointerToString(s, (UIntPtr)s.Length, out v)); return v; }
+        static void Check(int code) {
+            if(code == 0) return;
+            IntPtr err, str;
+            if(JsGetAndClearException(out err)==0 && JsConvertValueToString(err,out str)==0)
+                throw new InvalidOperationException(Str(str));
+            throw new InvalidOperationException("Windows JS 오류 0x" + code.ToString("X"));
+        }
+        static IntPtr Key(string name) { IntPtr key; Check(JsGetPropertyIdFromName(name,out key)); return key; }
+        static IntPtr Property(IntPtr obj, string name) { IntPtr v; Check(JsGetProperty(obj, Key(name),out v)); return v; }
+        void Register(string name, Func<IntPtr,IntPtr> body) {
+            Native fn = delegate(IntPtr callee, bool construct, IntPtr args, ushort count, IntPtr data) {
+                try { return body(args); }
+                catch(Exception e) { JsSetException(JsString(e.Message)); return IntPtr.Zero; }
+            };
+            callbacks.Add(fn);
+            IntPtr value; Check(JsCreateFunction(fn,IntPtr.Zero,out value));
+            Check(JsSetProperty(global,Key(name),value,true));
+        }
+        public static string Resource(string name) {
+            using(var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(name))
+            using(var reader = new StreamReader(stream)) return reader.ReadToEnd();
+        }
+        static void Hold(IntPtr value) { uint count; Check(JsAddRef(value,out count)); }
+        static void Drop(IntPtr value) { uint count; Check(JsRelease(value,out count)); }
+        void Run(string resource, uint id) {
+            string script=Resource(resource);
+            scriptPins.Add(GCHandle.Alloc(script,GCHandleType.Pinned));
+            IntPtr result; Check(JsRunScript(script,(UIntPtr)id,resource,out result));
+        }
+        IntPtr Call(string name, params IntPtr[] values) {
+            var args = new IntPtr[values.Length+1]; args[0] = api;
+            values.CopyTo(args,1);
+            foreach(var v in values) Hold(v);
+            try { IntPtr result; Check(JsCallFunction(Property(api,name), args,(ushort)args.Length,out result)); return result; }
+            finally { foreach(var v in values) Drop(v); }
+        }
+        public readonly Dictionary<string,BitmapSource> Images=new Dictionary<string,BitmapSource>();
+        public void Open(string html) {
+            Plain=Str(Call("open",JsString(html)));Images.Clear();
+            CaptureTables(html.IndexOf("<table",StringComparison.OrdinalIgnoreCase)>=0);
+            var sources=json.Deserialize<Dictionary<string,string>>(Str(Call("imageSources")));
+            long pixels=0;
+            foreach(var pair in sources) {
+                int comma=pair.Value.IndexOf(',');
+                if(comma<0 || pair.Value.Length-comma>21333340 || pixels>=24000000) continue;
+                try {
+                    using(var stream=new MemoryStream(Convert.FromBase64String(pair.Value.Substring(comma+1)))) {
+                        var bitmap=WordMedia.Picture(stream);
+                        Images[pair.Key]=bitmap;pixels+=(long)bitmap.PixelWidth*bitmap.PixelHeight;
+                    }
+                } catch(FormatException) {} catch(IOException) {} catch(NotSupportedException) {}
+                  catch(InvalidDataException) {} catch(ArgumentException) {} catch(System.Runtime.InteropServices.COMException) {}
+            }
+        }
+        public void OpenText(string text) { Plain = Str(Call("openText",JsString(text))); Images.Clear();CaptureTables(false); }
+        public void OpenWord(List<WordSection> sections) {
+            Plain=Str(Call("openWord",JsString(json.Serialize(sections))));
+            CaptureTables(true);
+            Images.Clear();
+            foreach(var p in sections.SelectMany(s=>s.paragraphs)) {
+                if(p.visuals!=null) CacheImages(p.visuals);
+                if(p.cells!=null) foreach(var cell in p.cells) if(cell.visuals!=null) CacheImages(cell.visuals);
+            }
+        }
+        void CacheImages(List<WordVisual> items) {foreach(var v in items) if(v.bitmap!=null) Images[v.key]=v.bitmap;}
+        public void ScrollTable(int table,double x) { Call("scrollTable",Num(table),Num(x)); }
+        public double Locate(int index,bool reveal) {double y;Check(JsNumberToDouble(Call("locate",Num(index),Num(reveal ? 1 : 0)),out y));return y;}
+        public Frame Layout(double width) { return json.Deserialize<Frame>(Str(Call("layout",Num(width)))); }
+        AccessibleTable[] accessible=new AccessibleTable[0];
+        void CaptureTables(bool present){accessible=present?json.Deserialize<AccessibleTable[]>(Str(Call("accessibleTables"))):new AccessibleTable[0];}
+        public AccessibleTable[] Tables(){return accessible;}
+        public Frame VisibleLayout(double width,double top,double height) {
+            return json.Deserialize<Frame>(Str(Call("layout",Num(width),Num(top),Num(height))));
+        }
+        public Frame Viewport(double top,double height) {
+            return json.Deserialize<Frame>(Str(Call("viewport",Num(top),Num(height))));
+        }
+        public Command Nearest(double x,double y) {
+            return json.Deserialize<Command>(Str(Call("nearest",Num(x),Num(y))));
+        }
+        public int Step() { double n; Check(JsNumberToDouble(Call("step"),out n)); return (int)n; }
+        public void Dispose() {
+            if(runtime==IntPtr.Zero) return;
+            if(context!=IntPtr.Zero) Drop(context);
+            JsSetCurrentContext(IntPtr.Zero); JsDisposeRuntime(runtime); runtime=IntPtr.Zero;
+            foreach(var pin in scriptPins) pin.Free();
+        }
+    }
+    public class Frame { public double height {get;set;} public double from,to; public Command[] commands {get;set;} }
+    public class Command {
+        public string t, text, color, font, fill, stroke, pattern;
+        public double x, y, x1, x2, w, h, sw, r, width, lineHeight;
+        public int? offset;
+        public string key;
+        public string @ref, cap, join, baseline;
+        public double cx,cy,a0,a1;
+        public double[] svgClip,dash;
+        public object[][] d;
+        internal System.Windows.Media.Geometry shape;
+        internal System.Windows.Media.Pen vectorPen;
+        public int table;
+        public double clipX,clipW,range,shift;
+    }
+}

@@ -1,0 +1,71 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>큐시트 · Urtzi</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f2ea;color:#272a25;font:15px/1.55 "Malgun Gothic",system-ui,sans-serif}header,main{max-width:1260px;margin:auto;padding:20px 4vw}header{display:flex;align-items:center;gap:12px;border-bottom:1px solid #c8c6bb}header strong{font:700 23px Georgia}header small{margin-left:auto;color:#5d655c}.mark{display:inline-grid;place-items:center;background:#284c3e;color:#fff;width:32px;height:32px;border-radius:8px}h1{font-size:clamp(32px,4vw,52px);letter-spacing:-.07em;margin:0}h2{font-size:17px;margin:0}p{margin:5px 0 13px;color:#606558}.bar,.row,.tabs{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.bar{justify-content:space-between;margin:12px 0}.layout{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(290px,1fr);gap:22px;align-items:start}.panel{background:#fffdf8;border:1px solid #d4d1c5;border-radius:14px;padding:18px;margin-bottom:16px}button,.file,select,input,textarea{font:inherit;color:inherit}button,.file,select{background:#fffdf8;border:1px solid #babeb0;border-radius:7px;padding:7px 11px;cursor:pointer}button:hover,.file:hover{background:#eeefe6}.primary{background:#294d40;color:white;border-color:#294d40}.primary:hover{background:#386654}button:disabled{opacity:.45;cursor:default}.stagewrap{background:#deded3;border-radius:8px;padding:12px;display:grid;place-items:center}.stage{width:100%;aspect-ratio:16/9;position:relative;overflow:hidden;background:radial-gradient(ellipse at 52% 98%,#697560,#334b40 47%,#192e29 98%)}.stage.vertical{aspect-ratio:9/16;width:min(100%,230px)}.stage:before{content:"";position:absolute;inset:9%;border:1px dashed #e9eee444}.stage canvas{position:absolute;width:84%;left:8%;bottom:10%;background:#101915cf;border-radius:3px}.mono,time{font-family:Consolas,monospace;font-variant-numeric:tabular-nums}.scrub{width:100%;accent-color:#37634c}textarea{width:100%;padding:12px;border:1px solid #c5c6b9;border-radius:8px;resize:vertical;background:#fff}input[type=number]{width:85px;padding:5px;border:1px solid #bbb;border-radius:6px}.list{max-height:540px;overflow:auto;margin-top:10px}.cue{display:grid;grid-template-columns:32px 1fr auto;text-align:left;width:100%;border:0;border-top:1px solid #deded4;border-radius:0;gap:8px;padding:13px 8px;align-items:start}.cue[aria-current=true]{background:#e5eee3;box-shadow:inset 3px 0 #386149}.cue span:nth-child(2){overflow-wrap:anywhere;white-space:pre-line}.cue time,.cue .mono{font-size:12px;color:#516657}.editor{border-top:1px solid #deded4;margin-top:15px;padding-top:12px}.hint{font-size:13px}.file input{position:absolute;width:1px;height:1px;opacity:0}.file:focus-within{outline:2px solid #345}audio{width:100%;height:36px;margin-top:8px}summary{cursor:pointer;font-weight:700}.warn{color:#9d411f}#notice{min-height:20px}label{font-size:14px}@media(max-width:790px){.layout{grid-template-columns:1fr}.panel{padding:14px}.list{max-height:320px}main,header{padding:14px}}
+</style><header><span class="mark">▤</span><strong>Urtzi Studio</strong><small id="saveStatus"></small></header><main>
+<div class="bar"><h1>자막 큐시트</h1><button class="primary" id="export">↓ SRT 내보내기</button></div>
+<p>대본을 자막으로 나누고, 녹음을 들으며 대사가 끝나는 순간을 찍으세요.</p>
+<div class="layout"><section><div class="panel"><div class="bar"><h2>화면 미리보기</h2><select id="ratio" aria-label="화면 비율"><option value="wide">16:9 가로</option><option value="vertical">9:16 세로</option></select></div>
+<div class="stagewrap"><div id="stage" class="stage"><canvas id="screen" aria-label="선택 자막 미리보기"></canvas></div></div>
+<input type="range" class="scrub" id="seek" min="0" step="0.01" value="0" aria-label="자막 재생 위치"><div class="bar"><button id="play">▶ 자막 재생</button><span class="mono" id="clock"></span></div></div>
+<div class="panel"><div class="bar"><h2>녹음에 맞추기</h2><label class="file">녹음 열기<input type="file" id="audioFile" accept="audio/*"></label></div><audio id="audio" controls></audio>
+<p class="hint" id="audioName">녹음 파일을 열고 첫 대사부터 재생하세요.</p><button id="stamp" disabled>현재 시각으로 끝점 찍기 ↵</button><p class="hint" id="notice" role="status"></p></div>
+<details class="panel" id="pasteBox"><summary>대본 붙여넣기</summary><p class="hint">한 줄이 자막 한 개가 됩니다. 빈 줄은 건너뜁니다.</p><textarea id="paste" rows="5" placeholder="대본을 여기에 붙여넣으세요"></textarea><div class="row"><button id="append">목록에 추가</button><button id="replace">전체 교체</button></div></details></section>
+<section class="panel"><div class="bar"><h2>자막 목록 <small id="count"></small></h2><button id="add">＋ 자막</button></div><div id="list" class="list"></div><div class="editor"><label for="body" id="sel"></label><textarea id="body" rows="3"></textarea><div class="bar"><label>길이(초) <input id="duration" type="number" min=".1" step=".1"></label><button id="balance">두 줄 균형 맞추기</button><button id="remove">선택 삭제</button></div></div></section></div></main><script src="../engine/urtzi-engine.js"></script><script>
+'use strict';
+const el=id=>document.getElementById(id), key='urtzi-cue-sheet-1', E=window.UrtziEngine, measure=E.canvasMeasurer();
+const samples=['쇼군의 방석이 오늘따라 비어 있었다.','“아우야, 다음 쇼군은 너다냥.”','냥시미는 말없이 젤리 도장을 찍었다.'];
+const make=text=>({text,ms:Math.max(1500,Math.min(9000,Math.round(Array.from(text).length/7*10)*100))});
+let cues=samples.map(make),selected=0,pos=0,playing=false,origin=0,frame=0,mediaUrl='',ends=[];
+let saved=false;
+try{const data=JSON.parse(localStorage.getItem(key));if(data&&Array.isArray(data.cues)&&data.cues.every(c=>typeof c.text==='string'&&Number.isSafeInteger(c.ms)&&c.ms>=100)){cues=data.cues;el('ratio').value=data.ratio==='vertical'?'vertical':'wide';saved=true}}catch{}
+el('saveStatus').textContent=saved?'저장한 작업 복원':'묘막부 예시 대본';
+const stampTime=ms=>[Math.floor(ms/3600000),Math.floor(ms/60000)%60,Math.floor(ms/1000)%60].map(n=>String(n).padStart(2,'0')).join(':')+','+String(Math.floor(ms)%1000).padStart(3,'0');
+const short=ms=>stampTime(ms).slice(ms>=3600000?0:3).replace(',','.');
+const start=i=>i?ends[i-1]:0,total=()=>ends.at(-1)||0;
+function persist(){try{localStorage.setItem(key,JSON.stringify({cues,ratio:el('ratio').value}));el('saveStatus').textContent='이 브라우저에 저장됨'}catch{el('saveStatus').textContent='자동 저장 불가 · SRT로 보관하세요'}}
+function note(s){el('notice').textContent=s}
+function timeline(){let t=0;ends=cues.map(c=>t+=c.ms);el('seek').max=total()/1000}
+function clock(){el('clock').textContent=short(pos)+' / '+short(total());el('seek').value=pos/1000}
+const esc=s=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+function render(){let cv=el('screen'),vertical=el('ratio').value==='vertical';el('stage').classList.toggle('vertical',vertical);const w=vertical?300:670;
+const value=cues[selected]?.text||'';cv.hidden=!value;if(!value)return;
+const doc=E.loadDocument('<style>body{margin:0;padding:7px;color:#ffffff;font-family:sans-serif;font-size:22px;line-height:1.35;text-align:center}p{margin:0}</style><p>'+esc(value).replace(/\n/g,'<br>')+'</p>');E.layoutDocument(doc,w,measure);
+const h=Math.max(1,doc.height),scale=2;cv.width=w*scale;cv.height=h*scale;const ctx=cv.getContext('2d');ctx.scale(scale,scale);E.drawList(ctx,E.paintDocument(doc).filter(c=>c.t!=='clear'),scale);cv.setAttribute('aria-label',value)}
+function list(){let box=el('list'),scroll=box.scrollTop;box.replaceChildren();cues.forEach((c,i)=>{let b=document.createElement('button');b.className='cue';b.setAttribute('aria-current',String(i===selected));for(const [tag,txt] of [['span',String(i+1).padStart(2,'0')],['span',c.text||'(빈 자막)'],['time',short(start(i))]]){let node=document.createElement(tag);node.textContent=txt;b.append(node)}b.firstChild.className='mono';b.onclick=()=>{stop();select(i);list()};box.append(b)});box.scrollTop=scroll;el('count').textContent='· '+cues.length+'개'}
+function select(i,move=true){selected=Math.max(0,Math.min(i,cues.length-1));if(move)pos=start(selected);let c=cues[selected];el('body').value=c?.text||'';el('duration').value=c?c.ms/1000:'';el('sel').textContent=c?(selected+1)+'번 자막 편집':'자막을 추가하세요';for(const id of ['body','duration','remove','balance','play','export','seek'])el(id).disabled=!c;el('stamp').disabled=!mediaUrl||!c;render();clock()}
+function rebuild(i){timeline();select(i);list();persist()}
+function stop(){playing=false;cancelAnimationFrame(frame);el('play').textContent='▶ 자막 재생'}
+function at(ms){pos=Math.max(0,Math.min(total(),ms));let i=ends.findIndex(t=>t>pos);if(i<0)i=cues.length-1;if(i!==selected){select(i,false);list();el('list').children[selected]?.scrollIntoView({block:'nearest'})}clock()}
+function tick(now){if(!playing)return;at(Math.round(now-origin));if(pos>=total())stop();else frame=requestAnimationFrame(tick)}
+el('play').onclick=()=>{if(playing)return stop();el('audio').pause();if(pos>=total())at(0);playing=true;origin=performance.now()-pos;el('play').textContent='Ⅱ 일시정지';frame=requestAnimationFrame(tick)};
+el('seek').oninput=e=>{stop();at(Math.round(e.target.value*1000))};
+el('body').oninput=e=>{stop();cues[selected].text=e.target.value;list();render();persist()};
+el('duration').onchange=e=>{stop();let n=Math.round(Number(e.target.value)*1000);if(Number.isSafeInteger(n)&&n>=100)cues[selected].ms=n;rebuild(selected)};
+el('balance').onclick = () => {
+  const cue = cues[selected];
+  if (!cue || !cue.text.trim()) return;
+  const width = (el('ratio').value === 'vertical' ? 300 : 670) - 14;
+  const size = text => measure('400 22px sans-serif', text);
+  if (typeof Intl.Segmenter === 'function') {
+    const segmenter = new Intl.Segmenter('ko', {granularity:'grapheme'});
+    size.clusters = text => Array.from(segmenter.segment(text), item => item.segment);
+  }
+  const result = E.balanceSubtitle(cue.text, width, size, {twoLines:true});
+  if (!result.fits) { note('이 길이는 두 줄 폭을 넘습니다. 자막을 나누거나 문장을 줄여 주세요.'); return; }
+  stop();
+  cue.text = result.lines.join('\n');
+  rebuild(selected);
+  note(result.lines.length === 2 ? '두 줄을 미리보기와 SRT에 반영했습니다.' : '한 줄로 표시합니다.');
+};
+el('ratio').onchange=()=>{render();persist()};
+el('add').onclick=()=>{stop();let i=cues.length?selected+1:0;cues.splice(i,0,make(''));rebuild(i);el('body').focus()};
+el('remove').onclick=()=>{if(!confirm('선택한 자막을 삭제할까요?'))return;stop();cues.splice(selected,1);rebuild(selected)};
+function paste(replace){let lines=el('paste').value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean);if(!lines.length){el('paste').focus();return}if(replace&&cues.length&&!confirm('현재 자막을 붙여넣은 대본으로 교체할까요?'))return;stop();let i=replace?0:cues.length;cues=(replace?[]:cues).concat(lines.map(make));rebuild(i);el('paste').value='';el('pasteBox').open=false}
+el('append').onclick=()=>paste(false);el('replace').onclick=()=>paste(true);
+el('audioFile').onchange=e=>{const file=e.target.files[0];if(!file)return;el('audio').pause();if(mediaUrl)URL.revokeObjectURL(mediaUrl);mediaUrl=URL.createObjectURL(file);el('audio').src=mediaUrl;el('audioName').textContent=file.name+' · 재생 중 Enter를 누르면 다음 자막으로 넘어갑니다.';el('stamp').disabled=!cues.length;note('')};el('audio').onplay=stop;el('audio').onerror=()=>note('이 오디오를 재생할 수 없습니다. 다른 파일을 열어주세요.');
+function stamp(){if(!mediaUrl||!cues.length)return;const t=Math.round(el('audio').currentTime*1000),length=t-start(selected);if(length<100){note('선택한 자막의 시작보다 0.1초 이상 뒤에서 찍어주세요.');return}stop();cues[selected].ms=length;const last=selected===cues.length-1;note((selected+1)+'번 끝점 '+short(t)+' 저장');rebuild(last?selected:selected+1);if(last){el('audio').pause();pos=t;clock()}else el('list').children[selected]?.scrollIntoView({block:'nearest'})}
+el('stamp').onclick=stamp;document.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.repeat&&!el('audio').paused&&!e.isComposing&&!['TEXTAREA','INPUT','SELECT'].includes(e.target.tagName)){e.preventDefault();stamp()}});
+el('export').onclick=()=>{let empty=cues.findIndex(c=>!c.text.trim());if(empty>=0){stop();select(empty);list();el('body').focus();note('빈 자막을 입력하거나 삭제한 뒤 내보내세요.');return}
+const s=cues.map((c,i)=>(i+1)+'\r\n'+stampTime(start(i))+' --> '+stampTime(ends[i])+'\r\n'+c.text.trim().split(/\r?\n/).filter(s=>s.trim()).join('\r\n')).join('\r\n\r\n')+'\r\n';let url=URL.createObjectURL(new Blob([s],{type:'application/x-subrip;charset=utf-8'})),a=document.createElement('a');a.href=url;a.download='자막_큐시트.srt';a.click();setTimeout(()=>URL.revokeObjectURL(url),3000)};
+timeline();select(0);list();
+</script></html>

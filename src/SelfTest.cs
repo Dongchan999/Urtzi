@@ -1,0 +1,390 @@
+using System;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Web.Script.Serialization;
+
+namespace Urtzi {
+    static class SelfTest {
+        static void Require(bool condition,string name) { if(!condition) throw new Exception(name); }
+        static void SizeView(DocumentView v,int width,int height) {
+            var s=new Size(width,height);v.Measure(s);v.Arrange(new Rect(s));v.UpdateLayout();
+        }
+        static Point At(Command c,double dx) { return new Point(c.x+dx,c.y); }
+        static void VerifyCenteredReading(DocumentView view, Engine engine) {
+            view.Open("<style>body{max-width:760px;padding:40px;margin:0}main{background:#f1eee8}p{margin:0}</style><body><main><p>가운데 본문</p></main></body>");
+            foreach(int width in new int[]{1902,1054,320,1902}) {
+                SizeView(view,width,300);view.RemeasureNow();
+                Frame frame=engine.Layout(width);
+                var column=frame.commands.First(c=>c.fill=="#f1eee8");
+                double right=width-column.x-column.w;
+                Require(Math.Abs(column.x-right)<0.01 && Math.Abs(column.w-(Math.Min(760,width)-80))<0.01,"본문 좌우 여백 "+width);
+                view.Begin(new Point(column.x,column.y),false);
+                view.UpdateLayout();
+                var bitmap=new RenderTargetBitmap(width,300,96,96,PixelFormats.Pbgra32);
+                bitmap.Render(view);
+                byte[] row=new byte[width*4];
+                bitmap.CopyPixels(new Int32Rect(0,(int)column.y+1,width,1),row,width*4,0);
+                int leftEdge=width,rightEdge=-1;
+                for(int x=0;x<width;x++) {
+                    if(row[x*4]!=232 || row[x*4+1]!=238 || row[x*4+2]!=241) continue;
+                    leftEdge=Math.Min(leftEdge,x);rightEdge=x;
+                }
+                Require(Math.Abs(leftEdge-column.x)<=1 && Math.Abs(rightEdge+1-column.x-column.w)<=1,"Rendered edges "+width+" got "+leftEdge+".."+rightEdge+" expected "+column.x+" w "+column.w+" actual "+view.ActualWidth);
+                var first=frame.commands.First(c=>c.text=="가운데");
+                var last=frame.commands.First(c=>c.text=="본문");
+                view.Begin(At(first,0),false);view.Drag(At(last,last.width));
+                Require(view.Selected=="가운데 본문","이동한 본문에서 드래그 "+width);
+            }
+            engine.Open("<style>main{max-width:600px;margin:0 auto;background:#f1eee8}</style><main>가운데</main>");
+            var inner=engine.Layout(1054).commands.First(c=>c.fill=="#f1eee8");
+            Require(inner.w==600 && inner.x==227,"기본 읽기 폭과 내부 자동 여백");
+        }
+        public static void Run(string log) {
+            System.Threading.SynchronizationContext.SetSynchronizationContext(new System.Windows.Threading.DispatcherSynchronizationContext());
+            string output=Path.GetDirectoryName(Path.GetFullPath(log));
+            Reader.HistoryFolder=Path.Combine(output,"h"+Guid.NewGuid().ToString("N").Substring(0,6));
+            VerifyReadingTools(output);
+            var fonts=new FontBook();
+            using(var engine=new Engine(fonts)) {
+                var json=new JavaScriptSerializer();
+                string html="<style>body{padding:14px;font-family:Malgun Gothic;font-size:18px}p{margin:5px}</style><body><p>처음 한국어 <b>문장</b>을 이어서 읽는다. 좁은 창에서 자연스럽게 개행되는 문장이다. &amp; 끝.</p><p>다음 단락은 <i>여기</i>까지.</p><script>throw Error('must not run');</script></body>";
+                string expected="처음 한국어 문장을 이어서 읽는다. 좁은 창에서 자연스럽게 개행되는 문장이다. & 끝.\n\n다음 단락은 여기까지.";
+                var view=new DocumentView(engine,fonts);
+                VerifyWrap(view,engine,fonts);
+                VerifyCenteredReading(view,engine);
+                VerifyVector(view,engine);
+                VerifyHtmlTable(view,engine);
+                SizeView(view,800,420); view.Open(html);
+                Require(expected==engine.Plain,"문서 순서와 엔티티");
+                Frame a=engine.Layout(800),b=engine.Layout(320),c=engine.Layout(800);
+                Require(b.height>a.height,"좁은 폭의 줄바꿈 "+a.height+" / "+b.height+" : "+json.Serialize(a.commands.Take(5)));
+                Require(json.Serialize(a)==json.Serialize(c),"800-320-800 좌표 왕복");
+                SizeView(view,320,420); view.Open(html);
+                var start=b.commands.First(i=>i.text=="한국어");
+                var end=b.commands.First(i=>i.text=="여기");
+                Point first=At(start,fonts.Prefix(start,1)),last=At(end,end.width-.01);
+                view.Begin(first,false);view.Drag(last);
+                string part=expected.Substring(expected.IndexOf("국어"),expected.IndexOf("까지.")-expected.IndexOf("국어"));
+                Require(view.Selected==part,"한글 두 문단 드래그");
+                view.Begin(last,false);view.Drag(first); Require(view.Selected==part,"역방향 드래그");
+                string clipboard=null; view.Copy(delegate(string s){clipboard=s;});
+                Require(clipboard==part.Replace("\n","\r\n"),"Ctrl+C 경로 줄바꿈");
+                SizeView(view,800,420);
+                view.RemeasureNow();
+                Require(view.Selected==part,"폭 변경 시 선택 보존");
+                view.SelectAll();Require(view.Selected==expected,"전체 선택");
+                view.Open("<p>첫째<br>둘째 줄</p><p>e\u0301 😀 한글</p>");
+                Require(engine.Plain=="첫째\n둘째 줄\n\ne\u0301 😀 한글","명시적 줄바꿈 및 유니코드");
+                Frame symbols=engine.Layout(320);
+                var emoji=symbols.commands.First(i=>i.text=="😀");
+                Require(view.Hit(At(emoji,emoji.width*0.49))!=emoji.offset.Value+1,"서로게이트 쌍 내부 선택 방지");
+                string sample=Engine.Resource("first-light.html");
+                SizeView(view,728,810);view.Open(sample);
+                var wide=engine.Layout(728);var narrow=engine.Layout(320);
+                Func<Frame,string,Command> find=(f,t)=>f.commands.First(i=>i.text==t);
+                Require(find(wide,"06시").x<wide.commands.Last(i=>i.text=="06시").x && find(narrow,"06시").y<narrow.commands.Last(i=>i.text=="06시").y,"field 2열과 1열");
+                view.RemeasureNow(); view.UpdateLayout();
+                var image=new RenderTargetBitmap(728,810,96,96,PixelFormats.Pbgra32);image.Render(view);
+                var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(image));
+                using(var f=File.Create(Path.Combine(output,"native-preview.png"))) png.Save(f);
+                var pixels=new byte[728*810*4];image.CopyPixels(pixels,728*4,0);
+                Require(pixels.Where((v,i)=>i%4==3 && v>0).Count()>300000,"WPF 출력");
+                view.Open("<p>"+String.Concat(Enumerable.Repeat("한글 문단 테스트 ",500))+"</p>");
+                view.SetScroll(500); Require(view.Scroll==500,"긴 문서 스크롤: "+view.Scroll+" / "+engine.Layout(728).height+" / "+engine.Plain.Length);
+                view.Open("<div style='layout:field;kin-pull:1'><p style='kin:a'>가</p><p style='kin:b'>나</p><p style='kin:a'>다</p></div>");
+                int steps=0;while((engine.Step()&2)!=0 && steps++<200) {}
+                Require(steps<200,"증분 배치 수렴");
+                int visits=0;
+                foreach(int count in new int[]{100,1000}) {
+                    engine.Open("<main>"+String.Concat(Enumerable.Repeat("<p>같은 높이의 문단</p>",count))+"</main>");
+                    var firstFrame=engine.VisibleLayout(320,0,480);
+                    int visible=firstFrame.commands.Length;
+                    if(count==100) visits=visible;
+                    else Require(visits==visible,"화면 밖 문서 길이와 출력 명령 수");
+                    var tail=engine.Viewport(firstFrame.height,480);
+                    Require(tail.commands.Any(cmd=>cmd.offset.HasValue && cmd.offset.Value>engine.Plain.Length-20),"맨 아래 부분 전송");
+                    Require(tail.commands.Length<firstFrame.commands.Length*3,"짧은 화면 전송");
+                }
+                view.Open("<p></p>");view.SelectAll();Require(view.Selected=="","빈 문서");
+                VerifyPlainText(output,view);
+                view.Stop();
+            }
+            // Exercise the normal window startup and the file-path entry point.
+            string article=Path.Combine(output,"startup-test-"+Guid.NewGuid().ToString("N")+".html");
+            File.WriteAllText(article,"<h1>로컬 문서</h1><p>창으로 읽는 글.</p>");
+            try {
+                var reader=new Reader(article) {ShowActivated=false,ShowInTaskbar=false,
+                    WindowStartupLocation=WindowStartupLocation.Manual,Left=-24000,Top=-24000};
+                reader.Show();
+                try {
+                    reader.Dispatcher.Invoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle,new Action(delegate {}));
+                    Require(reader.Title==Path.GetFileName(article)+" · Urtzi","독립 창에서 로컬 HTML 열기");
+                } finally { reader.Close(); }
+            } finally {File.Delete(article);}
+            string imports="DOCX/PDF fixtures unavailable; import checks skipped.";
+            string fixtures=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"tests","fixtures");
+            if(Directory.Exists(fixtures)) {
+                VerifyImports(fixtures);
+                VerifyWordLayout(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"examples","reading-layout.docx"));
+                VerifyFigures(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"examples","table-chart-image.docx"));
+                VerifyPdfWorker(fixtures);
+                imports="PASS: DOCX figures, chart, table scroll, selection and pagination; PDF original pages, page resume, text view, bounded workers and failure handling; search, zoom and reading-position restore.";
+            }
+            File.WriteAllText(log,"PASS: native file open; WPF bitmap; centered reading; width round trip; field columns; Korean drag and copy; Unicode; scroll; incremental solve; viewport; empty document; TXT decoding and literal text."+Environment.NewLine+imports,Encoding.UTF8);
+        }
+        static void VerifyWrap(DocumentView view,Engine engine,FontBook fonts) {
+            const string prefix="가나다라마바", tail="끝", address="host/abcdefghijklmno";
+            string text=prefix+"  "+tail+"\n"+address;
+            foreach(bool word in new[]{false,true}) {
+                SizeView(view,700,550);
+                if(word) {
+                    var section=new WordSection {left=0,right=0};
+                    section.paragraphs.Add(new WordParagraph {text=text});
+                    view.OpenWord(new System.Collections.Generic.List<WordSection>{section});
+                } else view.Open(text,true);
+                var first=engine.Layout(700).commands.First(c=>c.text==prefix);
+                int width=(int)Math.Ceiling(first.width)+(word ? 16 : 48);
+                SizeView(view,width,550);view.RemeasureNow();
+                var cmds=engine.Layout(width).commands.Where(c=>c.offset.HasValue).ToArray();
+                var end=cmds.First(c=>c.text==tail);
+                Require(!cmds.Any(c=>c.text==" " && c.y==end.y),"자동 줄 맨 앞 공백");
+                var addr=cmds.First(c=>c.offset==text.IndexOf(address,StringComparison.Ordinal));
+                Require(addr.text=="host/","주소 구분자 줄바꿈");
+                view.Begin(At(cmds.First(c=>c.text==prefix),0),false);view.Drag(At(end,end.width));
+                Require(view.Selected==prefix+"  "+tail,"표시에서 생략한 공백을 포함해 선택");
+                view.SelectAll();string copied=null;view.Copy(s=>copied=s);
+                Require(copied==text.Replace("\n","\r\n"),"TXT·DOCX 원문 복사");
+            }
+        }
+        static void VerifyWordLayout(string path) {
+            var sections=WordText.Read(path);
+            var rows=sections.SelectMany(s=>s.paragraphs).ToArray();
+            string plain=String.Join("\n",rows.Select(p=>p.text));
+            var fonts=new FontBook();
+            using(var engine=new Engine(fonts)) {
+                var view=new DocumentView(engine,fonts);
+                SizeView(view,1100,800); view.OpenWord(sections);
+                foreach(int width in new[]{1100,320,1100}) {
+                    SizeView(view,width,800); view.RemeasureNow();
+                    var frame=engine.Layout(width);
+                    var cmds=frame.commands;
+                    var numbers=new[]{"1","103","12"}.Select(t=>cmds.Single(c=>c.text==t && c.offset.HasValue)).ToArray();
+                    double right=numbers[0].x+numbers[0].width;
+                    Require(numbers.All(c=>Math.Abs(c.x+c.width-right)<0.02),"목차 우측 탭 "+width);
+                    Require(cmds.Count(c=>c.t=="leader")==3,"목차 채움선");
+                    var lastWord=cmds.First(c=>c.text=="이야기");
+                    Require(lastWord.y==numbers[1].y && lastWord.x+lastWord.width<numbers[1].x,"목차 번호 겹침");
+                    if(width==320) Require(lastWord.y>cmds.First(c=>c.text=="골목길을").y,"좁은 창 목차 줄바꿈");
+                    Require(cmds.First(c=>c.text=="도시를").font.Contains("700 32px") &&
+                        cmds.First(c=>c.text=="발췌").font.Contains("700 26px") &&
+                        cmds.First(c=>c.text=="방법").font.Contains("700 22px"),"제목 스타일 상속과 개요 수준");
+                    var sheets=cmds.Where(c=>c.t=="rect").ToArray();
+                    Require(sheets.First().h>sheets.First().w && sheets.Last().h<sheets.Last().w &&
+                        cmds.Any(c=>c.text=="A4 · 1") && cmds.Any(c=> !c.offset.HasValue && c.text!=null && c.text.StartsWith("Letter ·")),"구역 용지 크기");
+                    if(width==1100) Require(sheets.Length==4,"구역과 강제 쪽 나눔");
+                    Require(sheets.Skip(1).Select((s,i)=>s.y>sheets[i].y+sheets[i].h).All(ok=>ok),"용지 간격");
+                    view.Begin(At(numbers[1],0),false); view.Drag(At(numbers[1],numbers[1].width));
+                    Require(view.Selected=="103","우측 탭 위치 선택");
+                    view.SelectAll();
+                    string copied=null; view.Copy(s=>copied=s);
+                    Require(copied==plain.Replace("\n","\r\n"),"쪽 경계를 넘는 원문 복사");
+                }
+                var custom=new WordSection {width=7200,height=8640,left=600,right=600,top=600,bottom=600};
+                custom.paragraphs.Add(new WordParagraph {text=String.Join("\n",Enumerable.Repeat("이어지는 본문",65))});
+                sections.Clear(); sections.Add(custom); view.OpenWord(sections);
+                var flowing=engine.Layout(900).commands;
+                var paper=flowing.Where(c=>c.t=="rect").ToArray();
+                Require(paper.Length>1 && flowing.Any(c=>c.text=="127 × 152 mm · 1"),"사용자 지정 용지와 자동 쪽 나눔");
+                Require(flowing.Count(c=>c.text=="이어지는")==65 &&
+                    flowing.Where(c=>c.offset.HasValue).All(c=>paper.Any(p=>c.y-c.lineHeight/2>=p.y+40 &&
+                    c.y+c.lineHeight/2<=p.y+p.h-40)),"쪽 여백 내 모든 본문 줄 배치");
+                view.Stop();
+            }
+        }
+        static void VerifyHtmlTable(DocumentView view,Engine engine) {
+            var name=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"examples","chart-table.html");
+            SizeView(view,620,600);view.Open(File.ReadAllText(name));view.RemeasureNow();
+            Require(engine.Plain.Contains("4월\t12\t17"),"HTML 셀 복사 순서");
+            var settings=new System.Windows.Interop.HwndSourceParameters("Urtzi table automation test"){Width=620,Height=600,WindowStyle=0};
+            using(var window=new System.Windows.Interop.HwndSource(settings)){
+                var container=new System.Windows.Controls.Grid();container.Children.Add(view);window.RootVisual=container;
+                var reader=(ReaderPeer)System.Windows.Automation.Peers.UIElementAutomationPeer.CreatePeerForElement(view);
+                var peer=(GridPeer)reader.GetChildren()[0];var cells=peer.GetChildren();
+                Require(peer.RowCount==5 && peer.ColumnCount==3 && peer.GetColumnHeaders().Length==3 &&
+                    peer.GetRowHeaders().Length==4 && peer.GetItem(4,2)!=null && cells.Last().GetName()=="17","UIA table");
+                container.Children.Remove(view);window.RootVisual=null;
+            }
+            Require(view.FindText("17",false,true) && view.Selected=="17","HTML 차트 원본 검색");
+            foreach(int width in new[]{250,620}){
+                SizeView(view,width,600);view.RemeasureNow();
+                var cmds=engine.Layout(width).commands;
+                Require(cmds.Any(c=>c.t=="rect" && c.fill=="#266b61"),"HTML 차트 공통 명령");
+                Require(cmds.Any(c=>c.t=="text" && c.text=="17" && c.offset.HasValue),"셀 선택 오프셋");
+                if(width==250)Require(cmds.Any(c=>c.fill=="#f3f6f4"),"좁은 창 카드");
+            }
+        }
+        static void VerifyVector(DocumentView view,Engine engine) {
+            var html=File.ReadAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"examples","vector-study.html"));
+            SizeView(view,740,580);view.Open(html);view.RemeasureNow();view.UpdateLayout();
+            var commands=engine.Layout(740).commands;
+            var dot=commands.First(c=>c.t=="arc");
+            Require(commands.Any(c=>c.t=="path" && c.d.Any(op=>(string)op[0]=="C")),"SVG cubic");
+            Require(commands.Any(c=>c.t=="text" && c.text.Contains("SVG 경고")),"SVG warning");
+            Require(commands.Any(c=>c.t=="image" && engine.Images.ContainsKey(c.@ref)),"Image reference");
+            var bitmap=new RenderTargetBitmap(740,580,96,96,PixelFormats.Pbgra32);bitmap.Render(view);
+            var px=new byte[4];bitmap.CopyPixels(new Int32Rect((int)dot.cx,(int)dot.cy,1,1),px,4,0);
+            Require(px[2]==249 && px[1]==221 && px[0]==166,"WPF circle pixels");
+        }
+        static void VerifyFigures(string path) {
+            var sections=System.Threading.Tasks.Task.Run(()=>WordText.Read(path)).GetAwaiter().GetResult();
+            var rows=sections.SelectMany(s=>s.paragraphs).ToList();
+            var media=rows.Where(p=>p.visuals!=null).SelectMany(p=>p.visuals).ToList();
+            Require(media.Count==2 && media.Any(v=>v.bitmap!=null && v.bitmap.IsFrozen) && media.Any(v=>v.chart!=null),"그림 및 차트 데이터 디코딩");
+            var table=rows.Where(p=>p.cells!=null).ToList();
+            Require(table[0].cells[1].span==3 && table[3].cells[0].merge=="continue","가로·세로 병합");
+            var fonts=new FontBook();
+            using(var engine=new Engine(fonts)) {
+                var view=new DocumentView(engine,fonts); SizeView(view,850,800);view.OpenWord(sections);
+                var wide=engine.Layout(850).commands;
+                Require(wide.Count(c=>c.t=="image")==1 && wide.Any(c=>c.t=="arc") && engine.Plain.Contains("1월\t5\t7\t15") && wide.Any(c=>c.t=="rect" && c.fill=="#D9E9EE"),"공유 차트와 원본 수치");
+                SizeView(view,320,800);view.RemeasureNow();
+                var narrow=engine.Layout(320).commands;
+                var bar=narrow.First(c=>c.t=="tableBar");
+                Require(!narrow.Any(c=>c.text=="31"),"숨겨진 마지막 열");
+                Require(view.FindText("31",false,true) && view.Selected=="31" &&
+                    engine.Viewport(0,800).commands.Any(c=>c.text=="31"),"검색한 셀의 가로 위치 표시");
+                view.MoveTable(bar,bar.range);
+                var frame=engine.Viewport(0,800);
+                var last=frame.commands.First(c=>c.text=="31");
+                view.Begin(At(last,0),false);view.Drag(At(last,last.width));Require(view.Selected=="31","가로 이동 후 숫자 선택");
+                view.SelectAll(); Require(view.Selected.Contains("관찰 수\t12\t17\t18\t24\t25\t31"),"표 원문 순서");
+                view.Stop();
+            }
+        }
+        static void VerifyPdfWorker(string fixtures) {
+            var token=System.Threading.CancellationToken.None;
+            var shell=Path.Combine(Environment.SystemDirectory,@"WindowsPowerShell\v1.0\powershell.exe");
+            Func<string,System.Diagnostics.ProcessStartInfo> child=cmd=>new System.Diagnostics.ProcessStartInfo(shell,"-NoProfile -NonInteractive -Command "+cmd);
+            bool timeout=false,cancelled=false,crashed=false;
+            var elapsed=System.Diagnostics.Stopwatch.StartNew();
+            try {PdfWorker.Run(child("Start-Sleep -Seconds 8"),350,token);} catch(TimeoutException){timeout=true;}
+            Require(elapsed.Elapsed.TotalSeconds<5,"응답 없는 추출 즉시 정리");
+            elapsed.Restart();
+            using(var stop=new System.Threading.CancellationTokenSource(350)) {
+                try {PdfWorker.Run(child("Start-Sleep -Seconds 8"),8000,stop.Token);} catch(OperationCanceledException){cancelled=true;}
+            }
+            Require(elapsed.Elapsed.TotalSeconds<5,"취소된 추출 즉시 정리");
+            try {PdfWorker.Run(child("exit 19"),10000,token);} catch(InvalidDataException e){crashed=e.Message.Contains("비정상");}
+            Require(timeout && cancelled && crashed,"PDF 작업자 제한 시간·취소·비정상 종료");
+            Require(PdfWorker.Read(Path.Combine(fixtures,"korean-pages.pdf"),token).Contains("한글"),"실패 후 PDF 다시 열기");
+            var scan=PdfSheet.Read(Path.Combine(fixtures,"image-only.pdf"),0,token);
+            Require(scan.Count==1 && scan.Image.PixelWidth>0 && scan.Image.IsFrozen,"그림만 있는 PDF의 원본 지면");
+        }
+        static void VerifyImports(string fixtures) {
+            string word=Path.Combine(fixtures,"paragraph-table.docx"), pdf=Path.Combine(fixtures,"korean-pages.pdf");
+            string expected="한글 본문\n<끝>\n\n항목\t수량\n사과\t두 개\n마지막 문단";
+            Require(String.Join("\n",WordText.Read(word).SelectMany(s=>s.paragraphs).Select(p=>p.text))==expected,"DOCX 문단과 표 읽기 순서");
+            string extracted=PdfWorker.Read(pdf,System.Threading.CancellationToken.None);
+            Require(System.Text.RegularExpressions.Regex.Replace(extracted.Trim(),@"\s+"," ")=="한글 본문 다음 페이지","PDF 한글과 쪽 순서");
+            bool noText=false;
+            try { PdfWorker.Read(Path.Combine(fixtures,"image-only.pdf"),System.Threading.CancellationToken.None); }
+            catch(InvalidDataException e) { noText=e.Message.Contains("OCR"); }
+            Require(noText,"이미지 PDF 판별");
+            foreach(string file in new[]{word,pdf}) {
+                var window=new Reader(file){ShowActivated=false,ShowInTaskbar=false, WindowStartupLocation=WindowStartupLocation.Manual,Left=-24000,Top=-24000};
+                window.Show();
+                try {
+                    string title=Path.GetFileName(file)+" · Urtzi";
+                    var watch=System.Diagnostics.Stopwatch.StartNew();
+                    while(window.Title!=title && watch.Elapsed.TotalSeconds<10) {
+                        window.Dispatcher.Invoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle,new Action(delegate{}));
+                        System.Threading.Thread.Sleep(5);
+                    }
+                    Require(window.Title==title,"문서 경로로 창 열기 "+file);
+                    if(file==pdf) {
+                        Require(window.DisplayedPage==0,"PDF 기본 원본 지면");
+                        window.TurnPage(1);WaitFor(window,()=>window.DisplayedPage==1);
+                        window.ChangeZoom(1.5);
+                        window.Close();window=TestReader(pdf);window.Show();
+                        WaitFor(window,()=>window.DisplayedPage==1);
+                        window.ShowFind();WaitFor(window,()=>window.DisplayedPage==-1);
+                        Require(window.TextView.FindText("페이지",false,true) && window.TextView.Selected=="페이지","PDF 본문 검색");
+                    }
+                    var view=window.TextView;
+                    view.SelectAll();
+                    string plain=(file==pdf ? extracted : expected).Replace("\r\n","\n").Replace('\r','\n');
+                    foreach(int width in new[]{320,800}) {
+                        window.Width=width; window.UpdateLayout(); view.RemeasureNow();
+                        string copied=null; view.Copy(s=>copied=s);
+                        Require(copied==plain.Replace("\n","\r\n"),"창 너비 변경 뒤 복사 "+file);
+                    }
+                } finally {window.Close();}
+            }
+        }
+        static Reader TestReader(string path) {
+            return new Reader(path){ShowActivated=false,ShowInTaskbar=false,WindowStartupLocation=WindowStartupLocation.Manual,Left=-24000,Top=-24000};
+        }
+        static void WaitFor(Reader window,Func<bool> ready) {
+            var timer=System.Diagnostics.Stopwatch.StartNew();
+            while(!ready() && timer.Elapsed.TotalSeconds<20) {
+                window.Dispatcher.Invoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle,new Action(delegate{}));
+                System.Threading.Thread.Sleep(8);
+            }
+            Require(ready(),"읽기 창 비동기 작업 완료");
+        }
+        static void VerifyReadingTools(string output) {
+            string path=Path.Combine(output,"위치 검색 검사.txt");
+            File.WriteAllText(path,String.Join("\n",Enumerable.Range(1,180).Select(i=>"본문 "+i+" 읽는 위치")),Encoding.UTF8);
+            try {
+                var window=TestReader(path);window.Show();
+                double width=window.TextView.ActualWidth,scroll;
+                try {
+                    window.ChangeZoom(1.5);
+                    Require(window.TextView.ActualWidth<width*.8,"확대 시 논리 폭 변경");
+                    var view=window.TextView;
+                    Require(view.FindText("본문 150 ",false,true) && view.Selected=="본문 150 " && view.Scroll>1000,"화면 밖 검색");
+                    Require(view.FindText("위치",false,true) && view.FindText("위치",true,false) && view.Scroll>1000,"이전 검색 끝에서 순환");
+                    Require(!view.FindText("없는검색어",false,true),"검색 결과 없음");
+                    view.SetScroll(2400);scroll=view.Scroll;
+                } finally {window.Close();}
+                window=TestReader(path);window.Show();
+                try {
+                    Require(window.TextView.ActualWidth<width*.8 && Math.Abs(window.TextView.Scroll-scroll)<4,"다시 열어 확대와 위치 복원 "+window.TextView.Scroll);
+                } finally {window.Close();}
+            } finally {File.Delete(path);}
+        }
+        static void VerifyPlainText(string output,DocumentView view) {
+            const string source="  똠방각하\t<&amp;>  \r\n\r\n<script>그대로</script>\r끝\n";
+            string expected=source.Replace("\r\n","\n").Replace('\r','\n');
+            string file=Path.Combine(output,"txt-test-"+Guid.NewGuid().ToString("N")+".txt");
+            try {
+                foreach(var enc in new Encoding[]{Encoding.GetEncoding(949),new UTF8Encoding(false),new UTF8Encoding(true),Encoding.Unicode,Encoding.BigEndianUnicode,Encoding.UTF32}) {
+                    File.WriteAllBytes(file,enc.GetPreamble().Concat(enc.GetBytes(source)).ToArray());
+                    string detected;
+                    var text=TextFile.Read(File.ReadAllBytes(file),0,out detected);
+                    Require(text==source && (enc.CodePage!=949 || detected=="CP949"),"TXT 디코딩 "+enc.WebName);
+                    view.Open(text,true);view.SelectAll();
+                    Require(view.Selected==expected,"TXT 원문 공백, 태그, 개행 보존");
+                    view.Copy(s=>Require(s==expected.Replace("\n","\r\n"),"TXT 복사"));
+                }
+                string encoding;
+                var ambiguous=new byte[]{0xC2,0xA1};
+                Require(TextFile.Read(ambiguous,0,out encoding)!=TextFile.Read(ambiguous,949,out encoding),"CP949 수동 선택");
+                view.Open(TextFile.Read(new byte[0],0,out encoding),true);view.SelectAll();
+                Require(view.Selected=="","빈 TXT");
+                view.Stop();
+                File.WriteAllBytes(file,Encoding.GetEncoding(949).GetBytes(source));
+                var window=new Reader(file){ShowActivated=false,ShowInTaskbar=false,WindowStartupLocation=WindowStartupLocation.Manual,Left=-24000,Top=-24000};
+                window.Show();
+                try {
+                    window.Dispatcher.Invoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle,new Action(delegate{}));
+                    Require(window.Title==Path.GetFileName(file)+" · Urtzi","CP949 TXT 창에서 열기");
+                } finally {window.Close();}
+            } finally {File.Delete(file);}
+        }
+    }
+}

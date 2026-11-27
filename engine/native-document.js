@@ -1,0 +1,153 @@
+// The document model owns reading order. Paint fragments refer to UTF-16
+// offsets in this text even after a width change or a field rearrangement.
+var performance = { now: function () { return Date.now(); } };
+var nativeDocument = (function (engine) {
+  'use strict';
+  let doc, widths, commands, pages, shifts;
+  function measure(font, word) {
+    let cache = widths.get(font);
+    if (!cache) { cache = new Map(); widths.set(font, cache); }
+    if (!cache.has(word)) cache.set(word, measureNative(font, word));
+    return cache.get(word);
+  }
+  measure.clusters = function (word) { return JSON.parse(clusterNative(word)); };
+  measure.isLetter = function (ch) { return isLetter(ch.codePointAt(0)); };
+
+  function useDocument(next) {
+    doc = next;
+    widths = new Map(); commands = []; pages = []; shifts={};
+    return doc.plainText;
+  }
+  function open(html) { return useDocument(engine.loadDocument(html, { selectable:true,tableView:typeof UrtziChart!=='undefined'?UrtziChart.tableView:null })); }
+  function openWord(json) { return useDocument(wordPages.open(JSON.parse(json))); }
+  function openText(source) {
+    const next = engine.loadDocument('<body style="padding:24px;font-family:Malgun Gothic;line-height:1.65"></body>');
+    next.plainText = source.replace(/\r\n?/g, '\n');
+    const cs = next.rootBox.cs;
+    let offset = 0;
+    next.rootBox.children = next.plainText.split('\n').map((text, i) => {
+      const run = { text, cs, offset };
+      offset += text.length + 1;
+      return { id:i+2, kind:'text', literal:true, inlines:[run], cs, x:0, y:0, w:0, h:0, lines:[] };
+    });
+    return useDocument(next);
+  }
+  // Groups retain paint order, including backgrounds that extend across
+  // several screens. Only commands intersecting the requested window cross
+  // into .NET. Scroll requests reuse both the layout and this directory.
+  function bounds(c) {
+    if (c.svgClip) return [c.svgClip[1],c.svgClip[1]+c.svgClip[3]];
+    if (c.t==='arc') return [c.cy-c.r-2*(c.sw||0),c.cy+c.r+2*(c.sw||0)];
+    if (c.t==='path') {
+      let lo=Infinity,hi=-Infinity;
+      for (const p of c.d) for (let j=2;j<p.length;j+=2) {lo=Math.min(lo,p[j]);hi=Math.max(hi,p[j]);}
+      return [lo-2*(c.sw||0),hi+2*(c.sw||0)];
+    }
+    if (c.t === 'text') {
+      const margin = Math.max(32, c.lineHeight || 0, parseFloat((c.font.match(/([\d.]+)px/) || [0, 16])[1]) * 1.5);
+      return [c.y - margin, c.y + margin];
+    }
+    const margin = (c.sw || 0) / 2 + 1;
+    return [c.y - margin, c.y + (c.h || 0) + margin];
+  }
+  function layout(width, top, height) {
+    if (doc.sections) commands = wordPages.layout(doc, Number(width), measure);
+    else {
+      engine.layoutDocument(doc, Number(width), measure, { budget: 0, readingWidth: 760 });
+      commands = engine.paintDocument(doc, { selectable: true });
+    }
+    pages = [];
+    for (let i = 1; i < commands.length; i++) {
+      let page = pages[pages.length-1];
+      if (!page || i === page.end) {
+        page = { start: i, end: Math.min(i + 128, commands.length), lo: Infinity, hi: -Infinity };
+        pages.push(page);
+      }
+      const range = bounds(commands[i]);
+      page.lo = Math.min(page.lo, range[0]); page.hi = Math.max(page.hi, range[1]);
+    }
+    return viewport(top, height);
+  }
+  function scrollTable(table,x) {shifts[table]=Math.max(0,x);}
+  function visibleCommand(src) {
+    if(!src.table) return src;
+    const shift=Math.min(src.range,shifts[src.table] || 0);
+    const c=Object.assign(engine.translateCommand(src,src.t==='tableBar'?0:-shift,0),{shift});
+    if(c.t==='tableBar') return c;
+    const w=c.t==='text' ? c.width : c.w;
+    if(c.x+w<c.clipX || c.x>c.clipX+c.clipW) return null;
+    return c;
+  }
+  function viewport(top, height) {
+    if (height === undefined) return JSON.stringify({height:doc.height, commands:commands.map(visibleCommand).filter(Boolean)});
+    const visibleTop = Math.max(0, Math.min(top, doc.height-height));
+    const buffer = Math.min(192, height/2);
+    const from = Math.max(0,visibleTop-buffer), to = visibleTop+height+buffer;
+    const out = [commands[0]];
+    for (const p of pages) {
+      if (p.hi < from || p.lo > to) continue;
+      for (let i=p.start; i<p.end; i++) {
+        const range=bounds(commands[i]);
+        if (range[0] <= to && range[1] >= from) {
+          const c=visibleCommand(commands[i]); if(c) out.push(c);
+        }
+      }
+    }
+    return JSON.stringify({height:doc.height, from:from, to:to, commands:out});
+  }
+  function nearest(x,y) {
+    let best=null, bestY=Infinity, bestX=Infinity;
+    for (const source of commands) {
+      if(source.offset==null) continue;
+      const c=visibleCommand(source); if(!c) continue;
+      const dy=Math.max(0,Math.abs(c.y-y)-c.lineHeight/2);
+      const dx=Math.max(0,c.x-x,x-c.x-c.width);
+      if (dy<bestY || (dy===bestY && dx<bestX)) { best=c; bestX=dx; bestY=dy; }
+    }
+    return JSON.stringify(best);
+  }
+  function step() {
+    if (doc.sections) return 0;
+    const result = engine.solveStep(doc, { budget: 32, timeMs: 3 });
+    return (result.changed ? 1 : 0) + (result.converged ? 0 : 2);
+  }
+  function locate(offset,reveal) {
+    let next=null;
+    for(const c of commands) {
+      if(c.offset==null) continue;
+      if(c.offset<=offset && offset<c.offset+c.text.length) {
+        if(reveal && c.table) {
+          const left=c.x-c.clipX, current=Math.min(c.range,shifts[c.table] || 0);
+          if(left<current || left+c.width>current+c.clipW)
+            scrollTable(c.table,Math.min(c.range,Math.max(0,left-4)));
+        }
+        return c.y;
+      }
+      if(c.offset>=offset && (!next || c.offset<next.offset)) next=c;
+    }
+    return next ? next.y : -1;
+  }
+  function imageSources() { return JSON.stringify(doc.imageSources || {}); }
+  function accessibleTables(){
+    const tables=[];
+    if(!doc)return '[]';
+    if(doc.sections){
+      for(const id of Object.keys(doc.tables)){
+        const t=doc.tables[id],cells=[],above=[];
+        t.rows.forEach((row,i)=>{let j=0;for(const cell of row.cells){
+          if(cell.joinTop && above[j])above[j].depth++;
+          else {const c={text:cell.text,row:i,col:j,span:cell.span,depth:1,header:Number(id)<0 && i===0};
+            cells.push(c);above[j]=c;}
+          j+=cell.span;
+        }});
+        tables.push({name:'문서 표',rows:t.rows.length,cols:t.columns,cells});
+      }
+    }else for(const b of engine.walkBoxes(doc.rootBox))if(b.grid){
+      tables.push({name:b.grid.caption?b.grid.caption.node.children.map(n=>n.text||'').join(''):'문서 표',
+        rows:b.grid.rows.length,cols:b.grid.count,cells:b.children.map(c=>({text:c.cellText,row:c.row,col:c.col,
+          span:c.span,depth:Math.min(c.depth,b.grid.rows.length-c.row),header:c.node.tag==='th',rowHeader:c.node.attrs.scope==='row'}))});
+    }
+    return JSON.stringify(tables);
+  }
+  return { open, openText, openWord, imageSources, accessibleTables, layout, viewport, nearest, scrollTable, step, locate };
+})(UrtziEngine);
