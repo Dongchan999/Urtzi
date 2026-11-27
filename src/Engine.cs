@@ -63,7 +63,7 @@ namespace Urtzi {
                     while(e.MoveNext()) words.Add((string)e.Current);
                     return JsString(json.Serialize(words));
                 });
-                Run("urtzi-engine.js", 1); Run("urtzi-chart.js",4); Run("word-pages.js", 2); Run("start-page.js",5); Run("native-document.js", 3);
+                Run("urtzi-engine.js", 1); Run("urtzi-chart.js",4); Run("word-pages.js", 2); Run("start-page.js",5); Run("urtzi-edit.js",6); Run("native-document.js", 3); Run("native-edit.js",7);
                 api = Property(global, "nativeDocument");
             } catch(EntryPointNotFoundException e) { Dispose(); throw MissingRuntime(e); }
               catch { Dispose(); throw; }
@@ -107,11 +107,24 @@ namespace Urtzi {
             scriptPins.Add(GCHandle.Alloc(script,GCHandleType.Pinned));
             IntPtr result; Check(JsRunScript(script,(UIntPtr)id,resource,out result));
         }
-        IntPtr Call(string name, params IntPtr[] values) {
-            var args = new IntPtr[values.Length+1]; args[0] = api;
+        IntPtr Call(string name, params IntPtr[] values) { return CallOn(api,name,values); }
+        IntPtr editApi;
+        // Editor bridge (engine/native-edit.js). Strings, numbers and booleans in; a string out.
+        public string Edit(string name, params object[] args) {
+            if(editApi==IntPtr.Zero) editApi=Property(global,"nativeEdit");
+            var values=new IntPtr[args.Length];
+            for(int i=0;i<args.Length;i++) {
+                if(args[i] is string) values[i]=JsString((string)args[i]);
+                else if(args[i] is bool) values[i]=Num((bool)args[i] ? 1 : 0);
+                else values[i]=Num(Convert.ToDouble(args[i],CultureInfo.InvariantCulture));
+            }
+            return Str(CallOn(editApi,name,values));
+        }
+        IntPtr CallOn(IntPtr target, string name, params IntPtr[] values) {
+            var args = new IntPtr[values.Length+1]; args[0] = target;
             values.CopyTo(args,1);
             foreach(var v in values) Hold(v);
-            try { IntPtr result; Check(JsCallFunction(Property(api,name), args,(ushort)args.Length,out result)); return result; }
+            try { IntPtr result; Check(JsCallFunction(Property(target,name), args,(ushort)args.Length,out result)); return result; }
             finally { foreach(var v in values) Drop(v); }
         }
         public readonly Dictionary<string,BitmapSource> Images=new Dictionary<string,BitmapSource>();

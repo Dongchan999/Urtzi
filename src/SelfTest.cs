@@ -126,6 +126,7 @@ namespace Urtzi {
                 } finally { reader.Close(); }
             } finally {File.Delete(article);}
             VerifyStartScreen(output);
+            VerifyEditing(output);
             string imports="DOCX/PDF fixtures unavailable; import checks skipped.";
             string fixtures=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"tests","fixtures");
             if(Directory.Exists(fixtures)) {
@@ -135,7 +136,7 @@ namespace Urtzi {
                 VerifyPdfWorker(fixtures);
                 imports="PASS: DOCX figures, chart, table scroll, selection and pagination; PDF original pages, page resume, text view, bounded workers and failure handling; search, zoom and reading-position restore.";
             }
-            File.WriteAllText(log,"PASS: native file open; start screen, links, recent list, back/forward; WPF bitmap; centered reading; width round trip; field columns; Korean drag and copy; Unicode; scroll; incremental solve; viewport; empty document; TXT decoding and literal text."+Environment.NewLine+imports,Encoding.UTF8);
+            File.WriteAllText(log,"PASS: native file open; start screen, links, recent list, back/forward; TXT editing and saving in the original encoding; WPF bitmap; centered reading; width round trip; field columns; Korean drag and copy; Unicode; scroll; incremental solve; viewport; empty document; TXT decoding and literal text."+Environment.NewLine+imports,Encoding.UTF8);
         }
         static void VerifyWrap(DocumentView view,Engine engine,FontBook fonts) {
             const string prefix="가나다라마바", tail="끝", address="host/abcdefghijklmno";
@@ -391,6 +392,40 @@ namespace Urtzi {
                     Require(window.OnStartScreen,"시작 화면에서 상대 링크 무시");
                 } finally {window.Close();}
             } finally {File.Delete(a);File.Delete(b);}
+        }
+        // TXT editing: encodings and line ends survive a save; the editor and reading view agree.
+        static void VerifyEditing(string output) {
+            var cp949=Encoding.GetEncoding(949);
+            Func<byte[],byte[],bool> same=(x,y)=>x.Length==y.Length && x.SequenceEqual(y);
+            Require(same(TextFile.Encode("가나\n다라",cp949.GetBytes("가나\r\n다"),0),cp949.GetBytes("가나\r\n다라")),"CP949와 CRLF 유지");
+            var utf8bom=new UTF8Encoding(true).GetPreamble().Concat(Encoding.UTF8.GetBytes("a\nb")).ToArray();
+            Require(same(TextFile.Encode("a\nb😀",utf8bom,0),new UTF8Encoding(true).GetPreamble().Concat(Encoding.UTF8.GetBytes("a\nb😀")).ToArray()),"UTF-8 BOM 유지");
+            var utf16=Encoding.Unicode.GetPreamble().Concat(Encoding.Unicode.GetBytes("x\r\ny")).ToArray();
+            Require(same(TextFile.Encode("x\ny\nz",utf16,0),Encoding.Unicode.GetPreamble().Concat(Encoding.Unicode.GetBytes("x\r\ny\r\nz")).ToArray()),"UTF-16 BOM과 CRLF 유지");
+            Require(same(TextFile.Encode("한글",Encoding.UTF8.GetBytes("plain"),0),Encoding.UTF8.GetBytes("한글")),"BOM 없는 UTF-8 유지");
+            bool refused=false;
+            try { TextFile.Encode("이모지 😀",cp949.GetBytes("가"),0); } catch(EncoderFallbackException) { refused=true; }
+            Require(refused,"CP949에 없는 글자 감지");
+
+            string file=Path.Combine(output,"edit-test-"+Guid.NewGuid().ToString("N").Substring(0,6)+".txt");
+            File.WriteAllBytes(file,cp949.GetBytes("첫 줄\r\n둘째 줄"));
+            try {
+                var window=TestReader(file);window.Show();
+                try {
+                    WaitFor(window,()=>window.Title==Path.GetFileName(file)+" · Urtzi");
+                    window.EnterEditor();
+                    Require(window.Editing && window.Editor.Text=="첫 줄\n둘째 줄","편집 시작");
+                    window.Editor.Key("End",false,true);
+                    window.Editor.Type("과 셋째");
+                    Require(window.Editor.Dirty,"바뀐 내용 표시");
+                    Require(window.SaveEdits() && !window.Editor.Dirty,"저장");
+                    Require(same(File.ReadAllBytes(file),cp949.GetBytes("첫 줄\r\n둘째 줄과 셋째")),"저장한 바이트: CP949와 CRLF");
+                    Require(window.Editor.Key("z",false,true) && window.Editor.Text=="첫 줄\n둘째 줄","편집기 되돌리기");
+                    Require(window.LeaveEditor(false) && !window.Editing,"읽기로 돌아가기");
+                    window.TextView.SelectAll();
+                    Require(window.TextView.Selected=="첫 줄\n둘째 줄과 셋째","읽기 화면이 저장한 글을 보여 줌");
+                } finally {window.Close();}
+            } finally {File.Delete(file);}
         }
         static void VerifyPlainText(string output,DocumentView view) {
             const string source="  똠방각하\t<&amp;>  \r\n\r\n<script>그대로</script>\r끝\n";

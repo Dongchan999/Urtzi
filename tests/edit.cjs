@@ -147,4 +147,25 @@ const visible = (f) => f.commands.filter((c) => c.t === 'text').map((c) => c.tex
   const src = fs.readFileSync(path.join(__dirname, '..', 'engine', 'urtzi-edit.js'), 'utf8').replace(/\/\/.*$/mg, '');
   assert(!/\?\.|\?\?|\\p\{|\.\.\.[a-z]/i.test(src.replace(/'[^'\n]*'/g, "''")), 'no ?. ?? \\p{} or object spread');
 }
-console.log('PASS edit: typing, IME, undo groups, clusters, navigation, pointer round trip, random edits = fresh layout, dirty, speed');
+// 9. the Windows bridge (native-edit.js), loaded in Engine.cs order with host globals
+{
+  const vm = require('vm');
+  const ctx = { console, measureNative: (f, w) => Array.from(w).length * 9, isLetter: (n) => /\p{L}/u.test(String.fromCodePoint(n)) ? 1 : 0,
+    clusterNative: (w) => JSON.stringify(Array.from(w)) };
+  vm.createContext(ctx);
+  for (const f of ['urtzi-engine.js', 'urtzi-chart.js', 'word-pages.js', 'start-page.js', 'urtzi-edit.js', 'native-document.js', 'native-edit.js'])
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'engine', f), 'utf8'), ctx, { filename: f });
+  const ne = vm.runInContext('nativeEdit', ctx);
+  ne.open('첫 줄\n둘째 줄', 400);
+  assert.equal(ne.key('End', false, true, 400), '1'); ne.insert('과 셋째');
+  assert.equal(ne.text(), '첫 줄\n둘째 줄과 셋째'); assert.equal(ne.dirty(), '1');
+  ne.compose('ㄴ'); ne.compose('넷'); assert.equal(JSON.parse(ne.layout(400, 0, 300)).composing, true); ne.commit('넷');
+  assert.equal(ne.text(), '첫 줄\n둘째 줄과 셋째넷'); assert.equal(ne.undo(), '1'); assert.equal(ne.text(), '첫 줄\n둘째 줄과 셋째');
+  ne.markSaved(); assert.equal(ne.dirty(), '');
+  const f = JSON.parse(ne.layout(400, 0, 300));
+  assert(f.caret && f.commands.length >= 2 && typeof f.length === 'number');
+  for (const k of Object.keys(ne)) assert.equal(typeof ne[k], 'function');
+  ne.pointer(30, 30, false, 2); assert(ne.selected().length > 0, 'double click selects through the bridge');
+  assert.equal(typeof ne.cut(), 'string');
+}
+console.log('PASS edit: typing, IME, undo groups, clusters, navigation, pointer round trip, random edits = fresh layout, dirty, speed, Windows bridge');

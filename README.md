@@ -1,8 +1,19 @@
-# Urtzi 0.4.3 · Windows Native Preview
+# Urtzi 0.4.4 · Windows Native Preview
 
 ## 명령줄 도구 (창 없이 JSON)
 
 `node cli/urtzi.js render 문서.html --width 760`은 창 없이 공통 엔진으로 배치해 줄 위치·원문 위치·넘침·경고를 JSON(`urtzi.layout/1`)으로 출력합니다. `query`로 원문 위치의 글자 상자(`--at`), 찾은 글자의 화면 상자(`--find`), 영역의 글(`--region`), 넘친 곳(`--overflow`)을 묻고, `board`로 카드 JSON의 보드 배치와 설명을 받습니다. Node.js 18 이상이면 Windows·macOS·Linux에서 같은 결과가 나옵니다. HTML·SVG·TXT를 읽으며 DOCX·PDF는 Windows 호스트 전용입니다. 기본 글자 폭은 어느 호스트에서나 같은 근사 측정기이므로 실제 서체의 줄바꿈과 다를 수 있습니다. 자세한 형식은 `docs/CLI.md`와 `schema/urtzi.layout-1.schema.json`에 있습니다.
+
+## 글 편집
+
+TXT 파일을 연 뒤 **편집** 버튼이나 Ctrl+E를 누르면 엔진이 직접 그리는 편집기로 바뀝니다. 한글은 Windows 입력기로 조합하고, 조합 중인 글자도 Urtzi가 그립니다. Ctrl+S는 열 때와 같은 인코딩(BOM 포함)과 줄 끝(CRLF/LF)으로 저장하고, Esc나 **읽기** 버튼은 읽기 화면으로 돌아갑니다. 저장하지 않은 변경이 있으면 다른 문서로 가거나 창을 닫을 때 묻습니다.
+
+- 커서 이동: 방향키(글자 묶음 단위), Ctrl+방향키(낱말), Home·End, Ctrl+Home·End, Page Up·Down. 위아래로 움직여도 처음 가로 위치를 기억합니다.
+- 선택: Shift+이동, 드래그, 두 번 클릭(낱말), 세 번 클릭(문단), Ctrl+A. 입력하면 선택한 글을 바꿉니다.
+- Ctrl+Z·Ctrl+Y(Ctrl+Shift+Z) 되돌리기와 다시 하기는 낱말 단위로 묶입니다. Ctrl+C·X·V는 Windows 클립보드를 씁니다.
+- 저장은 같은 폴더의 임시 파일에 쓴 뒤 원본과 바꿉니다. CP949에 없는 글자(이모지 등)가 들어가면 UTF-8로 바꿔 저장할지 묻고, 다른 프로그램이 그사이 파일을 바꿨으면 덮어쓸지 묻습니다.
+- 편집 핵심은 `engine/urtzi-edit.js`로 호스트와 무관합니다. 브라우저 예제 `examples/editor.html`도 같은 모듈로 동작하며 숨은 입력칸으로 한글 조합을 받습니다.
+- 아직 없는 것: 찾아 바꾸기, 서식(굵게 등), HTML·DOCX 편집, 새 파일 만들기, 자동 저장(Windows판).
 
 ## 시작 화면과 링크
 

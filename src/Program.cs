@@ -39,6 +39,7 @@ namespace Urtzi {
             home.Click+=delegate { GoHome(); }; DockPanel.SetDock(home,Dock.Right); tools.Children.Add(home);
             cancelPdf.Click+=delegate { CancelExtraction(); }; DockPanel.SetDock(cancelPdf,Dock.Right); tools.Children.Add(cancelPdf);
             DockPanel.SetDock(encodingButton,Dock.Right); tools.Children.Add(encodingButton);
+            InitEditing(tools);
             var encodings=new ContextMenu();
             foreach(int code in new[]{0,65001,949}) {
                 int selectedCode=code;
@@ -55,12 +56,12 @@ namespace Urtzi {
             DockPanel.SetDock(status,Dock.Bottom); frame.Children.Add(status);
             bar.Orientation=Orientation.Vertical;bar.Width=16; bar.SmallChange=32; bar.Focusable=false;
             DockPanel.SetDock(bar,Dock.Right); frame.Children.Add(bar);
-            var stage=new Grid();stage.Children.Add(view);stage.Children.Add(paperScroll);frame.Children.Add(stage);
+            stage.Children.Add(view);stage.Children.Add(paperScroll);frame.Children.Add(stage);
             view.ScrollChanged=delegate(double y,double max) {
                 updatingBar=true;bar.Maximum=max; bar.ViewportSize=view.ActualHeight; bar.LargeChange=Math.Max(1,view.ActualHeight-30);
                 bar.Value=y; bar.IsEnabled=max>0; updatingBar=false;
             };
-            bar.ValueChanged+=delegate { if(!updatingBar) view.SetScroll(bar.Value); };
+            bar.ValueChanged+=delegate { if(updatingBar) return; if(editing) editor.SetScroll(bar.Value); else view.SetScroll(bar.Value); };
             view.Report=delegate(string msg) { status.Text=msg; };
             view.LinkClicked=FollowLink;
             var menu=new ContextMenu(); var copy=new MenuItem {Header="복사",InputGestureText="Ctrl+C"};
@@ -82,12 +83,13 @@ namespace Urtzi {
             PreviewMouseMove+=delegate {view.SetFocusCue(false);};
             PreviewMouseWheel+=delegate(object sender,MouseWheelEventArgs e) {
                 view.SetFocusCue(false);
-                if((Keyboard.Modifiers & ModifierKeys.Control)!=0) {
+                if((Keyboard.Modifiers & ModifierKeys.Control)!=0 && !editing) {
                     ChangeZoom(zoom*(e.Delta>0 ? 1.1 : 1/1.1));e.Handled=true;
                 }
             };
             PreviewKeyDown+=delegate(object sender,KeyEventArgs e) {
                 if(HistoryKey(e)) return;
+                if(EditingKey(e)) return;
                 if(ReadingKey(e)) return;
                 if(e.Key==Key.Escape && extracting!=null) {CancelExtraction(); e.Handled=true; return;}
                 if(e.Key==Key.Tab && (Keyboard.Modifiers & ~ModifierKeys.Shift)==0) {
@@ -118,20 +120,23 @@ namespace Urtzi {
             currentTextBytes=null; currentName=null; encodingButton.Visibility=Visibility.Collapsed;
             view.SetFocusCue(false);
             status.Text="드래그로 선택　·　Ctrl+C 복사　·　Ctrl+O 열기"; view.Focus();
+            UpdateEditButton();
         }
         void ShowText(byte[] bytes,string name,int codePage) {
             string encoding;
             var text=TextFile.Read(bytes,codePage,out encoding);
+            currentCodePage=codePage;
             ShowDecoded(bytes,name,text,encoding);
         }
         void ShowDecoded(byte[] bytes,string name,string text,string encoding) {
             view.Open(text,true); currentTextBytes=bytes; currentName=name;
             label.Text=name; Title=name+" · Urtzi"; encodingButton.Content=encoding+" ▾";
             encodingButton.ToolTip="텍스트 인코딩 변경"; encodingButton.Visibility=Visibility.Visible;
-            status.Text="드래그로 선택　·　Ctrl+C 복사　·　Ctrl+O 열기"; view.SetFocusCue(false); view.Focus();
+            status.Text="드래그로 선택　·　Ctrl+C 복사　·　Ctrl+O 열기　·　Ctrl+E 편집"; view.SetFocusCue(false); view.Focus();
+            UpdateEditButton();
         }
         void CancelExtraction() { if(extracting!=null) extracting.Cancel(); }
-        void ReadFile(string path) {Record(); OpenPath(path,null,null,false);}
+        void ReadFile(string path) {if(!LeaveEditor(true)) return; Record(); OpenPath(path,null,null,false);}
         async void OpenPath(string path,bool? original,int? targetPage,bool searchAfter) {
             int request=++openRequest;
             CancelExtraction();
@@ -175,12 +180,12 @@ namespace Urtzi {
                     status.Text="원본 지면　·　Ctrl+휠 확대/축소　·　Ctrl+F 본문 검색";
                 } else {
                     if(sections!=null) {view.OpenWord(sections); DocumentOpened(name);}
-                    else if(bytes!=null) ShowDecoded(bytes,name,content,encoding);
+                    else if(bytes!=null) {currentCodePage=0; ShowDecoded(bytes,name,content,encoding);}
                     else ShowDocument(content,name,ext==".pdf");
                     view.Restore(saved);
                 }
                 currentPath=path;historyKey=key;position=saved;
-                onStart=false; shownResource=null; Recent.Add(path);
+                onStart=false; shownResource=null; Recent.Add(path); UpdateEditButton();
                 if(searchAfter) ShowFind();
             }
             catch(OperationCanceledException) { if(request==openRequest) status.Text="추출을 취소했습니다."; }
