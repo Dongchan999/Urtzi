@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Urtzi 편집기</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #f3f1ec; font-family: "Malgun Gothic", system-ui, sans-serif; color: #1f2b2a; }
+  .top { display: flex; align-items: center; gap: 12px; padding: 8px 14px; background: #204b4a; color: #fff; }
+  .top b { font-family: Georgia, serif; font-size: 20px; font-weight: 400; }
+  .top span { font-size: 13px; color: #cfe3dc; }
+  .top button { margin-left: auto; font: inherit; font-size: 13px; padding: 3px 10px; }
+  .wrap { position: absolute; top: 44px; bottom: 28px; left: 0; right: 0; overflow-y: auto; }
+  .page { position: relative; max-width: 760px; margin: 18px auto; background: #fff; border: 1px solid #d9dedb; border-radius: 6px; cursor: text; }
+  canvas { display: block; position: sticky; top: 0; }
+  textarea.ime { position: absolute; width: 2px; height: 20px; padding: 0; border: 0; margin: 0; resize: none; overflow: hidden;
+    opacity: 0; color: transparent; background: transparent; outline: none; white-space: pre; font-size: 16px; }
+  .status { position: absolute; bottom: 0; left: 0; right: 0; height: 28px; line-height: 28px; padding: 0 14px; font-size: 12px; color: #4d5f5b; background: #ebe8e1; }
+</style>
+</head>
+<body>
+<div class="top"><b>Urtzi</b><span>엔진이 직접 그리는 편집기 · 한글 조합 입력 · Ctrl+Z 되돌리기</span><button id="clear">새 글</button></div>
+<div class="wrap" id="wrap"><div class="page" id="page"><canvas id="cv"></canvas><textarea class="ime" id="ime" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="본문 편집"></textarea></div></div>
+<div class="status" id="status"></div>
+<script src="../engine/urtzi-engine.js"></script>
+<script src="../engine/urtzi-edit.js"></script>
+<script>
+(function () {
+  'use strict';
+  const E = window.UrtziEngine, KEY = 'urtzi-editor-v1';
+  const wrap = document.getElementById('wrap'), page = document.getElementById('page');
+  const cv = document.getElementById('cv'), ime = document.getElementById('ime'), status = document.getElementById('status');
+  const measure = E.canvasMeasurer();
+  const seg = typeof Intl !== 'undefined' && Intl.Segmenter ? new Intl.Segmenter('ko', { granularity: 'grapheme' }) : null;
+  measure.clusters = seg ? (t) => Array.from(seg.segment(t), (s) => s.segment) : (t) => Array.from(t);
+  measure.isLetter = (ch) => /\p{L}|\p{N}/u.test(ch);
+
+  let saved = '';
+  try { saved = localStorage.getItem(KEY) || ''; } catch (e) {}
+  const ed = UrtziEdit.create({ engine: E, measure, width: 760, text: saved ||
+    '여기에 글을 써 보세요. 줄바꿈과 선택, 한글 조합 입력을 Urtzi 엔진이 직접 계산해서 그립니다.\n\n' +
+    '방향키, Shift 선택, Ctrl+방향키 낱말 이동, Home·End, 두 번·세 번 클릭, Ctrl+Z·Ctrl+Y를 쓸 수 있습니다.',
+    style: { fontFamily: 'Malgun Gothic', fontSize: 17, lineHeight: 28, padding: 28 } });
+  window.__ed = ed;
+
+  let focused = false, blinkOn = true, composing = false, frame = null, dpr = window.devicePixelRatio || 1;
+  function draw() {
+    const w = page.clientWidth; ed.setWidth(w);
+    const top = Math.max(0, wrap.scrollTop - page.offsetTop), h = wrap.clientHeight;
+    frame = ed.layout({ top: top - 200, height: h + 400 });
+    page.style.height = Math.max(frame.height, 200) + 'px';
+    cv.width = Math.round(w * dpr); cv.height = Math.round(Math.min(h, frame.height) * dpr);
+    cv.style.width = w + 'px'; cv.style.height = Math.min(h, frame.height) + 'px';
+    cv.style.top = '0px';
+    cv.style.transform = 'translateY(' + top + 'px)';
+    cv.style.position = 'absolute';
+    const ctx = cv.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, -top * dpr);
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(0, top, w, h);
+    E.drawList(ctx, frame.commands, dpr);
+    const c = frame.caret;
+    if (focused && blinkOn) { ctx.fillStyle = '#1f2b2a'; ctx.fillRect(Math.round(c.x), c.y + 3, 1.6, c.h - 6); }
+    ime.style.left = c.x + 'px'; ime.style.top = c.y + 'px'; ime.style.height = c.h + 'px';
+    const s = ed.selection, n = Math.abs(s.caret - s.anchor);
+    status.textContent = ed.text.length + '자 · ' + ed.text.split('\n').length + '문단' + (n ? ' · ' + n + '자 선택' : '') +
+      (ed.composing ? ' · 조합 중' : '') + (ed.dirty ? ' · 저장 안 됨' : ' · 저장됨');
+  }
+  let saveTimer = 0;
+  function changed() {
+    blinkOn = true; draw(); reveal();
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => { try { localStorage.setItem(KEY, ed.text); ed.markSaved(); draw(); } catch (e) {} }, 400);
+  }
+  function reveal() {
+    const c = ed.caretBox(), y = page.offsetTop + c.y;
+    if (y < wrap.scrollTop + 8) wrap.scrollTop = y - 8;
+    else if (y + c.h > wrap.scrollTop + wrap.clientHeight - 8) wrap.scrollTop = y + c.h - wrap.clientHeight + 8;
+  }
+  setInterval(() => { if (focused) { blinkOn = !blinkOn; draw(); } }, 530);
+  wrap.addEventListener('scroll', draw);
+  window.addEventListener('resize', draw);
+
+  // Keyboard: the hidden textarea receives keys and IME; the editor owns the text.
+  ime.addEventListener('focus', () => { focused = true; blinkOn = true; draw(); });
+  ime.addEventListener('blur', () => { focused = false; draw(); });
+  ime.addEventListener('keydown', (e) => {
+    if (e.isComposing || e.keyCode === 229 || composing) return;
+    const mods = { shift: e.shiftKey, ctrl: e.ctrlKey || e.metaKey, alt: e.altKey, page: wrap.clientHeight };
+    if ((mods.ctrl && /^[cxv]$/i.test(e.key))) return;          // native copy/cut/paste events below
+    if (ed.key(e.key, mods)) { e.preventDefault(); changed(); }
+  });
+  ime.addEventListener('compositionstart', () => { composing = true; ed.compose(''); changed(); });
+  ime.addEventListener('compositionupdate', (e) => { ed.compose(e.data || ''); changed(); });
+  ime.addEventListener('compositionend', (e) => {
+    composing = false; ed.commit(e.data || ''); ime.value = ''; changed();
+  });
+  ime.addEventListener('input', (e) => {
+    if (e.isComposing || composing) return;
+    if (ime.value) { ed.insert(ime.value); ime.value = ''; changed(); }
+  });
+  ime.addEventListener('copy', (e) => { const t = ed.selectedText(); if (t) { e.clipboardData.setData('text/plain', t); e.preventDefault(); } });
+  ime.addEventListener('cut', (e) => { const t = ed.selectedText(); if (t) { e.clipboardData.setData('text/plain', t); ed.cut(); e.preventDefault(); changed(); } });
+  ime.addEventListener('paste', (e) => { const t = e.clipboardData.getData('text/plain'); if (t) { ed.insert(t); changed(); } e.preventDefault(); });
+
+  // Pointer: positions are relative to the page; the editor turns them into offsets.
+  let down = false;
+  const local = (e) => { const r = page.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+  page.addEventListener('mousedown', (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault(); ime.focus();
+    if (composing) { composing = false; ime.blur(); ime.focus(); }
+    const p = local(e); ed.pointer(p.x, p.y, { extend: e.shiftKey, clicks: e.detail }); down = e.detail === 1; changed();
+  });
+  window.addEventListener('mousemove', (e) => { if (down) { const p = local(e); ed.drag(p.x, p.y); draw(); } });
+  window.addEventListener('mouseup', () => { down = false; });
+  document.getElementById('clear').addEventListener('click', () => {
+    if (!ed.text || confirmClear()) { ed.setText(''); ime.focus(); changed(); }
+  });
+  function confirmClear() { return window.confirm('지금 글을 지우고 새로 시작할까요? Ctrl+Z로 되돌릴 수 없습니다.'); }
+  draw(); ime.focus();
+})();
+</script>
+</body>
+</html>
