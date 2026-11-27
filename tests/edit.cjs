@@ -1,0 +1,150 @@
+'use strict';
+// node tests/edit.cjs — plain-text editor core (engine/urtzi-edit.js).
+const assert = require('assert').strict;
+const fs = require('fs'), path = require('path');
+const E = require('../engine/urtzi-engine.js');
+const U = require('../engine/urtzi-edit.js');
+
+const measure = (font, t) => { let w = 0; for (const c of t) { const n = c.codePointAt(0); w += n >= 0x300 && n <= 0x36f ? 0 : n > 0x2e80 ? 16 : c === ' ' ? 4.4 : c === '\t' ? 32 : 8.8; } return w; };
+measure.clusters = (t) => t.match(/(?:[\uD800-\uDBFF][\uDC00-\uDFFF]|[^\uD800-\uDFFF])[̀-ͯ]*/g) || [];
+const make = (o) => U.create(Object.assign({ engine: E, measure, width: 240 }, o || {}));
+const visible = (f) => f.commands.filter((c) => c.t === 'text').map((c) => c.text).join('');
+
+// 1. typing, Korean IME, undo groups
+{
+  const ed = make();
+  for (const ch of 'hello world') ed.insert(ch);
+  assert.equal(ed.text, 'hello world');
+  ed.undo(); assert.equal(ed.text, 'hello ', 'undo removes the last word');
+  ed.undo(); assert.equal(ed.text, '');
+  ed.redo(); ed.redo(); assert.equal(ed.text, 'hello world');
+  ed.key('Backspace'); ed.key('Backspace'); ed.key('Backspace');
+  assert.equal(ed.text, 'hello wo'); ed.undo(); assert.equal(ed.text, 'hello world', 'Backspace run is one step');
+
+  ed.setText('가나'); ed.select(1);
+  ed.compose('ㅎ'); ed.compose('하'); ed.compose('한');
+  assert.equal(ed.text, '가나', 'preedit is not in the text');
+  assert(ed.composing);
+  let f = ed.layout();
+  assert.equal(visible(f), '가한나', 'preedit is shown at the caret');
+  assert(f.commands.some((c) => c.t === 'line'), 'preedit is underlined');
+  assert.equal(ed.key('ArrowLeft'), false, 'IME owns keys while composing');
+  ed.commit('한'); ed.compose('ㄱ'); ed.compose('글'); ed.commit('글');
+  assert.equal(ed.text, '가한글나'); assert.deepEqual(ed.selection, { anchor: 3, caret: 3 });
+  ed.compose('ㅁ'); ed.cancel(); assert.equal(ed.text, '가한글나'); assert.equal(visible(ed.layout()), '가한글나');
+  ed.select(1, 3); ed.compose('ㄷ'); assert.equal(ed.text, '가나', 'composition replaces the selection'); ed.commit('다');
+  assert.equal(ed.text, '가다나');
+  ed.undo(); assert.equal(ed.text, '가나'); ed.undo(); assert.equal(ed.text, '가한글나');
+}
+
+// 2. clusters: emoji and combining marks are never split
+{
+  const ed = make({ text: 'aé😀b' });
+  ed.select(ed.text.length); ed.key('ArrowLeft'); ed.key('Backspace');
+  assert.equal(ed.text, 'aéb', 'Backspace removes the whole emoji');
+  ed.key('Backspace'); assert.equal(ed.text, 'ab', 'and e + combining mark together');
+  ed.setText('😀😀'); ed.select(1); assert.deepEqual(ed.selection, { anchor: 0, caret: 0 }, 'offsets snap to clusters');
+  ed.select(0); ed.key('ArrowRight'); assert.equal(ed.selection.caret, 2);
+  ed.insert('\r\nx\ry'); assert.equal(ed.text, '😀\nx\ny😀', 'pasted CR LF become LF');
+}
+
+// 3. navigation: words, lines, goal x, paragraphs, selection extend/collapse
+{
+  const ed = make({ text: 'alpha beta, gamma\nshort\nthe third line is long enough to wrap around twice' });
+  ed.select(0); ed.key('ArrowRight', { ctrl: true }); assert.equal(ed.selection.caret, 6);
+  ed.key('ArrowRight', { ctrl: true }); assert.equal(ed.selection.caret, 10, 'stops before punctuation');
+  ed.key('ArrowRight', { ctrl: true }); assert.equal(ed.selection.caret, 12, 'then skips it and the space');
+  ed.key('ArrowLeft', { ctrl: true }); assert.equal(ed.selection.caret, 6);
+  ed.key('End'); assert.equal(ed.selection.caret, 17); const goal = ed.caretBox().x;
+  ed.key('ArrowDown'); assert.equal(ed.selection.caret, 23, 'end of the short line');
+  ed.key('ArrowDown'); const third = ed.selection.caret;
+  assert(third > 24 && Math.abs(ed.caretBox().x - goal) <= 8.8, 'goal x survives the short line: ' + third);
+  ed.key('Home', { ctrl: true }); ed.key('ArrowDown', { shift: true }); ed.key('ArrowDown', { shift: true });
+  assert.equal(ed.selectedText().split('\n').length, 3);
+  ed.key('ArrowLeft'); assert.deepEqual(ed.selection, { anchor: 0, caret: 0 }, 'Left collapses to the start');
+  ed.key('a', { ctrl: true }); assert.equal(ed.selectedText(), ed.text);
+  const cut = ed.cut(); assert.equal(ed.text, ''); ed.undo(); assert.equal(ed.text, cut);
+}
+
+// 4. pointer: click, double/triple click, visual round trip at every boundary, end-of-line affinity
+{
+  const ed = make({ text: '한국어 문장을 이어서 씁니다. 좁은 폭에서 여러 줄로 나뉩니다.\n\n둘째 문단 😀 끝', width: 180 });
+  const f = ed.layout();
+  for (let off = 0; off <= ed.text.length; off++) {
+    ed.select(off); if (ed.selection.caret !== off) continue;
+    const b = ed.caretBox();
+    ed.pointer(b.x, b.y + b.h / 2);
+    const back = ed.caretBox();
+    assert(Math.abs(back.x - b.x) < 0.01 && back.y === b.y, 'round trip at ' + off);
+  }
+  const word = f.commands.find((c) => c.text === '문장을');
+  ed.pointer(word.x + 3, word.y, { clicks: 2 }); assert.equal(ed.selectedText(), '문장을');
+  ed.pointer(word.x + 3, word.y, { clicks: 3 }); assert.equal(ed.selectedText(), ed.text.split('\n')[0]);
+  ed.pointer(word.x + 1, word.y); ed.drag(word.x + word.width, word.y); assert.equal(ed.selectedText(), '문장을');
+  // clicking past the end of a wrapped line keeps the caret on that line
+  const first = f.commands.filter((c) => c.t === 'text' && c.y === f.commands.find((x) => x.t === 'text').y);
+  const lineEnd = first[first.length - 1];
+  ed.pointer(170, lineEnd.y); const box = ed.caretBox();
+  assert.equal(box.y + box.h / 2, lineEnd.y, 'caret stays on the clicked line');
+  ed.key('End'); assert.equal(ed.caretBox().y + ed.caretBox().h / 2, lineEnd.y, 'End stays on the line');
+}
+
+// 5. random edits: incremental layout == fresh layout; offsets match text; invariants
+{
+  let seed = 11; const rnd = (n) => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) % n;
+  const pieces = ['가', '나다', ' ', '\n', 'word', '😀', 'é', '\t', 'https://example.com/a-b/c', '긴문장을한번에붙여넣기합니다', ''];
+  const ed = make({ width: 220 });
+  const keys = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'Backspace', 'Delete', 'Enter', 'PageDown'];
+  for (let step = 0; step < 2500; step++) {
+    const op = rnd(12);
+    if (op < 4) ed.insert(pieces[rnd(pieces.length)]);
+    else if (op < 7) ed.key(keys[rnd(keys.length)], { shift: rnd(4) === 0, ctrl: rnd(5) === 0, page: 120 });
+    else if (op === 7) { ed.compose('ㅎ'); ed.compose('한'); if (rnd(2)) ed.commit('한'); else ed.cancel(); }
+    else if (op === 8) { if (rnd(2)) ed.undo(); else ed.redo(); }
+    else if (op === 9) ed.select(rnd(ed.text.length + 1), rnd(ed.text.length + 1));
+    else if (op === 10) ed.setWidth([160, 220, 300][rnd(3)]);
+    else { const f = ed.layout(); const t = f.commands.find((c) => c.t === 'text'); if (t) ed.pointer(t.x + rnd(40), t.y, { extend: rnd(3) === 0 }); }
+    const { anchor, caret } = ed.selection, txt = ed.text;
+    for (const o of [anchor, caret]) {
+      assert(o >= 0 && o <= txt.length, 'range');
+      const c = txt.charCodeAt(o - 1); assert(!(c >= 0xD800 && c <= 0xDBFF), 'not inside a surrogate pair at step ' + step);
+    }
+    if (step % 25 === 0) {
+      const a = ed.layout();
+      for (const w of [160, 220, 300]) {
+        const g = make({ text: txt, width: w }); g.select(anchor, caret);
+        ed.setWidth(w);
+        // The caret may legitimately differ by line affinity (end of a wrapped line vs start of the next).
+        const x = ed.layout(), y = g.layout();
+        assert.deepEqual([x.height, x.commands], [y.height, y.commands], 'incremental layout equals fresh layout at step ' + step + ' width ' + w);
+        assert(x.caret.y === y.caret.y || x.caret.y + x.caret.h === y.caret.y, 'caret line at step ' + step);
+      }
+      for (const c of a.commands) if (c.t === 'text') assert.equal(txt.slice(c.offset, c.offset + c.text.length), c.text, 'offset');
+    }
+  }
+}
+
+// 6. dirty flag and setText
+{
+  const ed = make({ text: 'x' }); assert(!ed.dirty); ed.insert('y'); assert(ed.dirty); ed.markSaved(); assert(!ed.dirty);
+  ed.undo(); assert(ed.dirty); ed.setText('new'); assert(!ed.dirty); assert(!ed.undo(), 'setText clears history');
+}
+
+// 7. speed: typing in the middle of a 2,000-paragraph note relays out one paragraph
+{
+  const big = Array.from({ length: 2000 }, (_, i) => i + '번째 문단은 편집기 성능을 재는 데 쓰입니다. 같은 길이의 글이 이어집니다.').join('\n');
+  const ed = make({ text: big, width: 700 }); ed.layout();
+  ed.select(big.indexOf('1000번째'));
+  const t0 = process.hrtime.bigint();
+  for (let i = 0; i < 200; i++) { ed.insert('가'); ed.layout({ top: 26000, height: 800 }); }
+  const per = Number(process.hrtime.bigint() - t0) / 1e6 / 200;
+  console.log('typing in a 2,000-paragraph note:', per.toFixed(2), 'ms per keystroke (layout + visible commands)');
+  assert(per < 20, 'keystroke under 20 ms');
+}
+
+// 8. the module runs on the Windows Chakra syntax subset
+{
+  const src = fs.readFileSync(path.join(__dirname, '..', 'engine', 'urtzi-edit.js'), 'utf8').replace(/\/\/.*$/mg, '');
+  assert(!/\?\.|\?\?|\\p\{|\.\.\.[a-z]/i.test(src.replace(/'[^'\n]*'/g, "''")), 'no ?. ?? \\p{} or object spread');
+}
+console.log('PASS edit: typing, IME, undo groups, clusters, navigation, pointer round trip, random edits = fresh layout, dirty, speed');
