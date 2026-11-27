@@ -63,7 +63,7 @@ namespace Urtzi {
                     while(e.MoveNext()) words.Add((string)e.Current);
                     return JsString(json.Serialize(words));
                 });
-                Run("urtzi-engine.js", 1); Run("urtzi-chart.js",4); Run("word-pages.js", 2); Run("native-document.js", 3);
+                Run("urtzi-engine.js", 1); Run("urtzi-chart.js",4); Run("word-pages.js", 2); Run("start-page.js",5); Run("native-document.js", 3);
                 api = Property(global, "nativeDocument");
             } catch(EntryPointNotFoundException e) { Dispose(); throw MissingRuntime(e); }
               catch { Dispose(); throw; }
@@ -132,6 +132,8 @@ namespace Urtzi {
                   catch(InvalidDataException) {} catch(ArgumentException) {} catch(System.Runtime.InteropServices.COMException) {}
             }
         }
+        // Start screen from host data (recent files, current time); links use the urtzi: scheme.
+        public void OpenStart(string json) { Plain=Str(Call("openStart",JsString(json))); Images.Clear(); CaptureTables(false); }
         public void OpenText(string text) { Plain = Str(Call("openText",JsString(text))); Images.Clear();CaptureTables(false); }
         public void OpenWord(List<WordSection> sections) {
             Plain=Str(Call("openWord",JsString(json.Serialize(sections))));
@@ -168,7 +170,7 @@ namespace Urtzi {
     }
     public class Frame { public double height {get;set;} public double from,to; public Command[] commands {get;set;} }
     public class Command {
-        public string t, text, color, font, fill, stroke, pattern;
+        public string t, text, color, font, fill, stroke, pattern, href;
         public double x, y, x1, x2, w, h, sw, r, width, lineHeight;
         public int? offset;
         public string key;

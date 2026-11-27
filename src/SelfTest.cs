@@ -125,6 +125,7 @@ namespace Urtzi {
                     Require(reader.Title==Path.GetFileName(article)+" · Urtzi","독립 창에서 로컬 HTML 열기");
                 } finally { reader.Close(); }
             } finally {File.Delete(article);}
+            VerifyStartScreen(output);
             string imports="DOCX/PDF fixtures unavailable; import checks skipped.";
             string fixtures=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"tests","fixtures");
             if(Directory.Exists(fixtures)) {
@@ -134,7 +135,7 @@ namespace Urtzi {
                 VerifyPdfWorker(fixtures);
                 imports="PASS: DOCX figures, chart, table scroll, selection and pagination; PDF original pages, page resume, text view, bounded workers and failure handling; search, zoom and reading-position restore.";
             }
-            File.WriteAllText(log,"PASS: native file open; WPF bitmap; centered reading; width round trip; field columns; Korean drag and copy; Unicode; scroll; incremental solve; viewport; empty document; TXT decoding and literal text."+Environment.NewLine+imports,Encoding.UTF8);
+            File.WriteAllText(log,"PASS: native file open; start screen, links, recent list, back/forward; WPF bitmap; centered reading; width round trip; field columns; Korean drag and copy; Unicode; scroll; incremental solve; viewport; empty document; TXT decoding and literal text."+Environment.NewLine+imports,Encoding.UTF8);
         }
         static void VerifyWrap(DocumentView view,Engine engine,FontBook fonts) {
             const string prefix="가나다라마바", tail="끝", address="host/abcdefghijklmno";
@@ -356,6 +357,40 @@ namespace Urtzi {
                     Require(window.TextView.ActualWidth<width*.8 && Math.Abs(window.TextView.Scroll-scroll)<4,"다시 열어 확대와 위치 복원 "+window.TextView.Scroll);
                 } finally {window.Close();}
             } finally {File.Delete(path);}
+        }
+        // Start screen, recent list, links between local files, urtzi: guard and back/forward.
+        static void VerifyStartScreen(string output) {
+            string a=Path.Combine(output,"link a.html"), b=Path.Combine(output,"link b c.html");
+            File.WriteAllText(a,"<h1>첫 문서</h1><p><a href=\"link%20b%20c.html\">다음 문서</a> · <a href=\"urtzi:clear-recent\">앱 링크</a></p>",Encoding.UTF8);
+            File.WriteAllText(b,"<h1>둘째 문서</h1><p>도착</p>",Encoding.UTF8);
+            try {
+                var window=TestReader(null);window.Show();
+                try {
+                    WaitFor(window,()=>window.OnStartScreen);
+                    Require(window.Title=="Urtzi","시작 화면 제목");
+                    var view=window.TextView;
+                    Point open=new Point(-1,-1);
+                    for(int y=0;y<view.ActualHeight && open.X<0;y+=6) for(int x=0;x<view.ActualWidth;x+=12) if(view.LinkAt(new Point(x,y))=="urtzi:open-dialog") {open=new Point(x,y);break;}
+                    Require(open.X>=0,"시작 화면의 열기 링크 위치");
+                    window.FollowLink("urtzi:open?path="+Uri.EscapeDataString(a));
+                    WaitFor(window,()=>window.Title=="link a.html · Urtzi");
+                    window.FollowLink("urtzi:clear-recent");
+                    Require(!window.OnStartScreen && window.RecentList().Count>=1,"문서 안의 앱 링크 무시");
+                    window.FollowLink("link%20b%20c.html");
+                    WaitFor(window,()=>window.Title=="link b c.html · Urtzi");
+                    var recent=window.RecentList();
+                    Require(recent.Count>=2 && recent[0].path==Path.GetFullPath(b) && recent[1].path==Path.GetFullPath(a),"최근 목록 순서");
+                    window.GoBack(); WaitFor(window,()=>window.Title=="link a.html · Urtzi");
+                    window.GoBack(); WaitFor(window,()=>window.OnStartScreen);
+                    window.GoForward(); WaitFor(window,()=>window.Title=="link a.html · Urtzi");
+                    window.GoHome(); WaitFor(window,()=>window.OnStartScreen);
+                    Require(window.StartJson().Contains("link b c.html"),"시작 화면 데이터에 최근 문서");
+                    window.FollowLink("urtzi:forget?path="+Uri.EscapeDataString(Path.GetFullPath(b)));
+                    Require(window.OnStartScreen && !window.RecentList().Any(r=>r.path==Path.GetFullPath(b)),"최근 목록에서 빼기");
+                    window.FollowLink("missing-file.html");
+                    Require(window.OnStartScreen,"시작 화면에서 상대 링크 무시");
+                } finally {window.Close();}
+            } finally {File.Delete(a);File.Delete(b);}
         }
         static void VerifyPlainText(string output,DocumentView view) {
             const string source="  똠방각하\t<&amp;>  \r\n\r\n<script>그대로</script>\r끝\n";

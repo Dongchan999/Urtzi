@@ -70,7 +70,7 @@ namespace Urtzi {
             if(historyKey==null) return;
             position.zoom=zoom;position.paper=originalPage;
             if(originalPage && currentSheet!=null) {
-                position.page=currentSheet.Page;
+                position.page=currentSheet.Page;position.pages=currentSheet.Count;
                 position.paperY=paperScroll.VerticalOffset/Math.Max(1,paperScroll.ScrollableHeight);
                 position.paperX=paperScroll.HorizontalOffset/Math.Max(1,paperScroll.ScrollableWidth);
             } else view.Remember(position);

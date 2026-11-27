@@ -1,8 +1,18 @@
-# Urtzi 0.4.2 · Windows Native Preview
+# Urtzi 0.4.3 · Windows Native Preview
 
 ## 명령줄 도구 (창 없이 JSON)
 
 `node cli/urtzi.js render 문서.html --width 760`은 창 없이 공통 엔진으로 배치해 줄 위치·원문 위치·넘침·경고를 JSON(`urtzi.layout/1`)으로 출력합니다. `query`로 원문 위치의 글자 상자(`--at`), 찾은 글자의 화면 상자(`--find`), 영역의 글(`--region`), 넘친 곳(`--overflow`)을 묻고, `board`로 카드 JSON의 보드 배치와 설명을 받습니다. Node.js 18 이상이면 Windows·macOS·Linux에서 같은 결과가 나옵니다. HTML·SVG·TXT를 읽으며 DOCX·PDF는 Windows 호스트 전용입니다. 기본 글자 폭은 어느 호스트에서나 같은 근사 측정기이므로 실제 서체의 줄바꿈과 다를 수 있습니다. 자세한 형식은 `docs/CLI.md`와 `schema/urtzi.layout-1.schema.json`에 있습니다.
+
+## 시작 화면과 링크
+
+Urtzi.exe를 파일 없이 실행하면 시작 화면이 열립니다. 문서 열기, 최근 문서(읽던 위치·PDF 쪽과 함께), 예제 모음, 단축키가 있습니다. 최근 문서 카드는 Urtzi의 `layout:field`로 배치되어 같은 종류(PDF, Word, 텍스트, HTML)끼리 모입니다. 화면 위쪽 **시작** 버튼이나 Alt+Home으로 언제든 돌아옵니다.
+
+- 최근 목록은 최대 24개이며 `%LOCALAPPDATA%\Urtzi\Reading\recent-files.json`에 이 PC에만 저장됩니다. 사라진 파일은 회색 카드로 표시되고 누르면 목록에서 빠집니다. **최근 목록 비우기**는 목록만 지우고 읽던 위치 기록은 남깁니다.
+- 문서 속 링크를 누르면 따라갑니다. 같은 PC의 HTML·TXT·DOCX·PDF·SVG를 가리키는 상대 경로와 `file:` 주소는 Urtzi에서 열고, `http`·`https` 주소는 기본 브라우저로 엽니다. 문서 안 위치(`#…`)와 그 밖의 형식은 아직 따라가지 않습니다.
+- Alt+←·Alt+→, 마우스 뒤로·앞으로 버튼으로 이전 문서와 다음 문서를 오갑니다.
+- `urtzi:`로 시작하는 앱 동작 링크(파일 열기, 목록 지우기)는 시작 화면에서만 동작합니다. 다른 문서에 같은 링크가 있어도 무시합니다.
+- 엔진은 `<a href>` 안의 글자 명령에 `href`를, 블록으로 쓴 `<a>`에는 상자 전체를 덮는 `link` 명령을 붙입니다. 다른 호스트는 `UrtziEngine.linkAt(commands, x, y)`로 누른 위치의 링크를 찾을 수 있습니다. 링크로 Tab 이동하는 키보드 탐색은 아직 없습니다.
 
 ## AI 에이전트 연결 (MCP)
 

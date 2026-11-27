@@ -160,7 +160,7 @@ const TOOLS = [
       return {
         engine: E.version, cli: cli.CLI_VERSION, schemas: [cli.SCHEMA, cli.BOARD_SCHEMA, 'urtzi.subtitle/1'],
         inputs: ['html', 'svg', 'txt (UTF-8)'], notAvailable: ['DOCX and PDF (Windows host only)', 'network', 'page scripts', 'external CSS and images'],
-        html: 'headings, p, strong/b, em/i, ul/ol/li, br, img (embedded data), figure, table (colspan/rowspan), svg',
+        html: 'headings, p, strong/b, em/i, a (href; reported on text and block boxes), ul/ol/li, br, img (embedded data), figure, table (colspan/rowspan), svg',
         css: {
           selectors: 'tag, .class, #id, *, descendant, child (>) ; <style> and style="" with !important',
           units: 'px em rem pt',

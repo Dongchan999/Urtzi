@@ -62,6 +62,9 @@ namespace Urtzi {
         int match=-1;
         public Action<double,double> ScrollChanged;
         public Action<string> Report;
+        public Action<string> LinkClicked;
+        Point downAt;
+        bool clickCandidate;
         public DocumentView(Engine engine,FontBook fonts) {
             this.engine=engine; this.fonts=fonts;
             Focusable=true; ClipToBounds=true; Cursor=Cursors.IBeam; FocusVisualStyle=null;
@@ -92,6 +95,10 @@ namespace Urtzi {
         void Guard(Action a) { try { a(); } catch(Exception e) { solver.Stop(); resize.Stop(); if(Report!=null) Report(e.Message); } }
         public void Open(string content,bool plainText=false) {
             if(plainText) engine.OpenText(content); else engine.Open(content);
+            ResetDocument();
+        }
+        public void OpenStart(string json) {
+            engine.OpenStart(json);
             ResetDocument();
         }
         public void OpenWord(List<WordSection> sections) {
@@ -255,6 +262,23 @@ namespace Urtzi {
             try { write(text.Replace("\n","\r\n")); if(Report!=null) Report("선택한 글을 복사했습니다."); }
             catch(System.Runtime.InteropServices.ExternalException) { if(Report!=null) Report("클립보드가 사용 중입니다. 다시 복사해 주세요."); }
         }
+        // Topmost link under a point. Text links use their glyph box, block links (t:"link")
+        // their whole box; the part of a table hidden by horizontal scrolling does not count.
+        public string LinkAt(Point local) {
+            if(frame==null) return null;
+            double y=local.Y+scroll;
+            for(int i=frame.commands.Length-1;i>=0;i--) {
+                var c=frame.commands[i];
+                if(c==null || String.IsNullOrEmpty(c.href)) continue;
+                if(c.clipW>0 && (local.X<c.clipX || local.X>c.clipX+c.clipW)) continue;
+                if(c.t=="text") {
+                    if(local.X>=c.x && local.X<=c.x+c.width && Math.Abs(y-c.y)<=c.lineHeight/2) return c.href;
+                } else if(c.t=="link") {
+                    if(local.X>=c.x && local.X<=c.x+c.w && y>=c.y && y<=c.y+c.h) return c.href;
+                }
+            }
+            return null;
+        }
         static double Thumb(Command c) {return Math.Min(c.w,Math.Max(18,c.w*c.w/(c.w+c.range)));}
         Command TableAt(Point p,bool barOnly) {
             Command result=null;
@@ -283,13 +307,29 @@ namespace Urtzi {
                 CaptureMouse(); DragBar(point.X); e.Handled=true; return;
             }
             Begin(point,(Keyboard.Modifiers & ModifierKeys.Shift)!=0);
+            downAt=point; clickCandidate=(Keyboard.Modifiers & ModifierKeys.Shift)==0;
             dragging=CaptureMouse(); if(dragging) dragScroll.Start(); e.Handled=true;
         }
-        protected override void OnMouseMove(MouseEventArgs e) { base.OnMouseMove(e); if(activeBar!=null) DragBar(e.GetPosition(this).X); else if(dragging) Drag(e.GetPosition(this)); }
+        protected override void OnMouseMove(MouseEventArgs e) {
+            base.OnMouseMove(e);
+            var p=e.GetPosition(this);
+            if(activeBar!=null) DragBar(p.X);
+            else if(dragging) {
+                if(Math.Abs(p.X-downAt.X)>4 || Math.Abs(p.Y-downAt.Y)>4) clickCandidate=false;
+                Drag(p);
+            } else Cursor=LinkAt(p)!=null ? Cursors.Hand : Cursors.IBeam;
+        }
         protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e) {
             base.OnMouseLeftButtonUp(e);
             if(activeBar!=null) {DragBar(e.GetPosition(this).X); ReleaseMouseCapture();activeBar=null;e.Handled=true;}
-            else if(dragging) {Drag(e.GetPosition(this)); ReleaseMouseCapture(); e.Handled=true;}
+            else if(dragging) {
+                var p=e.GetPosition(this);
+                Drag(p); ReleaseMouseCapture(); e.Handled=true;
+                // A click without dragging on a link follows it; the empty selection stays put.
+                string href=clickCandidate ? LinkAt(p) : null;
+                clickCandidate=false;
+                if(href!=null && LinkClicked!=null) { anchor=caret; InvalidateVisual(); LinkClicked(href); }
+            }
         }
         protected override void OnMouseWheel(MouseWheelEventArgs e) {
             var c=(Keyboard.Modifiers & ModifierKeys.Shift)!=0 ? TableAt(e.GetPosition(this),false) : null;

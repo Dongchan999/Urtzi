@@ -1,4 +1,4 @@
-/*! Urtzi Layout Engine · shared core 0.4.1
+/*! Urtzi Layout Engine · shared core 0.4.3
  * 브라우저의 DOM·CSS 레이아웃을 쓰지 않는 독립 파이프라인.
  *
  *   HTML ─parse→ DOM ─style→ 계산된 스타일 ─build→ 박스 트리
@@ -2294,7 +2294,7 @@ function skyTop(sk) { let m = 0; for (let i = 0; i < sk.length; i++) if (sk[i].t
   }
 
   const Urtzi = {
-    version: '0.4.1',translateCommand,tableWidths,
+    version: '0.4.3',translateCommand,tableWidths,
     balanceSubtitle, layoutBoard, linkAt,
     parseHTML, parseSheet, loadDocument, layoutDocument, paintDocument, walkBoxes,
     canvasMeasurer, attachedCtx, drawList, loadImages,

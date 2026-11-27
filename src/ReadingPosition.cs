@@ -6,7 +6,7 @@ using System.Web.Script.Serialization;
 
 namespace Urtzi {
     sealed class ReadingPosition {
-        public int offset=-1,page;
+        public int offset=-1,page,pages;
         public double displacement,fraction,zoom=1,paperY,paperX;
         public bool paper=true;
     }

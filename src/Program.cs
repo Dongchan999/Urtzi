@@ -35,6 +35,8 @@ namespace Urtzi {
             DockPanel.SetDock(tools,Dock.Top); frame.Children.Add(tools);
             var open=new Button {Content="열기…",ToolTip="문서 열기 (Ctrl+O)",Margin=new Thickness(6),Padding=new Thickness(10,2,10,2)};
             open.Click+=delegate { Choose(); }; DockPanel.SetDock(open,Dock.Right); tools.Children.Add(open);
+            var home=new Button {Content="시작",ToolTip="시작 화면 (Alt+Home)",Margin=new Thickness(6,6,0,6),Padding=new Thickness(10,2,10,2)};
+            home.Click+=delegate { GoHome(); }; DockPanel.SetDock(home,Dock.Right); tools.Children.Add(home);
             cancelPdf.Click+=delegate { CancelExtraction(); }; DockPanel.SetDock(cancelPdf,Dock.Right); tools.Children.Add(cancelPdf);
             DockPanel.SetDock(encodingButton,Dock.Right); tools.Children.Add(encodingButton);
             var encodings=new ContextMenu();
@@ -60,12 +62,13 @@ namespace Urtzi {
             };
             bar.ValueChanged+=delegate { if(!updatingBar) view.SetScroll(bar.Value); };
             view.Report=delegate(string msg) { status.Text=msg; };
+            view.LinkClicked=FollowLink;
             var menu=new ContextMenu(); var copy=new MenuItem {Header="복사",InputGestureText="Ctrl+C"};
             copy.Click+=delegate { view.Copy(Clipboard.SetText); }; menu.Items.Add(copy);
             var all=new MenuItem {Header="모두 선택",InputGestureText="Ctrl+A"};
             all.Click+=delegate { view.SelectAll(); }; menu.Items.Add(all);
             menu.Opened+=delegate {copy.IsEnabled=view.Selected.Length>0;}; view.ContextMenu=menu;
-            Loaded+=delegate { LoadExample(); if(path!=null) ReadFile(path); else view.Focus(); };
+            Loaded+=delegate { ShowStart(); if(path!=null) ReadFile(path); };
             Closed+=delegate {
                 SaveReading();openRequest++; CancelExtraction();
                 if(pdfTask!=null) try {pdfTask.Wait(1500);} catch(AggregateException) {}
@@ -75,6 +78,7 @@ namespace Urtzi {
             DragOver+=delegate(object sender,DragEventArgs e) { e.Effects=e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None; e.Handled=true; };
             Drop+=delegate(object sender,DragEventArgs e) { var files=e.Data.GetData(DataFormats.FileDrop) as string[]; if(files!=null && files.Length>0) ReadFile(files[0]); };
             PreviewMouseDown+=delegate {view.SetFocusCue(false);};
+            PreviewMouseUp+=delegate(object sender,MouseButtonEventArgs e) {HistoryButton(e);};
             PreviewMouseMove+=delegate {view.SetFocusCue(false);};
             PreviewMouseWheel+=delegate(object sender,MouseWheelEventArgs e) {
                 view.SetFocusCue(false);
@@ -83,6 +87,7 @@ namespace Urtzi {
                 }
             };
             PreviewKeyDown+=delegate(object sender,KeyEventArgs e) {
+                if(HistoryKey(e)) return;
                 if(ReadingKey(e)) return;
                 if(e.Key==Key.Escape && extracting!=null) {CancelExtraction(); e.Handled=true; return;}
                 if(e.Key==Key.Tab && (Keyboard.Modifiers & ~ModifierKeys.Shift)==0) {
@@ -114,7 +119,6 @@ namespace Urtzi {
             view.SetFocusCue(false);
             status.Text="드래그로 선택　·　Ctrl+C 복사　·　Ctrl+O 열기"; view.Focus();
         }
-        void LoadExample() { ShowDocument(Engine.Resource("first-light.html"),"첫 빛을 읽는 창"); }
         void ShowText(byte[] bytes,string name,int codePage) {
             string encoding;
             var text=TextFile.Read(bytes,codePage,out encoding);
@@ -127,7 +131,7 @@ namespace Urtzi {
             status.Text="드래그로 선택　·　Ctrl+C 복사　·　Ctrl+O 열기"; view.SetFocusCue(false); view.Focus();
         }
         void CancelExtraction() { if(extracting!=null) extracting.Cancel(); }
-        void ReadFile(string path) {OpenPath(path,null,null,false);}
+        void ReadFile(string path) {Record(); OpenPath(path,null,null,false);}
         async void OpenPath(string path,bool? original,int? targetPage,bool searchAfter) {
             int request=++openRequest;
             CancelExtraction();
@@ -176,6 +180,7 @@ namespace Urtzi {
                     view.Restore(saved);
                 }
                 currentPath=path;historyKey=key;position=saved;
+                onStart=false; shownResource=null; Recent.Add(path);
                 if(searchAfter) ShowFind();
             }
             catch(OperationCanceledException) { if(request==openRequest) status.Text="추출을 취소했습니다."; }

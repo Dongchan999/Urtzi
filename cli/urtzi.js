@@ -20,7 +20,7 @@ const C = require(path.join(ROOT, 'engine', 'urtzi-chart.js'));
 
 const SCHEMA = 'urtzi.layout/1';
 const BOARD_SCHEMA = 'urtzi.board/1';
-const CLI_VERSION = '0.4.1';
+const CLI_VERSION = '0.4.3';
 const MAX_SOLVE_ROUNDS = 400;
 
 // ---------------------------------------------------------------- measure
