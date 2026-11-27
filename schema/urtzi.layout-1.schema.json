@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urtzi.layout/1",
+  "title": "Urtzi layout result, version 1",
+  "description": "Output of `urtzi render`. Coordinates are CSS pixels from the top-left of the document; values are rounded to 0.01. Offsets are UTF-16 indexes into `text`. Additive fields may appear in later 1.x outputs; removing or renaming a field requires urtzi.layout/2.",
+  "type": "object",
+  "required": ["schema", "engine", "cli", "source", "viewport", "measure", "solve", "height", "text", "lines", "overflow", "warnings", "stats"],
+  "properties": {
+    "schema": { "const": "urtzi.layout/1" },
+    "engine": { "type": "string", "description": "Shared engine version (urtzi-engine.js)." },
+    "cli": { "type": "string" },
+    "source": {
+      "type": "object",
+      "required": ["name", "type", "bytes", "sha256"],
+      "properties": {
+        "name": { "type": "string" },
+        "type": { "enum": ["html", "svg", "txt"] },
+        "bytes": { "type": "integer", "minimum": 0 },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+      }
+    },
+    "viewport": {
+      "type": "object",
+      "required": ["width", "readingWidth"],
+      "properties": {
+        "width": { "type": "number", "exclusiveMinimum": 0 },
+        "readingWidth": { "type": ["number", "null"], "description": "Outer reading column limit used when the body has no width; 760 matches Urtzi.exe." }
+      }
+    },
+    "measure": {
+      "type": "object",
+      "required": ["kind", "exact"],
+      "properties": {
+        "kind": { "type": "string", "description": "\"approx\" = built-in character-class widths, identical on every host. Real fonts give different line breaks." },
+        "exact": { "type": "boolean" }
+      }
+    },
+    "solve": {
+      "type": "object",
+      "required": ["rounds", "converged"],
+      "properties": { "rounds": { "type": "integer" }, "converged": { "type": "boolean" } }
+    },
+    "height": { "type": "number" },
+    "text": { "type": "string", "description": "Copy text in source order. Every offset refers to this string." },
+    "lines": {
+      "type": "array",
+      "description": "Visual lines in paint order (box by box).",
+      "items": {
+        "type": "object",
+        "required": ["x", "y", "w", "h", "start", "end", "text", "font"],
+        "properties": {
+          "x": { "type": "number" }, "y": { "type": "number", "description": "Top of the line box." },
+          "w": { "type": "number" }, "h": { "type": "number" },
+          "start": { "type": "integer", "minimum": 0 }, "end": { "type": "integer", "minimum": 0 },
+          "text": { "type": "string", "description": "text.slice(start, end) with newlines shown as spaces." },
+          "font": { "type": "string", "description": "CSS font shorthand of the first fragment." },
+          "table": { "type": "integer", "description": "Present when the line sits in a horizontally scrolled table." }
+        }
+      }
+    },
+    "overflow": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          { "type": "object", "required": ["kind", "start", "end", "x", "w", "by"], "properties": { "kind": { "const": "line" } } },
+          { "type": "object", "required": ["kind", "table", "hidden"], "properties": { "kind": { "const": "tableScroll" } } }
+        ]
+      }
+    },
+    "warnings": { "type": "array", "items": { "type": "string" }, "description": "Unsupported SVG elements, attributes or path commands." },
+    "stats": {
+      "type": "object",
+      "required": ["commands", "lines", "characters"],
+      "properties": { "commands": { "type": "integer" }, "lines": { "type": "integer" }, "characters": { "type": "integer" } }
+    },
+    "commands": { "type": "array", "description": "Only with --commands: the raw paint list (clear, rect, text, line, path, arc, image, tableBar …)." }
+  }
+}
