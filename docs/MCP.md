@@ -8,7 +8,8 @@ node mcp/urtzi-mcp.js [--root <폴더>] [--max-bytes 2000000]
 
 - `--root`: `path` 인수로 읽을 수 있는 폴더입니다. 기본값은 실행한 폴더이며, 바로가기·심볼릭 링크를 따라가도 이 폴더 밖은 읽지 않습니다.
 - `--max-bytes`: 파일과 직접 넘긴 문서의 최대 크기입니다.
-- 서버는 파일을 쓰지 않고, 네트워크에 연결하지 않으며, 문서 속 스크립트를 실행하지 않습니다.
+- `--memory <폴더>`: 로컬 메모리를 켭니다. AI는 메모를 제안·검색·확인만 할 수 있고, 확정·보류·수정·잊기는 사람이 명령줄에서 합니다. 자세한 것은 [MEMORY.md](MEMORY.md).
+- 서버는 네트워크에 연결하지 않고 문서 속 스크립트를 실행하지 않습니다. `--memory`가 없으면 파일을 쓰지 않고, 있으면 그 폴더의 `log.jsonl`에만 덧붙입니다.
 
 ## 연결
 
@@ -40,6 +41,9 @@ claude mcp add urtzi -- node /경로/mcp/urtzi-mcp.js --root /경로/문서폴�
 | `urtzi_query` | 원문 위치의 글자 상자(`at`), 글귀의 화면 상자(`find`), 영역의 글(`region`), 넘친 곳(`overflow`) 중 하나를 묻습니다. | 문서 인수 + 질문 하나 |
 | `urtzi_outline` | 제목·표·그림·링크를 문서 순서로, 원문 범위·화면 위치·urtzi:// 주소와 함께 돌려줍니다(`urtzi.outline/1`). 긴 문서를 나눠 읽기 전에 씁니다. | 문서 인수, `maxItems`(기본 500) |
 | `urtzi_resolve` | 인용한 urtzi:// 주소가 지금 문서에서도 같은 글을 가리키는지 확인합니다. 옮겨 갔으면 새 주소를 줍니다(`urtzi.resolve/1`). | 문서 인수, `address`, `quote` |
+| `urtzi_memory_propose` | (`--memory`일 때) 메모를 제안합니다. 근거 주소가 정확히 맞아야 받습니다. 상태는 사람이 정할 때까지 "제안". | `text`, `topic`, `evidence: [{path, address}]`, `agent` |
+| `urtzi_memory_search` | (`--memory`일 때) 메모를 낱말·주제·상태로 찾습니다. | `query`, `topic`, `status`, `limit` |
+| `urtzi_memory_check` | (`--memory`일 때) 모든 근거를 다시 읽어 바뀐 메모를 알려 줍니다. 아무것도 고치지 않습니다. | 없음 |
 | `urtzi_board` | 카드를 균형 배치합니다(`urtzi.board/1`). 이전 결과와 관성, 핀을 넘길 수 있습니다. | `cards`, `width`, `options`, `explain` |
 | `urtzi_subtitle` | 대사가 폭을 넘으면 두 줄로 고르게 나눕니다. 조사 앞에서 끊지 않습니다. | `text`, `width`, `fontSize`, `twoLines` |
 | `urtzi_info` | 버전, 출력 형식, 지원하는 HTML·CSS·SVG 범위 | 없음 |

@@ -38,8 +38,10 @@ for (const width of [760, 320]) {
   assert.equal(JSON.stringify(out), JSON.stringify(run('render', light, '--width', String(width))));
 }
 // Pinned: changes when the engine, the approximate measure table or the output format changes.
-const pinned = crypto.createHash('sha256').update(JSON.stringify(run('render', light, '--width', '760'))).digest('hex');
-assert.equal(pinned.slice(0, 16), '932c27873b012323', 'render output hash ' + pinned);
+// The cli version string is left out so a release number alone does not move the pin.
+const pinnedOut = run('render', light, '--width', '760'); delete pinnedOut.cli;
+const pinned = crypto.createHash('sha256').update(JSON.stringify(pinnedOut)).digest('hex');
+assert.equal(pinned.slice(0, 16), '4a4a5d860d8fec83', 'render output hash ' + pinned);
 
 // 2. queries
 const find = run('query', light, '--find', '쉼표');
