@@ -32,13 +32,26 @@ function higher(a, b) { return rank(a) >= rank(b) ? a : b; }
 
 function empty(root) { return { schema: RULES_SCHEMA, root: root ? path.resolve(root) : null, default: 'normal', grades: [], leases: [] }; }
 
+// Require an explicit zone and verify the calendar date before Date.parse can normalize it.
+function expiryTime(value) {
+  if (typeof value !== 'string') return NaN;
+  const match = /^(\d{4}-\d{2}-\d{2})T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,3})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/.exec(value);
+  if (!match) return NaN;
+  const day = new Date(match[1] + 'T00:00:00Z');
+  if (!Number.isFinite(day.getTime()) || !day.toISOString().startsWith(match[1] + 'T')) return NaN;
+  return Date.parse(value);
+}
+
 function validate(r, file) {
   const where = file ? ' in ' + file : '';
   if (!r || typeof r !== 'object' || r.schema !== RULES_SCHEMA) throw fail('not an ' + RULES_SCHEMA + ' file' + where);
   if (r.default != null && !GRADES.includes(r.default)) throw fail('default must be one of ' + GRADES.join(', ') + where);
   if (!Array.isArray(r.grades) || !Array.isArray(r.leases)) throw fail('grades and leases must be arrays' + where);
   for (const g of r.grades) if (!g || typeof g.path !== 'string' || !GRADES.includes(g.grade)) throw fail('each grade needs path and a known grade' + where);
-  for (const l of r.leases) if (!l || !ACTIONS.includes(l.action) || typeof l.until !== 'string') throw fail('each lease needs a known action and until' + where);
+  for (const l of r.leases) {
+    if (!l || !ACTIONS.includes(l.action)) throw fail('each lease needs a known action' + where);
+    if (!Number.isFinite(expiryTime(l.until))) throw fail('until must be a valid ISO timestamp with a time zone' + where);
+  }
   return r;
 }
 
@@ -69,7 +82,13 @@ function matcher(pattern) {
   let re = '';
   for (let i = 0; i < p.length; i++) {
     const c = p[i];
-    if (c === '*' && p[i + 1] === '*') { re += '.*'; i++; if (p[i + 1] === '/') { re += '(?:/)?'; i++; } }
+    if (p.startsWith('**/', i) && (i === 0 || p[i - 1] === '/')) {
+      re += '(?:[^/]+/)*';
+      i += 2;
+    } else if (p.startsWith('**', i)) {
+      re += '.*';
+      i++;
+    }
     else if (c === '*') re += '[^/]*';
     else if (c === '?') re += '[^/]';
     else re += c.replace(/[.+^${}()|[\]\\]/g, '\\$&');
@@ -98,8 +117,7 @@ function inScope(r, lease, file) {
 // May the agent do `action` now, for these files, in a session with this taint?
 // Returns { ok, lease } or { ok:false, reason }.
 function allow(r, action, files, taint, now) {
-  const t = (now || new Date()).toISOString();
-  const live = r.leases.filter((l) => l.action === action && l.until > t);
+  const live = activeLeases(r, now).filter((l) => l.action === action);
   if (!live.length) return { ok: false, reason: 'no active lease for ' + action };
   const fits = live.filter((l) => files.every((f) => inScope(r, l, f)));
   if (!fits.length) return { ok: false, reason: 'the cited files are outside every ' + action + ' lease scope (' + live.map((l) => l.scope || '**').join(', ') + ')' };
@@ -114,11 +132,14 @@ function parseDuration(text) {
   return Number(m[1]) * { m: 60000, h: 3600000, d: 86400000 }[m[2]];
 }
 
+function activeLeases(r, now = new Date()) {
+  return r.leases.filter((lease) => expiryTime(lease.until) > now.getTime());
+}
+
 function summary(r, now) {
   if (!r) return { on: false };
-  const t = (now || new Date()).toISOString();
   return { on: true, root: r.root, default: r.default, grades: r.grades,
-    leases: r.leases.filter((l) => l.until > t).map((l) => ({ id: l.id, action: l.action, scope: l.scope || '**', until: l.until, cleanOnly: !!l.cleanOnly, note: l.note || null })) };
+    leases: activeLeases(r, now).map((l) => ({ id: l.id, action: l.action, scope: l.scope || '**', until: l.until, cleanOnly: !!l.cleanOnly, note: l.note || null })) };
 }
 
 module.exports = { RULES_SCHEMA, GRADES, ACTIONS, LABEL, empty, read, write, gradeOf, allow, higher, rank, matcher, parseDuration, summary, relative };

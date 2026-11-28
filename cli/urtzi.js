@@ -506,7 +506,12 @@ function rulesMain(argv) {
       r = Rl.empty(o.root || path.dirname(path.resolve(file)));
       if (o.default) { if (!Rl.GRADES.includes(o.default)) throw usage('--default must be ' + Rl.GRADES.join(', ')); r.default = o.default; }
       json = Rl.write(file, r); break;
-    case 'show': json = Object.assign(Rl.summary(load()), { expired: load().leases.filter((l) => l.until <= new Date().toISOString()).length }); break;
+    case 'show': {
+      const rules = load();
+      json = Rl.summary(rules);
+      json.expired = rules.leases.length - json.leases.length;
+      break;
+    }
     case 'grade': {
       if (!Rl.GRADES.includes(o.as)) throw usage('grade needs --as ' + Rl.GRADES.join('|'));
       r = load(); const p = one('path pattern');

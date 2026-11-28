@@ -13,6 +13,10 @@ const code = (...args) => spawnSync(process.execPath, [CLI, ...args], { encoding
 
 // 1. patterns and grades
 const m = (p, s) => Rl.matcher(p).test(s);
+for (const name of ['draft.txt', '2026/draft.txt', '2026/11/draft.txt'])
+  assert(m('docs/**/draft.txt', 'docs/' + name));
+for (const name of ['final-draft.txt', '2026/final-draft.txt', 'draft.txt.bak'])
+  assert(!m('docs/**/draft.txt', 'docs/' + name));
 assert(m('일기/', '일기/a.txt') && m('일기/', '일기/깊이/b.txt') && !m('일기/', '일기장/a.txt'));
 assert(m('**/*.key.txt', 'a.key.txt') && m('**/*.key.txt', 'x/y/a.key.txt') && !m('**/*.key.txt', 'a.txt'));
 assert(m('*.html', 'a.html') && !m('*.html', 'x/a.html') && m('보고서/**', '보고서/1/2.html'));
@@ -45,6 +49,28 @@ assert.equal(code('rules', rules, 'grant', 'memory.propose', '--for', 'forever')
 // 3. leases: expiry, scope, clean-only
 const r0 = Rl.read(rules);
 const t = new Date('2026-11-29T00:00:00Z');
+const testFile = path.join(work, 'expiry-rules.json');
+const timed = Rl.empty(docs);
+const testLease = { action: 'memory.propose' };
+timed.leases.push(testLease);
+for (const [until, active] of [
+  ['2026-11-29T09:00:00+09:00', false],
+  ['2026-11-29T09:00:00.001+09:00', true],
+  ['2026-11-28T23:59:59-01:00', true],
+  ['2026-11-29T08:59:59+09:00', false]
+]) {
+  testLease.until = until;
+  Rl.write(testFile, timed);
+  const parsed = Rl.read(testFile);
+  assert.equal(Rl.allow(parsed, 'memory.propose', [], [], t).ok, active);
+  assert.equal(Rl.summary(parsed, t).leases.length, Number(active));
+}
+for (const invalid of ['never', '2026-02-30T00:00:00Z', '2026-11-29T09:00:00', null]) {
+  testLease.until = invalid;
+  fs.writeFileSync(testFile, JSON.stringify(timed));
+  assert.throws(() => Rl.read(testFile), /until/);
+  assert.throws(() => Rl.write(testFile, timed), /until/);
+}
 r0.leases = [{ id: 'l1', action: 'memory.propose', until: '2026-11-28T00:00:00.000Z' }];
 assert.equal(Rl.allow(r0, 'memory.propose', [], [], t).ok, false, 'expired');
 r0.leases.push({ id: 'l2', action: 'memory.propose', scope: '보고서/', until: '2026-12-01T00:00:00.000Z', cleanOnly: true });
