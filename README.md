@@ -1,4 +1,4 @@
-# Urtzi 0.4.5 · Windows Native Preview
+# Urtzi 0.4.6 · Windows Native Preview
 
 ## 명령줄 도구 (창 없이 JSON)
 

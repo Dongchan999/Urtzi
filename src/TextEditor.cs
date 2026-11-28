@@ -36,12 +36,17 @@ namespace Urtzi {
             this.engine=engine; this.fonts=fonts;
             surface=new EditSurface(this); Children.Add(surface);
             Focusable=true; FocusVisualStyle=null; Background=Brushes.White;
+            // WPF's own text-service path only serves TextBox-like elements, so for this element it is
+            // suspended and the window's IMM context is associated by hand while the editor has focus
+            // (the approach AvalonEdit uses). Typed text then arrives as TextInput.
             InputMethod.SetIsInputMethodEnabled(this,true);
+            InputMethod.SetIsInputMethodSuspended(this,true);
             System.Windows.Automation.AutomationProperties.SetName(this,"본문 편집");
             KeyDown+=OnKey;
             TextInput+=OnText;
-            GotKeyboardFocus+=delegate { caretOn=true; blink.Start(); surface.InvalidateVisual(); PlaceIme(); };
-            LostKeyboardFocus+=delegate { blink.Stop(); surface.InvalidateVisual(); };
+            GotKeyboardFocus+=delegate { AttachIme(); caretOn=true; blink.Start(); surface.InvalidateVisual(); PlaceIme(); };
+            LostKeyboardFocus+=delegate { DetachIme(); blink.Stop(); surface.InvalidateVisual(); };
+            Unloaded+=delegate { DetachIme(); };
             blink.Tick+=delegate { caretOn=!caretOn; surface.InvalidateVisual(); };
             SizeChanged+=delegate { Refresh(false); };
             Unloaded+=delegate { blink.Stop(); };
@@ -56,6 +61,8 @@ namespace Urtzi {
         public void MarkSaved() { engine.Edit("markSaved"); Refresh(false); }
         public void FocusInput() { Focus(); Keyboard.Focus(this); }
 
+        [DllImport("imm32.dll")] static extern IntPtr ImmGetDefaultIMEWnd(IntPtr hWnd);
+        [DllImport("imm32.dll")] static extern IntPtr ImmAssociateContext(IntPtr hWnd,IntPtr hIMC);
         [DllImport("imm32.dll")] static extern IntPtr ImmGetContext(IntPtr hWnd);
         [DllImport("imm32.dll")] static extern bool ImmReleaseContext(IntPtr hWnd,IntPtr hIMC);
         [DllImport("imm32.dll")] static extern bool ImmSetCompositionWindow(IntPtr hIMC,ref CompositionForm form);
@@ -63,6 +70,35 @@ namespace Urtzi {
         [StructLayout(LayoutKind.Sequential)] struct NativePoint { public int x,y; }
         [StructLayout(LayoutKind.Sequential)] struct NativeRect { public int left,top,right,bottom; }
         [StructLayout(LayoutKind.Sequential)] struct CompositionForm { public int style; public NativePoint pos; public NativeRect area; }
+        HwndSource imeSource; IntPtr imeWindow, imeContext, previousContext; bool imeAttached;
+        void AttachIme() {
+            if(imeAttached) return;
+            imeSource=PresentationSource.FromVisual(this) as HwndSource;
+            if(imeSource==null) return;
+            imeWindow=ImmGetDefaultIMEWnd(IntPtr.Zero);
+            imeContext=ImmGetContext(imeWindow);
+            if(imeContext==IntPtr.Zero) return;
+            previousContext=ImmAssociateContext(imeSource.Handle,imeContext);
+            imeSource.AddHook(ImeHook);
+            imeAttached=true;
+        }
+        void DetachIme() {
+            if(!imeAttached) return;
+            imeAttached=false;
+            if(imeSource!=null) {
+                imeSource.RemoveHook(ImeHook);
+                ImmAssociateContext(imeSource.Handle,previousContext);
+            }
+            ImmReleaseContext(imeWindow,imeContext);
+            imeContext=IntPtr.Zero; imeSource=null;
+        }
+        // The keyboard language can change while editing (Alt+Shift); keep the context attached.
+        IntPtr ImeHook(IntPtr hwnd,int msg,IntPtr wParam,IntPtr lParam,ref bool handled) {
+            const int WM_INPUTLANGCHANGE=0x0051, WM_IME_COMPOSITION=0x010F;
+            if(msg==WM_INPUTLANGCHANGE && imeAttached) { DetachIme(); AttachIme(); PlaceIme(); }
+            else if(msg==WM_IME_COMPOSITION) PlaceIme();
+            return IntPtr.Zero;
+        }
         // Puts the IME composition window at the caret so the syllable being typed appears in place.
         void PlaceIme() {
             if(frame==null || frame.caret==null || !IsKeyboardFocused) return;
