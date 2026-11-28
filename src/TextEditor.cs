@@ -152,28 +152,28 @@ namespace Urtzi {
         }
         static string KeyName(Key k) {
             switch(k) {
-                case Key.Left: return "ArrowLeft"; case Key.Right: return "ArrowRight"; case Key.Up: return "ArrowUp"; case Key.Down: return "ArrowDown";
-                case Key.Home: return "Home"; case Key.End: return "End"; case Key.PageUp: return "PageUp"; case Key.PageDown: return "PageDown";
-                case Key.Back: return "Backspace"; case Key.Delete: return "Delete"; case Key.Enter: return "Enter"; case Key.Tab: return "Tab";
-                case Key.A: return "a"; case Key.Z: return "z"; case Key.Y: return "y";
+                case System.Windows.Input.Key.Left: return "ArrowLeft"; case System.Windows.Input.Key.Right: return "ArrowRight"; case System.Windows.Input.Key.Up: return "ArrowUp"; case System.Windows.Input.Key.Down: return "ArrowDown";
+                case System.Windows.Input.Key.Home: return "Home"; case System.Windows.Input.Key.End: return "End"; case System.Windows.Input.Key.PageUp: return "PageUp"; case System.Windows.Input.Key.PageDown: return "PageDown";
+                case System.Windows.Input.Key.Back: return "Backspace"; case System.Windows.Input.Key.Delete: return "Delete"; case System.Windows.Input.Key.Enter: return "Enter"; case System.Windows.Input.Key.Tab: return "Tab";
+                case System.Windows.Input.Key.A: return "a"; case System.Windows.Input.Key.Z: return "z"; case System.Windows.Input.Key.Y: return "y";
             }
             return null;
         }
         void OnKey(object sender,KeyEventArgs e) {
-            if(e.Key==Key.ImeProcessed || composing) return;
+            if(e.Key==System.Windows.Input.Key.ImeProcessed || composing) return;
             bool ctrl=(Keyboard.Modifiers & ModifierKeys.Control)!=0, shift=(Keyboard.Modifiers & ModifierKeys.Shift)!=0;
             if((Keyboard.Modifiers & ModifierKeys.Alt)!=0) return;
-            if(e.Key==Key.Escape) { if(ExitRequested!=null) ExitRequested(); e.Handled=true; return; }
-            if(ctrl && e.Key==Key.S) { if(SaveRequested!=null) SaveRequested(); e.Handled=true; return; }
-            if(ctrl && (e.Key==Key.C || e.Key==Key.X)) {
-                string text=e.Key==Key.X ? engine.Edit("cut") : engine.Edit("selected");
+            if(e.Key==System.Windows.Input.Key.Escape) { if(ExitRequested!=null) ExitRequested(); e.Handled=true; return; }
+            if(ctrl && e.Key==System.Windows.Input.Key.S) { if(SaveRequested!=null) SaveRequested(); e.Handled=true; return; }
+            if(ctrl && (e.Key==System.Windows.Input.Key.C || e.Key==System.Windows.Input.Key.X)) {
+                string text=e.Key==System.Windows.Input.Key.X ? engine.Edit("cut") : engine.Edit("selected");
                 if(text.Length>0) {
                     try { Clipboard.SetText(text.Replace("\n","\r\n")); }
                     catch(System.Runtime.InteropServices.ExternalException) { if(Report!=null) Report("클립보드가 사용 중입니다. 다시 시도해 주세요."); }
                 }
                 e.Handled=true; Changed_(); return;
             }
-            if(ctrl && e.Key==Key.V) {
+            if(ctrl && e.Key==System.Windows.Input.Key.V) {
                 try { if(Clipboard.ContainsText()) engine.Edit("insert",Clipboard.GetText()); }
                 catch(System.Runtime.InteropServices.ExternalException) { if(Report!=null) Report("클립보드를 읽을 수 없습니다."); }
                 e.Handled=true; Changed_(); return;
