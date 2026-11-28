@@ -142,7 +142,7 @@ namespace Urtzi {
                 VerifyPdfWorker(fixtures);
                 imports="PASS: DOCX figures, chart, table scroll, selection and pagination; PDF original pages, page resume, text view, bounded workers and failure handling; search, zoom and reading-position restore.";
             }
-            File.WriteAllText(log,"PASS: native file open; start screen, links, recent list, back/forward; TXT editing and saving in the original encoding; research board decisions and evidence links; settings, Claude Desktop connection, leases and API key; AI chat with attachments and grades; WPF bitmap; centered reading; width round trip; field columns; Korean drag and copy; Unicode; scroll; incremental solve; viewport; empty document; TXT decoding and literal text."+Environment.NewLine+imports,Encoding.UTF8);
+            File.WriteAllText(log,"PASS: native file open; start screen, links, recent list, back/forward; TXT editing and saving in the original encoding; research board decisions and evidence links; settings, Claude Desktop connection, leases and API key; AI chat with attachments, grades, tools, reader worker and static web pages; WPF bitmap; centered reading; width round trip; field columns; Korean drag and copy; Unicode; scroll; incremental solve; viewport; empty document; TXT decoding and literal text."+Environment.NewLine+imports,Encoding.UTF8);
         }
         static void VerifyWrap(DocumentView view,Engine engine,FontBook fonts) {
             const string prefix="가나다라마바", tail="끝", address="host/abcdefghijklmno";
@@ -590,6 +590,22 @@ namespace Urtzi {
                 return new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK) {Content=new System.Net.Http.StringContent(response)};
             }
         }
+        // A fake web: one page, a redirect, and nothing else.
+        sealed class SiteFixture : System.Net.Http.HttpMessageHandler {
+            public int Requests;
+            protected override System.Threading.Tasks.Task<System.Net.Http.HttpResponseMessage> SendAsync(System.Net.Http.HttpRequestMessage req,System.Threading.CancellationToken token) {
+                Requests++;
+                var res=new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK);
+                string url=req.RequestUri.AbsoluteUri;
+                if(url=="https://example.test/page") {
+                    res.Content=new System.Net.Http.StringContent("<html><head><title>회의</title><script>bad()</script></head><body><nav>메뉴</nav><main><h1>회의 안내</h1><p>"+
+                        String.Concat(Enumerable.Repeat("회의는 2026년 12월 3일에 열립니다. 예산은 12억 원입니다. ",6))+"</p></main></body></html>",Encoding.UTF8,"text/html");
+                } else if(url=="https://example.test/moved") {
+                    res.StatusCode=System.Net.HttpStatusCode.Found; res.Headers.Location=new Uri("https://example.test/page");
+                } else res.StatusCode=System.Net.HttpStatusCode.NotFound;
+                return System.Threading.Tasks.Task.FromResult(res);
+            }
+        }
         static void VerifyChat(string output) {
             string dir=Path.Combine(output,"chat-"+Guid.NewGuid().ToString("N").Substring(0,6));
             Directory.CreateDirectory(dir);
@@ -666,6 +682,32 @@ namespace Urtzi {
                     WaitFor(window,()=>window.ChatTurns.Count==12);
                     string written=File.ReadAllText(log,Encoding.UTF8);
                     Require(written.Contains("\"type\":\"note.propose\"") && written.Contains("\"by\":\"ai\"") && written.Contains("\"via\":\"chat\"") && written.Contains("\"quote\":\"둘째 문장\""),"승인하면 제안 메모와 근거");
+                    // the reader worker on the open document
+                    window.ChatProvider.SelectedIndex=0;
+                    fixture.Next.Enqueue(@"{""output"":[{""type"":""function_call"",""call_id"":""call_r"",""name"":""report_open_document"",""arguments"":""{}""}]}");
+                    fixture.Next.Enqueue(@"{""output"":[{""type"":""message"",""content"":[{""type"":""output_text"",""text"":""훑어봤습니다""}]}]}");
+                    window.ChatInput.Text="훑어봐 줘"; window.SendChat();
+                    WaitFor(window,()=>window.ChatTurns.Count==14);
+                    Require(fixture.Raw[fixture.Raw.Count-1].Contains("urtzi.report/1") && fixture.Raw[fixture.Raw.Count-1].Contains("a.html"),"읽기 일꾼 보고서를 AI에게");
+                    // a web page: asked once per site, scripts and navigation left out, report attached
+                    var site=new SiteFixture();
+                    Reader.WebClientOverride=new System.Net.Http.HttpClient(site);
+                    Reader.ResolveOverride=h=>h=="intranet.test" ? new[]{System.Net.IPAddress.Parse("10.0.0.7")} : new[]{System.Net.IPAddress.Parse("93.184.216.34")};
+                    string webAsked=null; window.ChatApprove=q=>{webAsked=q;return true;};
+                    fixture.Next.Enqueue(@"{""output"":[{""type"":""function_call"",""call_id"":""call_w"",""name"":""read_web_page"",""arguments"":""{""url"":""https://example.test/moved""}""}]}");
+                    fixture.Next.Enqueue(@"{""output"":[{""type"":""message"",""content"":[{""type"":""output_text"",""text"":""웹에서 읽었습니다""}]}]}");
+                    window.ChatInput.Text="그 페이지 읽어 줘"; window.SendChat();
+                    WaitFor(window,()=>window.ChatTurns.Count==16);
+                    string sent=fixture.Raw[fixture.Raw.Count-1];
+                    Require(webAsked!=null && webAsked.Contains("example.test") && site.Requests==2,"사이트 허락을 묻고 넘겨주기를 따라감");
+                    Require(sent.Contains("urtzi.report/1") && sent.Contains("2026-12-03") && sent.Contains("https://example.test/page") && !sent.Contains("bad()") && !sent.Contains("메뉴"),"웹 페이지를 읽기 일꾼으로");
+                    // a private address is refused before anything is sent
+                    fixture.Next.Enqueue(@"{""output"":[{""type"":""function_call"",""call_id"":""call_p"",""name"":""read_web_page"",""arguments"":""{""url"":""https://intranet.test/""}""}]}");
+                    fixture.Next.Enqueue(@"{""output"":[{""type"":""message"",""content"":[{""type"":""output_text"",""text"":""못 읽었습니다""}]}]}");
+                    window.ChatInput.Text="회사 내부 페이지"; window.SendChat();
+                    WaitFor(window,()=>window.ChatTurns.Count==18);
+                    Require(site.Requests==2 && fixture.Raw[fixture.Raw.Count-1].Contains("내부 네트워크"),"내부 주소는 읽지 않음");
+                    Reader.WebClientOverride=null; Reader.ResolveOverride=null;
                     window.ChatApprove=null;
                     // blocked by the person's rules: never attached (needs the bundled helper)
                     string helper=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Urtzi.Mcp.exe");
@@ -688,7 +730,7 @@ namespace Urtzi {
                     }
                 } finally {window.Close();}
             } finally {
-                Reader.ChatClientOverride=null; Reader.ChatKeyOverride=null;
+                Reader.ChatClientOverride=null; Reader.ChatKeyOverride=null; Reader.WebClientOverride=null; Reader.ResolveOverride=null;
                 File.WriteAllText(Path.Combine(Reader.HistoryFolder,"settings.json"),"{}",new UTF8Encoding(false));
                 Directory.Delete(dir,true);
             }

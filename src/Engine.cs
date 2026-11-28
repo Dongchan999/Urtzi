@@ -56,6 +56,8 @@ namespace Urtzi {
                 Hold(context);
                 Check(JsSetCurrentContext(context)); Check(JsGetGlobalObject(out global));
                 Register("measureNative", delegate(IntPtr a) { return Num(fonts.Width(Str(Arg(a,1)), Str(Arg(a,2)))); });
+                // Web pages: links are made absolute by .NET's Uri (Chakra has no URL class).
+                Register("resolveUrlNative", delegate(IntPtr a) { return JsString(new Uri(new Uri(Str(Arg(a,1))),Str(Arg(a,2))).AbsoluteUri); });
                 Register("isLetter", delegate(IntPtr a) { double n; Check(JsNumberToDouble(Arg(a,1),out n)); return Num(char.IsLetter(char.ConvertFromUtf32((int)n),0) ? 1 : 0); });
                 Register("clusterNative", delegate(IntPtr a) {
                     var words = new List<string>();
@@ -63,7 +65,7 @@ namespace Urtzi {
                     while(e.MoveNext()) words.Add((string)e.Current);
                     return JsString(json.Serialize(words));
                 });
-                Run("urtzi-engine.js", 1); Run("urtzi-chart.js",4); Run("word-pages.js", 2); Run("start-page.js",5); Run("urtzi-edit.js",6); Run("native-document.js", 3); Run("native-edit.js",7); Run("memory-board.js",8); Run("settings-page.js",9);
+                Run("urtzi-engine.js", 1); Run("urtzi-chart.js",4); Run("word-pages.js", 2); Run("start-page.js",5); Run("urtzi-edit.js",6); Run("native-document.js", 3); Run("native-edit.js",7); Run("memory-board.js",8); Run("settings-page.js",9); Run("web-page.js",10); Run("reader-worker.js",11);
                 api = Property(global, "nativeDocument");
             } catch(EntryPointNotFoundException e) { Dispose(); throw MissingRuntime(e); }
               catch { Dispose(); throw; }
@@ -152,6 +154,9 @@ namespace Urtzi {
         public void OpenBoard(string log) { Plain=Str(Call("openBoard",JsString(log))); Images.Clear(); CaptureTables(false); }
         public string MemoryNote(string log,string id) { return Str(Call("memoryNote",JsString(log),JsString(id))); }
         public string MemoryEvent(string log,string eventJson) { return Str(Call("memoryEvent",JsString(log),JsString(eventJson))); }
+        public string ReportCurrent(int sentences) { return Str(Call("reportCurrent",Num(sentences))); }
+        public string ReportText(string plain,string headingsJson,int sentences) { return Str(Call("reportText",JsString(plain),JsString(headingsJson),Num(sentences))); }
+        public string WebRead(string html,string url,string scope) { return Str(Call("webRead",JsString(html),JsString(url),JsString(scope))); }
         public string MemorySearch(string log,string query,int limit) { return Str(Call("memorySearch",JsString(log),JsString(query),Num(limit))); }
         public string MemoryWithout(string log,string id) { return Str(Call("memoryWithout",JsString(log),JsString(id))); }
         public void OpenText(string text) { Plain = Str(Call("openText",JsString(text))); Images.Clear();CaptureTables(false); }

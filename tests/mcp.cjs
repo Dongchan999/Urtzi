@@ -36,7 +36,7 @@ const waitStray = () => new Promise((r) => setTimeout(r, 300));
   assert.deepEqual((await call('ping')).result, {});
 
   const list = (await call('tools/list')).result.tools;
-  assert.deepEqual(list.map((t) => t.name), ['urtzi_render', 'urtzi_query', 'urtzi_outline', 'urtzi_resolve', 'urtzi_board', 'urtzi_subtitle', 'urtzi_info']);
+  assert.deepEqual(list.map((t) => t.name), ['urtzi_render', 'urtzi_query', 'urtzi_outline', 'urtzi_resolve', 'urtzi_report', 'urtzi_web_read', 'urtzi_board', 'urtzi_subtitle', 'urtzi_info']);
   for (const t of list) { assert.equal(t.inputSchema.type, 'object'); assert(t.description.length > 20); assert(!('run' in t)); }
 
   // render from a file under root equals the CLI output (minus the trimmed fields)
@@ -82,6 +82,14 @@ const waitStray = () => new Promise((r) => setTimeout(r, 300));
   assert(f.hits[0].address.startsWith('urtzi://'));
   await bad('urtzi_resolve', { path: 'first-light.html', address: 'http://x' }, /address must look like/);
   await bad('urtzi_resolve', { path: 'first-light.html' }, /address must be a string/);
+
+  // reader worker report: same as the command line, addresses resolve
+  const rep = (await tool('urtzi_report', { path: 'first-light.html', sentences: 3 })).structuredContent;
+  assert.equal(rep.schema, 'urtzi.report/1'); assert.equal(rep.sentences.length, 3); assert.equal(rep.headings.length, 5);
+  assert.equal((await tool('urtzi_resolve', { path: 'first-light.html', address: rep.sentences[0].address })).structuredContent.status, 'exact');
+  // web reading without a rules file: refused, and the reason says who can allow it
+  const web = await tool('urtzi_web_read', { url: 'https://example.com/' });
+  assert.equal(web.isError, true); assert(/no site has been allowed/.test(web.content[0].text) && /grant web\.fetch/.test(web.content[0].text));
 
   // board and subtitle
   const cards = Array.from({ length: 8 }, (_, i) => ({ id: 'c' + i, w: 180, h: 60 + i * 10, kin: i % 2 ? 'a' : 'b' }));

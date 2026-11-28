@@ -367,12 +367,14 @@ namespace Urtzi {
                         break;
                     }
                     case "grant": {
-                        int hours;
-                        string file=RulesFile(s);
-                        if(file==null || !args.TryGetValue("hours",out value) || !Int32.TryParse(value,NumberStyles.None,CultureInfo.InvariantCulture,out hours) || hours<1 || hours>24) return;
-                        var rules=ReadJsonObject(file);
-                        if(rules==null || (Get(rules,"schema") as string)!="urtzi.rules/1") { status.Text="규칙 파일을 읽을 수 없습니다."; break; }
-                        if(!Ask("AI에게 "+hours+"시간 동안 메모 제안 권한을 줄까요?\n제안한 메모는 연구 보드에서 사람이 확정해야 기억이 됩니다.")) return;
+                        int hours; string grantAction;
+                        if(!args.TryGetValue("action",out grantAction)) grantAction="memory.propose";
+                        if(grantAction!="memory.propose" && grantAction!="web.fetch") return;
+                        if(!args.TryGetValue("hours",out value) || !Int32.TryParse(value,NumberStyles.None,CultureInfo.InvariantCulture,out hours) || hours<1 || hours>24) return;
+                        string file; var rules=EnsureRules(s,out file);
+                        bool web=grantAction=="web.fetch";
+                        if(!Ask(web ? "Claude Desktop에게 "+hours+"시간 동안 웹 페이지 읽기를 허락할까요?\n모든 사이트의 정적 HTML만 받고, 민감 자료를 읽은 세션은 웹으로 나가지 못합니다." :
+                            "AI에게 "+hours+"시간 동안 메모 제안 권한을 줄까요?\n제안한 메모는 연구 보드에서 사람이 확정해야 기억이 됩니다.")) return;
                         var leases=((Get(rules,"leases") as object[]) ?? new object[0]).ToList();
                         int next=1;
                         foreach(var item in leases) {
@@ -381,19 +383,21 @@ namespace Urtzi {
                             if(id!=null && id.Length>1 && Int32.TryParse(id.Substring(1),NumberStyles.None,CultureInfo.InvariantCulture,out n) && n>=next) next=n+1;
                         }
                         var now=DateTime.UtcNow;
-                        leases.Add(new Dictionary<string,object> {{"id","l"+next},{"action","memory.propose"},
+                        leases.Add(new Dictionary<string,object> {{"id","l"+next},{"action",grantAction},
                             {"until",now.AddHours(hours).ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'",CultureInfo.InvariantCulture)},
                             {"cleanOnly",false},{"granted",now.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'",CultureInfo.InvariantCulture)},{"note","설정 화면에서 허락"}});
                         rules["leases"]=leases.ToArray();
                         SaveJson(file,rules,false);
-                        status.Text="AI에게 "+hours+"시간 동안 메모 제안 권한을 주었습니다. 언제든 거둘 수 있습니다.";
+                        status.Text=(web ? "웹 읽기를 " : "메모 제안을 ")+hours+"시간 동안 허락했습니다. 언제든 거둘 수 있습니다.";
                         break;
                     }
                     case "revoke-all": {
                         string file=RulesFile(s);
                         var rules=file==null ? null : ReadJsonObject(file);
                         if(rules==null) return;
-                        rules["leases"]=new object[0];
+                        string only; args.TryGetValue("action",out only);
+                        rules["leases"]=only==null ? new object[0] : ((Get(rules,"leases") as object[]) ?? new object[0])
+                            .Where(l=>{var d=l as Dictionary<string,object>; return d==null || (Get(d,"action") as string)!=only;}).ToArray();
                         SaveJson(file,rules,false);
                         status.Text="모든 권한을 거뒀습니다. AI의 다음 요청부터 적용됩니다.";
                         break;

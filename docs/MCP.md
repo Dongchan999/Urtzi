@@ -50,6 +50,8 @@ claude mcp add urtzi -- node /경로/mcp/urtzi-mcp.js --root /경로/문서폴�
 | `urtzi_memory_propose` | (`--memory`일 때) 메모를 제안합니다. 근거 주소가 정확히 맞아야 받습니다. 상태는 사람이 정할 때까지 "제안". | `text`, `topic`, `evidence: [{path, address}]`, `agent` |
 | `urtzi_memory_search` | (`--memory`일 때) 메모를 낱말·주제·상태로 찾습니다. | `query`, `topic`, `status`, `limit` |
 | `urtzi_memory_check` | (`--memory`일 때) 모든 근거를 다시 읽어 바뀐 메모를 알려 줍니다. 아무것도 고치지 않습니다. | 없음 |
+| `urtzi_report` | 읽기 일꾼 보고서(`urtzi.report/1`): 핵심 문장·핵심어·날짜·수치·제목과 주소. 긴 문서는 이것부터. | 문서 인수, `sentences` |
+| `urtzi_web_read` | 웹 페이지 HTML을 받아 `report`(기본)·`outline`·`text`·`find`로 읽습니다. 사람이 준 `web.fetch` 임대(사이트 범위)가 있어야 하고, 민감 자료를 읽은 세션에서는 거절됩니다. 읽으면 세션에 `external` 표시. | `url`, `mode`, `find`, `start`, `length`, `scope`, `sentences` |
 | `urtzi_board` | 카드를 균형 배치합니다(`urtzi.board/1`). 이전 결과와 관성, 핀을 넘길 수 있습니다. | `cards`, `width`, `options`, `explain` |
 | `urtzi_subtitle` | 대사가 폭을 넘으면 두 줄로 고르게 나눕니다. 조사 앞에서 끊지 않습니다. | `text`, `width`, `fontSize`, `twoLines` |
 | `urtzi_info` | 버전, 출력 형식, 지원하는 HTML·CSS·SVG 범위 | 없음 |

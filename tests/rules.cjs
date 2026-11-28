@@ -43,7 +43,7 @@ assert.equal(run('rules', rules, 'check', path.join(docs, '보고서', 'r.html')
 assert.equal(run('rules', rules, 'check', path.join(os.tmpdir(), 'elsewhere.html')).grade, 'normal', 'outside root: default');
 run('rules', rules, 'grade', '일기/', '--as', 'normal'); run('rules', rules, 'grade', '일기/', '--as', 'sensitive');
 assert.equal(Rl.read(rules).grades.filter((g) => g.path === '일기/').length, 1, 're-grading replaces the rule');
-assert.equal(code('rules', rules, 'grant', 'web.fetch'), 2, 'unknown action');
+assert.equal(code('rules', rules, 'grant', 'mail.send'), 2, 'unknown action');
 assert.equal(code('rules', rules, 'grant', 'memory.propose', '--for', 'forever'), 2);
 
 // 3. leases: expiry, scope, clean-only
@@ -170,5 +170,16 @@ const propose = (p, address, text) => tool('urtzi_memory_propose', { text, topic
   assert.equal(Rl.summary(abs).requireLease, false);
   const bad = Object.assign({}, abs, { requireLease: 'no' });
   assert.throws(() => Rl.write(path.join(work, 'bad.json'), bad), /requireLease/);
+  // web.fetch leases: granted on the command line, matched against the site name
+  const webRules = Rl.empty(docs); webRules.requireLease = false;
+  assert.equal(Rl.allow(webRules, 'web.fetch', ['ko.wikipedia.org'], []).ok, false, 'requireLease:false never opens the web');
+  webRules.leases.push({ id: 'l1', action: 'web.fetch', scope: '*.wikipedia.org', until: new Date(Date.now() + 60000).toISOString() });
+  assert.equal(Rl.allow(webRules, 'web.fetch', ['ko.wikipedia.org'], []).ok, true);
+  assert.equal(Rl.allow(webRules, 'web.fetch', ['evil.example'], []).ok, false);
+  const again = fs.mkdtempSync(path.join(os.tmpdir(), 'urtzi-rules-web-')), webFile = path.join(again, 'rules.json');
+  run('rules', webFile, 'init', '--root', again);
+  assert.equal(run('rules', webFile, 'grant', 'web.fetch', '--scope', '*.go.kr', '--for', '30m').action, 'web.fetch');
+  assert.equal(Rl.allow(Rl.read(webFile), 'web.fetch', ['www.gov.go.kr'], []).ok, true);
+  fs.rmSync(again, { recursive: true, force: true });
   console.log('PASS rules patterns/grades, person-only commands, leases (expiry, scope, clean-only, revoke), blocked reads, taint, broken rules, note marks, board export');
 })().catch((e) => { console.error(e); child.kill(); process.exit(1); });

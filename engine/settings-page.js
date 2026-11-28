@@ -93,7 +93,9 @@
     out.push('<section class="box"><h2>AI 권한과 공개 범위</h2>');
     if (rules.error) out.push('<p class="row">' + state(false, '규칙 파일을 읽을 수 없습니다: ' + rules.error) + '</p>');
     else {
-      var leases = Array.isArray(rules.leases) ? rules.leases : [];
+      var all = Array.isArray(rules.leases) ? rules.leases : [];
+      var leases = all.filter(function (l) { return l.action !== 'web.fetch'; });
+      var webLeases = all.filter(function (l) { return l.action === 'web.fetch'; });
       var grades = Array.isArray(rules.grades) ? rules.grades : [];
       var timed = rules.exists && rules.requireLease !== false;
       out.push('<p class="row"><span class="label">Claude Desktop의 메모 제안</span></p>');
@@ -106,10 +108,15 @@
           out.push('<p class="path">' + state(true, l.id + ' · ' + (l.scope || '전체') + ' · ' + until(l.until, d.now) + (l.cleanOnly ? ' · 깨끗한 세션만' : '')) + '</p>');
         });
         out.push('<p class="act">' + a('grant', { hours: 2 }, '2시간 허락') + '　·　' + a('grant', { hours: 8 }, '8시간 허락') +
-          (leases.length ? '　·　' + a('revoke-all', {}, '모두 거두기') : '') + '　·　' + a('propose-mode', { mode: 'always' }, '항상 허락으로 바꾸기') + '</p>');
+          (leases.length ? '　·　' + a('revoke-all', { action: 'memory.propose' }, '모두 거두기') : '') + '　·　' + a('propose-mode', { mode: 'always' }, '항상 허락으로 바꾸기') + '</p>');
       }
+      out.push('<p class="row"><span class="label">Claude Desktop의 웹 읽기</span></p>');
+      if (!webLeases.length) out.push('<p class="path">' + state(false, '허락 안 함') + '</p>');
+      webLeases.forEach(function (l) { out.push('<p class="path">' + state(true, l.id + ' · ' + (l.scope || '모든 사이트') + ' · ' + until(l.until, d.now)) + '</p>'); });
+      out.push('<p class="act">' + a('grant', { action: 'web.fetch', hours: 1 }, '1시간 허락') +
+        (webLeases.length ? '　·　' + a('revoke-all', { action: 'web.fetch' }, '거두기') : '') + '</p>');
       out.push('<p class="row"><span class="label">대화창 AI</span></p>');
-      out.push('<p class="path">열린 문서를 읽을 수 있고, 메모를 남길 때는 그때마다 대화창에서 묻습니다.</p>');
+      out.push('<p class="path">열린 문서를 읽을 수 있습니다. 메모 남기기와 새 웹 사이트는 그때마다 대화창에서 묻습니다.</p>');
       out.push('<p class="row"><span class="label">공개 범위 — 문서를 연 상태에서 위쪽 막대의 "AI: 보통" 버튼으로 정합니다</span></p>');
       if (!grades.length) out.push('<p class="path">따로 정한 파일·폴더 없음 (모두 보통)</p>');
       grades.slice(0, 30).forEach(function (g) {

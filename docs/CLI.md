@@ -89,6 +89,18 @@ urtzi://bd960658d37dcc91/16-25~8905054a
 
 글이 옮겨 갔을 때는 같은 길이의 구간을 검사값으로 찾습니다(최대 2천만 글자 계산). `--quote 글귀`를 주면 그 글귀로 찾습니다. 형식은 `schema/urtzi.resolve-1.schema.json`입니다.
 
+## report (urtzi.report/1) — 읽기 일꾼
+
+```
+node cli/urtzi.js report <파일 또는 https://주소> [--sentences 5]
+```
+
+AI 없이 이 PC에서 도는 읽기 일꾼(`engine/reader-worker.js`)의 보고서입니다. `sentences`(핵심 문장, 읽는 순서), `keywords`(핵심어와 횟수, 조사를 떼고 셈), `dates`(날짜와 시각, 가능한 경우 `iso`, 상대 표현은 `relative`), `figures`(금액 `money`, 비율 `percent`, 수량 `quantity`), `headings`가 있고, 항목마다 `start`·`end`와 `address`(urtzi://)가 붙습니다. 결정적이라 같은 글이면 같은 보고서가 나옵니다.
+
+## 웹 주소 읽기
+
+`render`, `query`, `outline`, `report`, `resolve`에 파일 대신 `http://`·`https://` 주소를 줄 수 있습니다(`cli/web.js`). HTML(또는 일반 글)만 받고 스크립트는 지우며, 링크는 절대 주소로 바꿉니다. `--scope auto`(기본)는 `<main>`/`<article>`이 있으면 그 부분만, `--scope page`는 전체를 읽습니다. 이 PC·내부 네트워크 주소, 5번 넘는 넘겨주기, 3MB 초과, 15초 초과, HTML이 아닌 형식은 거절하고 종료 코드 4로 끝납니다. 결과의 `provenance`는 `{"origin":"web","url":…,"fetched":…}`입니다.
+
 ## board (urtzi.board/1)
 
 입력은 카드 배열 또는 `{ "cards": [...], "options": {...} }`입니다. 카드에는 문자열 `id`, 양수 `w`, `h`가 필요하고 `kin`, `likes`, `avoids`를 쓸 수 있습니다. `options`는 `layoutBoard`의 `previous`, `pins`, `inertia`, `gap`, `pull`입니다. 출력은 `items[]`(id, x, y, w, h), `height`, `movedFraction`이며 `--explain`이면 카드별 설명이 붙습니다.

@@ -30,6 +30,21 @@ var nativeDocument = (function (engine) {
   function memoryNote(logText, id) { return JSON.stringify(UrtziMemory.note(logText, id)); }
   function memoryEvent(logText, eventJson) { return UrtziMemory.eventLine(logText, JSON.parse(eventJson)); }
   function memoryWithout(logText, id) { return UrtziMemory.without(logText, id); }
+  // Reader worker on the open document (any format: the reader's own text).
+  function reportCurrent(sentences) {
+    var heads = [];
+    try { heads = UrtziWeb.headings(engine, doc); } catch (e) { heads = []; }
+    return JSON.stringify(UrtziReader.report(doc ? doc.plainText : '', { headings: heads, sentences: sentences || 5 }));
+  }
+  function reportText(plain, headingsJson, sentences) {
+    return JSON.stringify(UrtziReader.report(plain, { headings: JSON.parse(headingsJson || '[]'), sentences: sentences || 5 }));
+  }
+  // A fetched web page read on the side: the open document stays as it is.
+  function webRead(html, url, scope) {
+    var p = UrtziWeb.prepare(html, scope, function (href) { return resolveUrlNative(url, href); });
+    var page = engine.loadDocument(p.html, { selectable: true });
+    return JSON.stringify({ title: p.title, scope: p.scope, plain: page.plainText, headings: UrtziWeb.headings(engine, page) });
+  }
   function memorySearch(logText, query, limit) { return JSON.stringify(UrtziMemory.search(logText, query, limit)); }
   function openText(source) {
     const next = engine.loadDocument('<body style="padding:24px;font-family:Malgun Gothic;line-height:1.65"></body>');
@@ -166,5 +181,5 @@ var nativeDocument = (function (engine) {
     }
     return JSON.stringify(tables);
   }
-  return { open, openStart, openSettings, openBoard, memoryNote, memoryEvent, memoryWithout, memorySearch, openText, openWord, imageSources, accessibleTables, layout, viewport, nearest, scrollTable, step, locate, linkAt };
+  return { open, openStart, openSettings, openBoard, memoryNote, memoryEvent, memoryWithout, memorySearch, reportCurrent, reportText, webRead, openText, openWord, imageSources, accessibleTables, layout, viewport, nearest, scrollTable, step, locate, linkAt };
 })(UrtziEngine);

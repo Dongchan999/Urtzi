@@ -35,7 +35,11 @@ h = page({ memory: 'C:\\기억', rules: { file: 'C:\\기억\\rules.json', exists
   grades: [{ path: 'C:/일기/<x>/', grade: 'sensitive' }],
   leases: [{ id: 'l1', until: '2026-11-29T01:30:00.000Z', cleanOnly: true }, { id: 'l2', scope: '보고서/', until: '2026-12-02T00:00:00.000Z' }] } });
 assert(h.includes('1시간 30분 남음') && h.includes('3일 남음') && h.includes('깨끗한 세션만') && h.includes('보고서/'));
-assert(h.includes('urtzi:grant?hours=2') && h.includes('urtzi:revoke-all') && h.includes('urtzi:propose-mode?mode=always'));
+assert(h.includes('urtzi:grant?hours=2') && h.includes('urtzi:revoke-all?action=memory.propose') && h.includes('urtzi:propose-mode?mode=always'));
+// web reading for Claude Desktop: off until allowed for an hour; its leases are listed apart
+assert(h.includes('허락 안 함') && h.includes('urtzi:grant?action=web.fetch&amp;hours=1') && !h.includes('urtzi:revoke-all?action=web.fetch'));
+const w = page({ memory: 'C:\\기억', rules: { exists: true, requireLease: false, leases: [{ id: 'l3', action: 'web.fetch', until: '2026-11-29T00:40:00.000Z' }] } });
+assert(w.includes('l3 · 모든 사이트 · 40분 남음') && w.includes('urtzi:revoke-all?action=web.fetch') && w.includes('항상 허락'), 'a web lease is not a memory lease');
 assert(h.includes('C:/일기/&lt;x&gt;/ → 민감') && !h.includes('<x>') && h.includes('urtzi:ungrade?path=C%3A%2F'));
 h = page({ memory: 'C:\\기억', rules: { file: 'f', exists: true, requireLease: true, leases: [] } });
 assert(h.includes('지금은 받지 않음') && !h.includes('urtzi:revoke-all'));

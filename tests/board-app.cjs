@@ -74,3 +74,22 @@ const ex = U.replay(example);
 assert.equal(ex.problems.length, 0); assert(ex.notes.length >= 5);
 assert(ex.notes.every((n) => n.evidence.every((e) => e.file === 'first-light.html')));
 console.log('PASS board replay/helpers, app links and escaping, exported board, native bridge openBoard/linkAt/memory helpers, example log');
+// reader worker and web pages through the native bridge, as the app's chat calls them
+{
+  const ctx2 = { console, measureNative: (font, w) => Array.from(w).length * 8, isLetter: (n) => /\p{L}/u.test(String.fromCodePoint(n)) ? 1 : 0,
+    clusterNative: (w) => JSON.stringify(Array.from(w)), resolveUrlNative: (base, href) => new URL(href, base).href };
+  vm.createContext(ctx2);
+  for (const f of ['urtzi-engine.js', 'urtzi-chart.js', 'word-pages.js', 'start-page.js', 'urtzi-edit.js', 'native-document.js', 'native-edit.js', 'memory-board.js', 'settings-page.js', 'web-page.js', 'reader-worker.js'])
+    vm.runInContext(fs.readFileSync(path.join(ROOT, 'engine', f), 'utf8'), ctx2, { filename: f });
+  const nd2 = vm.runInContext('nativeDocument', ctx2);
+  nd2.open('<h1>회의 안내</h1><p>다음 회의는 2026년 12월 3일에 열립니다. 회의 예산은 12억 원입니다. 회의 자료를 읽어 주세요.</p>');
+  const rep = JSON.parse(nd2.reportCurrent(2));
+  assert.equal(rep.schema, 'urtzi.report/1'); assert.equal(rep.headings[0].text, '회의 안내'); assert.equal(rep.sentences.length, 2);
+  assert(rep.dates.some((d) => d.iso === '2026-12-03'));
+  const web = JSON.parse(nd2.webRead('<html><head><title>T</title><script>x()</script></head><body><nav>메뉴</nav><main><h2>본문</h2><p>' + '긴 글입니다. '.repeat(40) +
+    '<a href="/a?b=1">링크</a></p></main></body></html>', 'https://example.com/x/y', 'auto'));
+  assert.equal(web.scope, 'main'); assert.equal(web.title, 'T'); assert(!web.plain.includes('메뉴')); assert.equal(web.headings[0].text, '본문');
+  assert(JSON.parse(nd2.reportCurrent(2)).headings[0].text === '회의 안내', 'reading a web page leaves the open document alone');
+  assert.equal(JSON.parse(nd2.reportText('가나다. 라마바.', '[]', 1)).schema, 'urtzi.report/1');
+  console.log('PASS native bridge: reportCurrent, webRead (main content, headings, open document untouched), reportText');
+}

@@ -23,7 +23,7 @@ const path = require('path');
 
 const RULES_SCHEMA = 'urtzi.rules/1';
 const GRADES = ['public', 'normal', 'sensitive', 'blocked'];
-const ACTIONS = ['memory.propose'];
+const ACTIONS = ['memory.propose', 'web.fetch'];
 const LABEL = { public: '공개', normal: '보통', sensitive: '민감', blocked: '차단' };
 
 function fail(msg) { const e = new Error(msg); e.usage = true; return e; }
@@ -119,6 +119,8 @@ function gradeOf(r, file) {
 }
 function inScope(r, lease, file) {
   if (!lease.scope) return true;
+  // web.fetch scopes name sites: "ko.wikipedia.org", "*.go.kr" ("*" also covers dots here).
+  if (lease.action === 'web.fetch') return matcher(lease.scope).test(String(file).toLowerCase());
   const rel = relative(r, file);
   return rel != null && matcher(lease.scope).test(rel);
 }
@@ -128,7 +130,8 @@ function inScope(r, lease, file) {
 function allow(r, action, files, taint, now) {
   // requireLease:false (what the app writes): proposals are always allowed, because a
   // proposed note changes nothing until the person accepts it on the research board.
-  if (r.requireLease === false) return { ok: true, lease: null };
+  // Reading the web always needs a lease: it is the one way out of this PC.
+  if (r.requireLease === false && action === 'memory.propose') return { ok: true, lease: null };
   const live = activeLeases(r, now).filter((l) => l.action === action);
   if (!live.length) return { ok: false, reason: 'no active lease for ' + action };
   const fits = live.filter((l) => files.every((f) => inScope(r, l, f)));
