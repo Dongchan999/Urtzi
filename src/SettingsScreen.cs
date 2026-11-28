@@ -13,7 +13,7 @@ using System.Windows.Controls;
 
 namespace Urtzi {
     // Stored on this PC next to the reading history.
-    public sealed class UrtziSettingsData { public string documents, memory, openaiModel, anthropicModel; }
+    public sealed class UrtziSettingsData { public string documents, memory, openaiModel, anthropicModel, chatProvider; }
 
     // Settings: folders, the Claude Desktop connection, rules and leases, and an API key
     // slot. The page is drawn by engine/settings-page.js; its urtzi: links work only here.

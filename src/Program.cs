@@ -39,7 +39,7 @@ namespace Urtzi {
             home.Click+=delegate { GoHome(); }; DockPanel.SetDock(home,Dock.Right); tools.Children.Add(home);
             cancelPdf.Click+=delegate { CancelExtraction(); }; DockPanel.SetDock(cancelPdf,Dock.Right); tools.Children.Add(cancelPdf);
             DockPanel.SetDock(encodingButton,Dock.Right); tools.Children.Add(encodingButton);
-            var ai=Tool("AI 질문",delegate {AskSelection();}); DockPanel.SetDock(ai,Dock.Right); tools.Children.Add(ai);
+            var ai=Tool("AI 대화",delegate {ToggleChat();}); ai.ToolTip="AI와 대화 (Ctrl+Shift+A) · 문서나 선택한 글을 붙여 물을 수 있음"; DockPanel.SetDock(ai,Dock.Right); tools.Children.Add(ai);
             InitEditing(tools);
             InitSettings(tools);
             var encodings=new ContextMenu();
@@ -57,6 +57,7 @@ namespace Urtzi {
             status.Margin=new Thickness(10,4,10,4); status.FontSize=12; status.TextTrimming=TextTrimming.CharacterEllipsis;
             DockPanel.SetDock(status,Dock.Bottom); frame.Children.Add(status);
             bar.Orientation=Orientation.Vertical;bar.Width=16; bar.SmallChange=32; bar.Focusable=false;
+            InitChat(frame);
             DockPanel.SetDock(bar,Dock.Right); frame.Children.Add(bar);
             stage.Children.Add(view);stage.Children.Add(paperScroll);frame.Children.Add(stage);
             view.ScrollChanged=delegate(double y,double max) {
@@ -90,6 +91,9 @@ namespace Urtzi {
                 }
             };
             PreviewKeyDown+=delegate(object sender,KeyEventArgs e) {
+                if(e.Key==Key.A && Keyboard.Modifiers==(ModifierKeys.Control|ModifierKeys.Shift)) {ToggleChat(); e.Handled=true; return;}
+                // Typing in the chat box: reader shortcuts (Ctrl+A, arrows, Alt+←) stay out of the way.
+                if(ChatFocused) return;
                 if(HistoryKey(e)) return;
                 if(EditingKey(e)) return;
                 if(ReadingKey(e)) return;

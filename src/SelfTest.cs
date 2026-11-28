@@ -130,6 +130,7 @@ namespace Urtzi {
             VerifyBoard(output);
             System.Threading.Tasks.Task.Run((Action)VerifyProviderRequests).GetAwaiter().GetResult();
             VerifySettings(output);
+            VerifyChat(output);
             string imports="DOCX/PDF fixtures unavailable; import checks skipped.";
             string fixtures=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"tests","fixtures");
             if(Directory.Exists(fixtures)) {
@@ -139,7 +140,7 @@ namespace Urtzi {
                 VerifyPdfWorker(fixtures);
                 imports="PASS: DOCX figures, chart, table scroll, selection and pagination; PDF original pages, page resume, text view, bounded workers and failure handling; search, zoom and reading-position restore.";
             }
-            File.WriteAllText(log,"PASS: native file open; start screen, links, recent list, back/forward; TXT editing and saving in the original encoding; research board decisions and evidence links; settings, Claude Desktop connection, leases and API key; WPF bitmap; centered reading; width round trip; field columns; Korean drag and copy; Unicode; scroll; incremental solve; viewport; empty document; TXT decoding and literal text."+Environment.NewLine+imports,Encoding.UTF8);
+            File.WriteAllText(log,"PASS: native file open; start screen, links, recent list, back/forward; TXT editing and saving in the original encoding; research board decisions and evidence links; settings, Claude Desktop connection, leases and API key; AI chat with attachments and grades; WPF bitmap; centered reading; width round trip; field columns; Korean drag and copy; Unicode; scroll; incremental solve; viewport; empty document; TXT decoding and literal text."+Environment.NewLine+imports,Encoding.UTF8);
         }
         static void VerifyWrap(DocumentView view,Engine engine,FontBook fonts) {
             const string prefix="가나다라마바", tail="끝", address="host/abcdefghijklmno";
@@ -553,6 +554,86 @@ namespace Urtzi {
                     Require(((object[])read(rules)["leases"]).Length==0,"시작 화면에서 설정 링크 무시");
                 } finally {window.Close();}
             } finally {Reader.ClaudeConfigOverride=null; Reader.NodeOverride=null; Directory.Delete(dir,true);}
+        }
+        // AI chat: multi-turn bodies for both providers, attachments only when the person
+        // presses a button, blocked files never attached, failures keep the question.
+        sealed class ChatFixture : System.Net.Http.HttpMessageHandler {
+            public readonly System.Collections.Generic.List<string> Urls=new System.Collections.Generic.List<string>();
+            public readonly System.Collections.Generic.List<System.Collections.Generic.Dictionary<string,object>> Bodies=new System.Collections.Generic.List<System.Collections.Generic.Dictionary<string,object>>();
+            public bool Fail;
+            protected override async System.Threading.Tasks.Task<System.Net.Http.HttpResponseMessage> SendAsync(System.Net.Http.HttpRequestMessage req,System.Threading.CancellationToken token) {
+                Urls.Add(req.RequestUri.AbsoluteUri);
+                Bodies.Add((System.Collections.Generic.Dictionary<string,object>)new JavaScriptSerializer().DeserializeObject(await req.Content.ReadAsStringAsync()));
+                if(Fail) return new System.Net.Http.HttpResponseMessage((System.Net.HttpStatusCode)401) {Content=new System.Net.Http.StringContent("{\"error\":{\"message\":\"bad key\"}}")};
+                bool openai=req.RequestUri.Host=="api.openai.com";
+                string text="답 "+Bodies.Count;
+                string response=openai ? "{\"output\":[{\"type\":\"message\",\"content\":[{\"type\":\"output_text\",\"text\":\""+text+"\"}]}]}" :
+                    "{\"content\":[{\"type\":\"text\",\"text\":\""+text+"\"}]}";
+                return new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK) {Content=new System.Net.Http.StringContent(response)};
+            }
+        }
+        static void VerifyChat(string output) {
+            string dir=Path.Combine(output,"chat-"+Guid.NewGuid().ToString("N").Substring(0,6));
+            Directory.CreateDirectory(dir);
+            string doc=Path.Combine(dir,"a.html");
+            File.WriteAllText(doc,"<p>첫째 문장. 둘째 문장은 여기에.</p>",new UTF8Encoding(false));
+            File.WriteAllText(Path.Combine(Reader.HistoryFolder,"settings.json"),"{}",new UTF8Encoding(false));
+            var fixture=new ChatFixture();
+            Reader.ChatClientOverride=new System.Net.Http.HttpClient(fixture); Reader.ChatKeyOverride="fixture-key";
+            Func<int,object[]> messages=i=>(object[])(fixture.Bodies[i].ContainsKey("input") ? fixture.Bodies[i]["input"] : fixture.Bodies[i]["messages"]);
+            Func<object,string> content=m=>(string)((System.Collections.Generic.Dictionary<string,object>)m)["content"];
+            Func<object,string> role=m=>(string)((System.Collections.Generic.Dictionary<string,object>)m)["role"];
+            try {
+                var window=TestReader(doc);window.Show();
+                try {
+                    WaitFor(window,()=>window.Title=="a.html · Urtzi");
+                    window.ToggleChat(true);
+                    Require(window.ChatOpen,"대화창 열기");
+                    // no document needed: a plain question
+                    window.ChatInput.Text="안녕"; window.SendChat();
+                    WaitFor(window,()=>window.ChatTurns.Count==2);
+                    Require(fixture.Urls[0]=="https://api.openai.com/v1/responses" && !(bool)fixture.Bodies[0]["store"] && fixture.Bodies[0].ContainsKey("instructions"),"OpenAI 요청");
+                    Require(messages(0).Length==1 && content(messages(0)[0])=="안녕" && window.ChatTurns[1].text=="답 1","첨부 없는 대화");
+                    // the person attaches a selection; it goes with the next question only
+                    Require(window.TextView.FindText("둘째 문장",false,true),"선택");
+                    window.AttachCurrent(true);
+                    Require(window.ChatPendingCount==1,"선택한 글 붙이기");
+                    window.ChatInput.Text="이건 무슨 뜻?"; window.SendChat();
+                    WaitFor(window,()=>window.ChatTurns.Count==4);
+                    var m=messages(1);
+                    Require(m.Length==3 && role(m[0])=="user" && role(m[1])=="assistant" && role(m[2])=="user","대화 이어가기");
+                    Require(content(m[2]).Contains("[첨부 시작: a.html · 선택한 글]") && content(m[2]).Contains("둘째 문장") && content(m[2]).EndsWith("이건 무슨 뜻?") && window.ChatPendingCount==0,"첨부는 그 질문에만");
+                    Require(!content(m[0]).Contains("첨부"),"앞 질문에는 첨부 없음");
+                    // Anthropic
+                    window.ChatProvider.SelectedIndex=1;
+                    window.AttachCurrent(false);
+                    window.ChatInput.Text="요약해 줘"; window.SendChat();
+                    WaitFor(window,()=>window.ChatTurns.Count==6);
+                    Require(fixture.Urls[2]=="https://api.anthropic.com/v1/messages" && fixture.Bodies[2].ContainsKey("system") && (string)fixture.Bodies[2]["model"]=="claude-sonnet-5-5","Anthropic 요청");
+                    Require(content(messages(2)[4]).Contains("첫째 문장"),"문서 전체 붙이기");
+                    string saved=window.ChatFile;
+                    Require(saved!=null && File.ReadAllText(saved,Encoding.UTF8).Contains("urtzi.chat/1") && File.ReadAllText(saved,Encoding.UTF8).Contains("요약해 줘"),"대화 저장");
+                    // a failed request keeps the question in the box and out of the history
+                    fixture.Fail=true;
+                    window.ChatInput.Text="실패할 질문"; window.SendChat();
+                    WaitFor(window,()=>window.ChatInput.Text=="실패할 질문" && fixture.Bodies.Count==4);
+                    Require(window.ChatTurns.Count==6,"실패한 질문은 기록하지 않음");
+                    fixture.Fail=false;
+                    // blocked by the person's rules: never attached (needs the bundled helper)
+                    string helper=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Urtzi.Mcp.exe");
+                    if(File.Exists(helper)) {
+                        string mem=Path.Combine(dir,"기억"); Directory.CreateDirectory(mem);
+                        File.WriteAllText(Path.Combine(mem,"rules.json"),"{\"schema\":\"urtzi.rules/1\",\"root\":"+new JavaScriptSerializer().Serialize(dir)+",\"grades\":[{\"path\":\"a.html\",\"grade\":\"blocked\"}],\"leases\":[]}",new UTF8Encoding(false));
+                        File.WriteAllText(Path.Combine(Reader.HistoryFolder,"settings.json"),"{\"memory\":"+new JavaScriptSerializer().Serialize(mem)+"}",new UTF8Encoding(false));
+                        window.AttachCurrent(false);
+                        Require(window.ChatPendingCount==0,"차단 파일은 붙이지 않음");
+                    }
+                } finally {window.Close();}
+            } finally {
+                Reader.ChatClientOverride=null; Reader.ChatKeyOverride=null;
+                File.WriteAllText(Path.Combine(Reader.HistoryFolder,"settings.json"),"{}",new UTF8Encoding(false));
+                Directory.Delete(dir,true);
+            }
         }
         // TXT editing: encodings and line ends survive a save; the editor and reading view agree.
         static void VerifyEditing(string output) {

@@ -112,7 +112,8 @@
     }
     out.push('</section>');
 
-    out.push('<section class="box"><h2>선택 문단 질문 · API 키</h2>');
+    out.push('<section class="box"><h2>AI 대화 · API 키</h2>');
+    out.push('<p class="note">위쪽 막대의 "AI 대화"(Ctrl+Shift+A)에서 쓰는 키입니다. 키는 Windows 사용자 계정으로 암호화해 이 PC에만 두고, 질문을 보낼 때 고른 회사의 API에만 씁니다. 문서는 대화창에서 "붙이기"를 누른 것만 보내며, 차단 등급은 붙지 않고 민감 등급은 한 번 더 묻습니다.</p>');
     ['OpenAI','Anthropic'].forEach(function (provider) {
       var saved = provider === 'OpenAI' ? d.openaiKey : d.anthropicKey;
       var args = {provider:provider};

@@ -5,7 +5,13 @@ if (!(Test-Path (Join-Path $framework 'csc.exe'))) {
 }
 Push-Location $PSScriptRoot
 try {
-    if (!(Test-Path Urtzi.Mcp.exe)) { node --build-sea=mcp/sea.json; if ($LASTEXITCODE) { throw "MCP build failed" } }
+    # Urtzi.Mcp.exe embeds only mcp/desktop.cjs (the rest is read from cli/, engine/, mcp/ next to it),
+    # so it is rebuilt when that file is newer than the exe.
+    $sea = 'Urtzi.Mcp.exe'
+    if (!(Test-Path $sea) -or ((Get-Item 'mcp/desktop.cjs').LastWriteTime -gt (Get-Item $sea).LastWriteTime)) {
+        if (Test-Path $sea) { Remove-Item $sea }
+        node --build-sea=mcp/sea.json; if ($LASTEXITCODE) { throw "MCP build failed" }
+    }
     $refs = @('PresentationCore','PresentationFramework','WindowsBase','UIAutomationTypes','UIAutomationProvider') | ForEach-Object {
         '/reference:' + (Join-Path $framework "WPF\$_.dll")
     }
