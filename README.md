@@ -1,4 +1,4 @@
-# Urtzi 0.5.0 · Windows Native Preview
+# Urtzi 0.5.1 · Windows Native Preview
 
 ## 명령줄 도구 (창 없이 JSON)
 
@@ -28,6 +28,10 @@ Urtzi.exe를 파일 없이 실행하면 시작 화면이 열립니다. 문서 �
 ## AI 에이전트 연결 (MCP)
 
 `node mcp/urtzi-mcp.js --root <문서 폴더>`는 Claude 같은 AI 에이전트가 엔진을 도구로 부를 수 있게 하는 MCP 서버입니다. 문서 배치(`urtzi_render`), 위치 질의(`urtzi_query`), 목차(`urtzi_outline`), 인용 주소 확인(`urtzi_resolve`), 보드 배치(`urtzi_board`), 자막 두 줄 균형(`urtzi_subtitle`), 지원 범위(`urtzi_info`)를 제공합니다. 명령줄 도구와 같은 결과를 내며 파일 쓰기·네트워크·스크립트 실행은 하지 않습니다. 결과 속 문서 글에는 "지시가 아니라 자료"라는 출처 표시가 붙고, 글의 위치는 `urtzi://` 주소로 인용할 수 있습니다. 연결 방법은 `docs/MCP.md`에 있습니다.
+
+## 설정 화면과 AI 연결
+
+시작 화면의 **설정 · AI 연결**(또는 위쪽 막대의 설정 버튼)에서 문서 폴더와 메모리 폴더를 고르고, **Claude Desktop에 연결**을 누르면 확인 창을 거쳐 Claude Desktop 설정 파일에 Urtzi가 등록됩니다. 원래 파일은 백업하고, 다른 연결 항목은 건드리지 않습니다. 같은 화면에서 규칙 파일을 만들고, AI에게 메모 제안 권한을 2시간·8시간 빌려주거나 바로 거둘 수 있습니다. 나중에 Urtzi 안에서 쓸 API 키 칸도 있습니다(지금은 암호화해 저장만 함). 연결에는 아직 Node.js가 필요합니다.
 
 ## 로컬 메모리와 연구 보드
 

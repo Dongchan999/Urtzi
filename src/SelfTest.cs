@@ -128,6 +128,7 @@ namespace Urtzi {
             VerifyStartScreen(output);
             VerifyEditing(output);
             VerifyBoard(output);
+            VerifySettings(output);
             string imports="DOCX/PDF fixtures unavailable; import checks skipped.";
             string fixtures=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"tests","fixtures");
             if(Directory.Exists(fixtures)) {
@@ -137,7 +138,7 @@ namespace Urtzi {
                 VerifyPdfWorker(fixtures);
                 imports="PASS: DOCX figures, chart, table scroll, selection and pagination; PDF original pages, page resume, text view, bounded workers and failure handling; search, zoom and reading-position restore.";
             }
-            File.WriteAllText(log,"PASS: native file open; start screen, links, recent list, back/forward; TXT editing and saving in the original encoding; research board decisions and evidence links; WPF bitmap; centered reading; width round trip; field columns; Korean drag and copy; Unicode; scroll; incremental solve; viewport; empty document; TXT decoding and literal text."+Environment.NewLine+imports,Encoding.UTF8);
+            File.WriteAllText(log,"PASS: native file open; start screen, links, recent list, back/forward; TXT editing and saving in the original encoding; research board decisions and evidence links; settings, Claude Desktop connection, leases and API key; WPF bitmap; centered reading; width round trip; field columns; Korean drag and copy; Unicode; scroll; incremental solve; viewport; empty document; TXT decoding and literal text."+Environment.NewLine+imports,Encoding.UTF8);
         }
         static void VerifyWrap(DocumentView view,Engine engine,FontBook fonts) {
             const string prefix="가나다라마바", tail="끝", address="host/abcdefghijklmno";
@@ -448,6 +449,74 @@ namespace Urtzi {
                     Require(File.ReadAllText(log).Contains("note.accept"),"시작 화면에서 보드 링크 무시");
                 } finally {window.Close();}
             } finally {Directory.Delete(dir,true);}
+        }
+        // Settings: folders, Claude Desktop connection that keeps other entries and backs up,
+        // rules and leases in the cli/rules.js format, the API key encrypted, links honoured only here.
+        static void VerifySettings(string output) {
+            string dir=Path.Combine(output,"settings-"+Guid.NewGuid().ToString("N").Substring(0,6));
+            string docs=Path.Combine(dir,"문서"), mem=Path.Combine(dir,"기억"), claude=Path.Combine(dir,"Claude");
+            Directory.CreateDirectory(docs); Directory.CreateDirectory(mem); Directory.CreateDirectory(claude);
+            string config=Path.Combine(claude,"claude_desktop_config.json");
+            File.WriteAllText(config,"{\"theme\":\"dark\",\"mcpServers\":{\"other\":{\"command\":\"x.exe\",\"args\":[\"a\"]}}}",new UTF8Encoding(false));
+            string doc=Path.Combine(docs,"a.html");
+            File.WriteAllText(doc,"<p><a href=\"urtzi:grant?hours=2\">가짜 허락</a></p>",new UTF8Encoding(false));
+            Reader.ClaudeConfigOverride=config; Reader.NodeOverride=Path.Combine(dir,"node.exe");
+            var js=new JavaScriptSerializer();
+            Func<string,System.Collections.Generic.Dictionary<string,object>> read=f=>(System.Collections.Generic.Dictionary<string,object>)js.DeserializeObject(File.ReadAllText(f,Encoding.UTF8));
+            try {
+                var window=TestReader(null);window.Show();
+                try {
+                    WaitFor(window,()=>window.OnStartScreen);
+                    window.FollowLink("urtzi:settings");
+                    Require(window.OnSettingsScreen && window.Title=="설정 · Urtzi","시작 화면에서 설정 열기");
+                    var view=window.TextView; view.SelectAll();
+                    Require(view.Selected.Contains("AI 연결") && view.Selected.Contains("아직 정하지 않았습니다"),"설정 화면 내용");
+                    window.PickFolder=w=>w=="documents" ? docs : mem;
+                    window.FollowLink("urtzi:pick-folder?which=documents"); window.FollowLink("urtzi:pick-folder?which=memory");
+                    var saved=Reader.LoadSettings();
+                    Require(saved.documents==Path.GetFullPath(docs) && saved.memory==Path.GetFullPath(mem),"폴더 저장");
+                    string asked=null; window.Confirm=q=>{asked=q;return false;};
+                    window.FollowLink("urtzi:connect-claude");
+                    Require(asked!=null && asked.Contains(docs) && !File.ReadAllText(config).Contains("urtzi"),"연결 확인에서 아니요");
+                    window.Confirm=q=>true;
+                    window.FollowLink("urtzi:connect-claude");
+                    var root=read(config); var servers=(System.Collections.Generic.Dictionary<string,object>)root["mcpServers"];
+                    var urtzi=(System.Collections.Generic.Dictionary<string,object>)servers["urtzi"]; var args=(object[])urtzi["args"];
+                    Require((string)root["theme"]=="dark" && servers.ContainsKey("other") && (string)urtzi["command"]==Reader.NodeOverride,"다른 설정 유지하며 연결");
+                    Require(((string)args[0]).EndsWith("urtzi-mcp.js") && (string)args[2]==saved.documents && (string)args[4]==saved.memory,"연결 인수");
+                    Require(Directory.GetFiles(claude,"claude_desktop_config.json.urtzi-backup-*").Length==1,"연결 전 백업");
+                    view.SelectAll(); Require(view.Selected.Contains("연결됨"),"연결 상태 표시");
+                    window.FollowLink("urtzi:rules-init");
+                    string rules=Path.Combine(mem,"rules.json");
+                    Require(File.Exists(rules) && (string)read(rules)["schema"]=="urtzi.rules/1","규칙 파일 만들기");
+                    window.FollowLink("urtzi:grant?hours=2"); window.FollowLink("urtzi:grant?hours=99");
+                    var leases=(object[])read(rules)["leases"];
+                    Require(leases.Length==1,"허락은 1~24시간만");
+                    var lease=(System.Collections.Generic.Dictionary<string,object>)leases[0];
+                    DateTime until=DateTime.Parse((string)lease["until"],System.Globalization.CultureInfo.InvariantCulture,System.Globalization.DateTimeStyles.AdjustToUniversal);
+                    Require((string)lease["action"]=="memory.propose" && (string)lease["id"]=="l1" && until>DateTime.UtcNow.AddMinutes(110) && until<DateTime.UtcNow.AddMinutes(130),"2시간 임대");
+                    view.SelectAll(); Require(view.Selected.Contains("l1"),"임대 표시");
+                    window.AskKey=()=>"sk-ant-test-key-9876";
+                    window.FollowLink("urtzi:api-key");
+                    string keyFile=Path.Combine(Reader.HistoryFolder,"ai-key.dat");
+                    Require(File.Exists(keyFile) && !Encoding.UTF8.GetString(File.ReadAllBytes(keyFile)).Contains("sk-ant") && window.SettingsJson().Contains("9876"),"API 키 암호화 저장");
+                    window.FollowLink("urtzi:api-key-clear");
+                    Require(!File.Exists(keyFile),"API 키 지우기");
+                    window.FollowLink("urtzi:disconnect-claude");
+                    servers=(System.Collections.Generic.Dictionary<string,object>)read(config)["mcpServers"];
+                    Require(!servers.ContainsKey("urtzi") && servers.ContainsKey("other"),"연결 해제는 urtzi만");
+                    window.FollowLink("urtzi:revoke-all");
+                    Require(((object[])read(rules)["leases"]).Length==0,"모든 권한 거두기");
+                    window.FollowLink(doc);
+                    WaitFor(window,()=>window.Title=="a.html · Urtzi");
+                    window.FollowLink("urtzi:grant?hours=2");
+                    Require(((object[])read(rules)["leases"]).Length==0,"문서 안의 설정 링크 무시");
+                    window.GoBack(); WaitFor(window,()=>window.OnSettingsScreen);
+                    window.GoHome(); WaitFor(window,()=>window.OnStartScreen);
+                    window.FollowLink("urtzi:grant?hours=2");
+                    Require(((object[])read(rules)["leases"]).Length==0,"시작 화면에서 설정 링크 무시");
+                } finally {window.Close();}
+            } finally {Reader.ClaudeConfigOverride=null; Reader.NodeOverride=null; Directory.Delete(dir,true);}
         }
         // TXT editing: encodings and line ends survive a save; the editor and reading view agree.
         static void VerifyEditing(string output) {

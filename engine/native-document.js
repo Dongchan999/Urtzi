@@ -24,6 +24,8 @@ var nativeDocument = (function (engine) {
   function openStart(json) { return open(UrtziStart.html(JSON.parse(json))); }
   // Research board: drawn from a memory log by memory-board.js, with the person's
   // decision links. The host honours those urtzi: links only while this board is shown.
+  // Settings page: generated from host data by settings-page.js, like the start screen.
+  function openSettings(json) { return open(UrtziSettings.html(JSON.parse(json))); }
   function openBoard(logText) { return open(UrtziMemory.boardHtml(logText, { app: true })); }
   function memoryNote(logText, id) { return JSON.stringify(UrtziMemory.note(logText, id)); }
   function memoryEvent(logText, eventJson) { return UrtziMemory.eventLine(logText, JSON.parse(eventJson)); }
@@ -163,5 +165,5 @@ var nativeDocument = (function (engine) {
     }
     return JSON.stringify(tables);
   }
-  return { open, openStart, openBoard, memoryNote, memoryEvent, memoryWithout, openText, openWord, imageSources, accessibleTables, layout, viewport, nearest, scrollTable, step, locate, linkAt };
+  return { open, openStart, openSettings, openBoard, memoryNote, memoryEvent, memoryWithout, openText, openWord, imageSources, accessibleTables, layout, viewport, nearest, scrollTable, step, locate, linkAt };
 })(UrtziEngine);

@@ -118,7 +118,7 @@
       '.manage{font-size:12px;margin-top:8px}',
       '</style></head><body>');
     out.push('<h1>Urtzi</h1>');
-    out.push('<p class="lead">가볍게 읽는 문서 창　·　HTML · TXT · Word · PDF · SVG</p>');
+    out.push('<p class="lead">가볍게 읽는 문서 창　·　HTML · TXT · Word · PDF · SVG　·　<a href="' + link('settings') + '">설정 · AI 연결</a></p>');
     out.push('<a class="open" href="' + link('open-dialog') + '"><p class="big">문서 열기</p>' +
       '<p class="hint">Ctrl+O　·　파일을 이 창에 끌어다 놓아도 됩니다</p></a>');
 

@@ -14,6 +14,8 @@ node mcp/urtzi-mcp.js [--root <폴더>] [--max-bytes 2000000]
 
 ## 연결
 
+**가장 쉬운 방법**: Urtzi 시작 화면의 **설정 · AI 연결**에서 폴더를 고르고 "Claude Desktop에 연결"을 누릅니다. 아래 설정을 대신 써 넣고, 원래 파일은 `claude_desktop_config.json.urtzi-backup-날짜`로 남깁니다. 직접 하려면:
+
 **Claude Desktop** — 설정의 `claude_desktop_config.json`에 추가합니다(경로는 압축을 푼 위치로 바꾸세요).
 
 ```json

@@ -40,6 +40,7 @@ namespace Urtzi {
             cancelPdf.Click+=delegate { CancelExtraction(); }; DockPanel.SetDock(cancelPdf,Dock.Right); tools.Children.Add(cancelPdf);
             DockPanel.SetDock(encodingButton,Dock.Right); tools.Children.Add(encodingButton);
             InitEditing(tools);
+            InitSettings(tools);
             var encodings=new ContextMenu();
             foreach(int code in new[]{0,65001,949}) {
                 int selectedCode=code;
@@ -187,7 +188,7 @@ namespace Urtzi {
                     view.Restore(saved);
                 }
                 currentPath=path;historyKey=key;position=saved;
-                onStart=false; shownResource=null; boardLog=ext==".jsonl" ? path : null; Recent.Add(path); UpdateEditButton();
+                onStart=false; onSettings=false; shownResource=null; boardLog=ext==".jsonl" ? path : null; Recent.Add(path); UpdateEditButton();
                 ShowPendingRange(sheet==null);
                 if(searchAfter) ShowFind();
             }
