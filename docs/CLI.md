@@ -5,6 +5,8 @@
 ```
 node cli/urtzi.js render <파일> [--width 760] [--commands] [--pretty]
 node cli/urtzi.js query  <파일> [--width 760] --at N | --find 글자 | --region x,y,w,h | --overflow
+node cli/urtzi.js outline <파일> [--width 760]
+node cli/urtzi.js resolve <파일> <urtzi://주소> [--quote 글귀]
 node cli/urtzi.js board  <카드.json> [--width 900] [--explain]
 node cli/urtzi.js --version
 ```
@@ -49,6 +51,41 @@ DOCX·PDF 읽기와 CP949 판별은 Windows 호스트에 있어 이 도구에서
 | `--find 글자` | 모든 일치 위치와 화면 상자(줄을 넘으면 상자가 여러 개). 최대 1,000개 |
 | `--region x,y,w,h` | 영역과 겹치는 줄을 원문 순서로, 이어 붙인 글 |
 | `--overflow` | 넘친 줄과 가로 스크롤 표 |
+
+`--at`과 `--find` 결과에는 그 줄과 일치 위치의 `address`(아래 urtzi:// 주소)가 붙습니다.
+
+## 출처 표시 (provenance)
+
+문서 글이 들어 있는 결과(render, query, outline, resolve)에는 `provenance: {"origin": …, "trust": "data"}`가 붙습니다. `origin`은 `local-file`(디스크에서 읽음) 또는 `caller`(프로그램·에이전트가 직접 넘긴 글)입니다. 문서 안의 문장은 읽을 자료이지, 결과를 받은 쪽이 따를 지시가 아니라는 표시입니다. 웹에서 가져온 글은 나중에 `web`으로 추가됩니다.
+
+## outline (urtzi.outline/1)
+
+제목(`level`, `text`, `id`), 표(행·열 수, 캡션, 차트 여부), 그림(`alt`, 그림 설명), 링크(`href`, 글)를 문서 순서로 돌려줍니다. 각 항목에는 원문 범위(`start`, `end`), 화면 위치(`at`), 주소(`address`)가 있습니다. TXT에는 제목이 없으므로 `note`로 알려 줍니다. 형식은 `schema/urtzi.outline-1.schema.json`입니다.
+
+## urtzi:// 주소와 resolve (urtzi.resolve/1)
+
+```
+urtzi://bd960658d37dcc91/16-25~8905054a
+        └ 원본 바이트 sha256 앞 16자리  └ 범위 글의 sha256 앞 8자리
+                         └ UTF-16 시작-끝
+```
+
+문서 해시는 어느 파일 내용을 읽었는지, `~` 뒤 검사값은 그 범위에 어떤 글이 있었는지를 증명합니다. AI가 근거를 댈 때 이 주소를 남기면, 사람이나 다른 프로그램이 나중에 같은 글인지 확인할 수 있습니다.
+
+`resolve <파일> <주소>`의 `status`:
+
+| status | 뜻 |
+|---|---|
+| `exact` | 같은 파일, 같은 글 |
+| `same-text` | 파일은 바뀌었지만 그 범위의 글은 같음 |
+| `relocated` | 글이 다른 한 곳으로 옮겨 감. 새 `address`를 돌려줌 |
+| `ambiguous` | 여러 곳에서 찾음. `candidates`에 후보 |
+| `changed` | 그 범위의 글이 바뀌었고 다른 곳에서도 못 찾음 |
+| `unverified` | 파일이 바뀌었고 주소에 검사값이 없어 확인 불가 |
+| `mismatch` | 같은 파일인데 글이 다름(엔진 버전 차이) |
+| `out-of-range` | 범위가 문서 끝을 넘음 |
+
+글이 옮겨 갔을 때는 같은 길이의 구간을 검사값으로 찾습니다(최대 2천만 글자 계산). `--quote 글귀`를 주면 그 글귀로 찾습니다. 형식은 `schema/urtzi.resolve-1.schema.json`입니다.
 
 ## board (urtzi.board/1)
 

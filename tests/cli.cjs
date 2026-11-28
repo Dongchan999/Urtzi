@@ -39,7 +39,7 @@ for (const width of [760, 320]) {
 }
 // Pinned: changes when the engine, the approximate measure table or the output format changes.
 const pinned = crypto.createHash('sha256').update(JSON.stringify(run('render', light, '--width', '760'))).digest('hex');
-assert.equal(pinned.slice(0, 16), '9423565d016edf74', 'render output hash ' + pinned);
+assert.equal(pinned.slice(0, 16), '932c27873b012323', 'render output hash ' + pinned);
 
 // 2. queries
 const find = run('query', light, '--find', '쉼표');
@@ -77,7 +77,39 @@ for (const a of b1.items) for (const c of b1.items) if (a !== c)
   assert(a.x + a.w <= c.x + 0.01 || c.x + c.w <= a.x + 0.01 || a.y + a.h <= c.y + 0.01 || c.y + c.h <= a.y + 0.01, 'overlap ' + a.id + ' ' + c.id);
 assert(b1.explain.c0 && Array.isArray(b1.explain.c0.links));
 
-// 7. errors and exit codes
+// 7. provenance, outline, addresses
+const loadSchema = (n) => JSON.parse(fs.readFileSync(path.join(ROOT, 'schema', n + '.schema.json'), 'utf8'));
+const outlineSchema = loadSchema('urtzi.outline-1'), resolveSchema = loadSchema('urtzi.resolve-1');
+const rendered = run('render', light);
+assert.deepEqual(rendered.provenance, { origin: 'local-file', trust: 'data' });
+const docA = put('doc-a.html', '<h1>제목</h1><p>첫 문단 <a href="b.html">다음 문서</a> 글.</p><h2 id="s2">둘째</h2>' +
+  '<table><caption>표 하나</caption><tr><td>a</td><td>b</td></tr></table><p>끝 문장.</p>');
+const ol = run('outline', docA);
+check(outlineSchema, ol, 'outline');
+assert.deepEqual(ol.items.map((i) => i.kind + ':' + (i.text || i.caption)), ['heading:제목', 'heading:둘째', 'table:표 하나']);
+assert.equal(ol.items[1].id, 's2'); assert.equal(ol.items[1].level, 2);
+assert.equal(ol.links.length, 1); assert.equal(ol.links[0].href, 'b.html'); assert.equal(ol.links[0].text, '다음 문서');
+for (const i of ol.items.concat(ol.links)) if (i.address) {
+  const back = run('resolve', docA, i.address);
+  check(resolveSchema, back, 'resolve'); assert.equal(back.status, 'exact'); assert.equal(back.address, i.address);
+}
+assert.equal(run('outline', light).counts.headings, 5);
+assert(run('outline', put('n.txt', '그냥 글')).note);
+// The same heading after an edit: same text at a new place → relocated with a new address.
+const docB = put('doc-b.html', '<h1>새 머리말</h1>' + fs.readFileSync(docA, 'utf8'));
+const moved = run('resolve', docB, ol.items[1].address);
+assert.equal(moved.status, 'relocated'); assert.equal(moved.text, '둘째'); assert.notEqual(moved.address, ol.items[1].address);
+assert.equal(run('resolve', docB, moved.address).status, 'exact');
+assert.equal(run('resolve', docB, ol.items[1].address.replace(/~.*/, ''), '--quote', '둘째').status, 'relocated');
+assert.equal(run('resolve', docA, ol.items[0].address.replace(/~[0-9a-f]+/, '~00000000')).status, 'mismatch');
+assert.equal(run('resolve', docA, ol.items[0].address.replace(/\/\d+-\d+/, '/0-99999')).status, 'out-of-range');
+const twice = put('twice.html', '<p>같은 말. 같은 말.</p>');
+assert.equal(run('resolve', twice, 'urtzi://' + '0'.repeat(16) + '/0-1', '--quote', '같은 말').status, 'ambiguous');
+// Query results carry addresses that resolve to the hit.
+const hitAddr = run('query', light, '--find', '쉼표').hits[0].address;
+assert.equal(run('resolve', light, hitAddr).text, '쉼표');
+
+// 8. errors and exit codes
 const code = (...args) => spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8' }).status;
 assert.equal(code('render', path.join(tmp, 'missing.html')), 3);
 assert.equal(code('render', put('x.md', '# x')), 2);
@@ -85,6 +117,8 @@ assert.equal(code('render', light, '--width', '-5'), 2);
 assert.equal(code('query', light), 2);
 assert.equal(code('query', light, '--at', '999999'), 2);
 assert.equal(code('nonsense'), 2);
+assert.equal(code('resolve', light), 2);
+assert.equal(code('resolve', light, 'urtzi://nope'), 2);
 
 fs.rmSync(tmp, { recursive: true, force: true });
-console.log('PASS cli render/schema/offsets, queries, txt, overflow, svg warnings, board, exit codes');
+console.log('PASS cli render/schema/offsets, queries, txt, overflow, svg warnings, board, provenance, outline, addresses, exit codes');

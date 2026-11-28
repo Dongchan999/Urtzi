@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urtzi.resolve/1",
+  "title": "Urtzi address lookup, version 1",
+  "description": "Output of `urtzi resolve` and the MCP tool urtzi_resolve. An address is urtzi://<first 16 hex of the source sha256>/<start>-<end>~<first 8 hex of sha256 of the range text (UTF-8)>. When status is exact, same-text, relocated or unverified, start/end/text/address describe the range in this document.",
+  "type": "object",
+  "required": [
+    "schema",
+    "engine",
+    "cli",
+    "requested",
+    "source",
+    "provenance",
+    "sameDocument",
+    "status"
+  ],
+  "properties": {
+    "schema": {
+      "const": "urtzi.resolve/1"
+    },
+    "engine": {
+      "type": "string"
+    },
+    "cli": {
+      "type": "string"
+    },
+    "requested": {
+      "type": "string"
+    },
+    "source": {
+      "type": "object"
+    },
+    "provenance": {
+      "type": "object",
+      "required": [
+        "origin",
+        "trust"
+      ]
+    },
+    "sameDocument": {
+      "type": "boolean",
+      "description": "The address was made from these exact bytes."
+    },
+    "status": {
+      "enum": [
+        "exact",
+        "same-text",
+        "relocated",
+        "unverified",
+        "ambiguous",
+        "changed",
+        "mismatch",
+        "out-of-range"
+      ],
+      "description": "exact: same bytes, same text. same-text: the document changed but the range holds the cited text. relocated: the text was found at one other place. unverified: the document changed and the address has no check. ambiguous: found at several places (see candidates). changed: the range now holds other text and it was not found elsewhere. mismatch: same bytes but different text (another engine version). out-of-range: the range is past the end."
+    },
+    "start": {
+      "type": "integer"
+    },
+    "end": {
+      "type": "integer"
+    },
+    "text": {
+      "type": "string"
+    },
+    "address": {
+      "type": "string",
+      "pattern": "^urtzi://[0-9a-f]{16}/[0-9]+-[0-9]+~[0-9a-f]{8}$"
+    },
+    "at": {
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "candidates": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "start",
+          "end",
+          "address"
+        ]
+      }
+    }
+  }
+}

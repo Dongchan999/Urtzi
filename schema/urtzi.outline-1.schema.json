@@ -1,0 +1,212 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urtzi.outline/1",
+  "title": "Urtzi document outline, version 1",
+  "description": "Output of `urtzi outline` and the MCP tool urtzi_outline. Items are in document order. Offsets are UTF-16 indexes into the source-order text of urtzi.layout/1; `at` is the top-left of the first line in CSS px. Additive fields may appear in later 1.x outputs.",
+  "type": "object",
+  "required": [
+    "schema",
+    "engine",
+    "cli",
+    "source",
+    "provenance",
+    "viewport",
+    "measure",
+    "height",
+    "characters",
+    "counts",
+    "items",
+    "links"
+  ],
+  "properties": {
+    "schema": {
+      "const": "urtzi.outline/1"
+    },
+    "engine": {
+      "type": "string"
+    },
+    "cli": {
+      "type": "string"
+    },
+    "source": {
+      "type": "object",
+      "required": [
+        "name",
+        "type",
+        "bytes",
+        "sha256"
+      ]
+    },
+    "provenance": {
+      "type": "object",
+      "required": [
+        "origin",
+        "trust"
+      ],
+      "properties": {
+        "origin": {
+          "enum": [
+            "local-file",
+            "caller"
+          ]
+        },
+        "trust": {
+          "const": "data"
+        }
+      }
+    },
+    "viewport": {
+      "type": "object"
+    },
+    "measure": {
+      "type": "object"
+    },
+    "height": {
+      "type": "number"
+    },
+    "characters": {
+      "type": "integer"
+    },
+    "counts": {
+      "type": "object",
+      "required": [
+        "headings",
+        "tables",
+        "images",
+        "links"
+      ]
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "kind",
+              "level",
+              "text",
+              "start",
+              "end",
+              "at",
+              "address"
+            ],
+            "properties": {
+              "kind": {
+                "const": "heading"
+              },
+              "level": {
+                "type": "integer"
+              },
+              "text": {
+                "type": "string"
+              },
+              "id": {
+                "type": "string"
+              },
+              "address": {
+                "type": "string",
+                "pattern": "^urtzi://[0-9a-f]{16}/[0-9]+-[0-9]+~[0-9a-f]{8}$"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "kind",
+              "rows",
+              "cols",
+              "chart",
+              "caption"
+            ],
+            "properties": {
+              "kind": {
+                "const": "table"
+              },
+              "rows": {
+                "type": "integer"
+              },
+              "cols": {
+                "type": "integer"
+              },
+              "chart": {
+                "type": "boolean"
+              },
+              "caption": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "address": {
+                "type": "string",
+                "pattern": "^urtzi://[0-9a-f]{16}/[0-9]+-[0-9]+~[0-9a-f]{8}$"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "kind",
+              "alt",
+              "at"
+            ],
+            "properties": {
+              "kind": {
+                "const": "image"
+              },
+              "alt": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "caption": {
+                "type": "object",
+                "required": [
+                  "text",
+                  "start",
+                  "end",
+                  "address"
+                ]
+              }
+            }
+          }
+        ]
+      }
+    },
+    "links": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "href",
+          "start",
+          "end",
+          "text",
+          "at",
+          "address"
+        ],
+        "properties": {
+          "href": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "address": {
+            "type": "string",
+            "pattern": "^urtzi://[0-9a-f]{16}/[0-9]+-[0-9]+~[0-9a-f]{8}$"
+          }
+        }
+      }
+    },
+    "truncated": {
+      "type": "object",
+      "description": "MCP only: how many items or links were left out."
+    },
+    "note": {
+      "type": "string"
+    }
+  }
+}
