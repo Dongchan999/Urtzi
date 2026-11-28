@@ -1,5 +1,7 @@
 using System;
+using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Interop;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -13,14 +15,14 @@ namespace Urtzi {
         public bool composing,dirty; public int length,selected;
     }
     // Plain-text editor drawn by the engine (engine/urtzi-edit.js through native-edit.js).
-    // A transparent TextBox sits at the caret and only collects keyboard and IME input,
-    // so the Windows IME composes Korean as usual; the composed text is drawn by Urtzi.
+    // The editor itself takes keyboard focus. Committed text (plain typing and finished IME
+    // syllables) arrives as TextInput; while a Korean syllable is being composed the Windows
+    // IME shows it in its own small window, which is placed at the caret (ImmSetCompositionWindow).
+    // 0.4.4 used a hidden TextBox and cleared it after each commit, which cancelled the next
+    // syllable's composition: the first of two syllables was lost.
     sealed class EditorHost : Grid {
         readonly Engine engine; readonly FontBook fonts;
         readonly EditSurface surface;
-        internal readonly TextBox proxy=new TextBox {Width=4,Height=22,Opacity=0,BorderThickness=new Thickness(0),Padding=new Thickness(0),
-            HorizontalAlignment=HorizontalAlignment.Left,VerticalAlignment=VerticalAlignment.Top,AcceptsReturn=false,AcceptsTab=false,
-            IsUndoEnabled=false,Background=Brushes.Transparent,Foreground=Brushes.Transparent,CaretBrush=Brushes.Transparent,IsTabStop=true};
         readonly DispatcherTimer blink=new DispatcherTimer {Interval=TimeSpan.FromMilliseconds(530)};
         readonly JavaScriptSerializer json=new JavaScriptSerializer {MaxJsonLength=int.MaxValue};
         internal EditFrame frame;
@@ -32,15 +34,14 @@ namespace Urtzi {
 
         public EditorHost(Engine engine,FontBook fonts) {
             this.engine=engine; this.fonts=fonts;
-            surface=new EditSurface(this); Children.Add(surface); Children.Add(proxy);
-            InputMethod.SetIsInputMethodEnabled(proxy,true);
-            System.Windows.Automation.AutomationProperties.SetName(proxy,"본문 편집");
-            proxy.PreviewKeyDown+=OnKey;
-            TextCompositionManager.AddPreviewTextInputStartHandler(proxy,OnComposition);
-            TextCompositionManager.AddPreviewTextInputUpdateHandler(proxy,OnComposition);
-            proxy.PreviewTextInput+=OnText;
-            proxy.GotKeyboardFocus+=delegate { caretOn=true; blink.Start(); surface.InvalidateVisual(); };
-            proxy.LostKeyboardFocus+=delegate { blink.Stop(); surface.InvalidateVisual(); };
+            surface=new EditSurface(this); Children.Add(surface);
+            Focusable=true; FocusVisualStyle=null; Background=Brushes.White;
+            InputMethod.SetIsInputMethodEnabled(this,true);
+            System.Windows.Automation.AutomationProperties.SetName(this,"본문 편집");
+            KeyDown+=OnKey;
+            TextInput+=OnText;
+            GotKeyboardFocus+=delegate { caretOn=true; blink.Start(); surface.InvalidateVisual(); PlaceIme(); };
+            LostKeyboardFocus+=delegate { blink.Stop(); surface.InvalidateVisual(); };
             blink.Tick+=delegate { caretOn=!caretOn; surface.InvalidateVisual(); };
             SizeChanged+=delegate { Refresh(false); };
             Unloaded+=delegate { blink.Stop(); };
@@ -53,7 +54,30 @@ namespace Urtzi {
         public string Text {get{return engine.Edit("text");}}
         public bool Dirty {get{return engine.Edit("dirty")=="1";}}
         public void MarkSaved() { engine.Edit("markSaved"); Refresh(false); }
-        public void FocusInput() { proxy.Focus(); Keyboard.Focus(proxy); }
+        public void FocusInput() { Focus(); Keyboard.Focus(this); }
+
+        [DllImport("imm32.dll")] static extern IntPtr ImmGetContext(IntPtr hWnd);
+        [DllImport("imm32.dll")] static extern bool ImmReleaseContext(IntPtr hWnd,IntPtr hIMC);
+        [DllImport("imm32.dll")] static extern bool ImmSetCompositionWindow(IntPtr hIMC,ref CompositionForm form);
+        [DllImport("user32.dll")] static extern bool ScreenToClient(IntPtr hWnd,ref NativePoint point);
+        [StructLayout(LayoutKind.Sequential)] struct NativePoint { public int x,y; }
+        [StructLayout(LayoutKind.Sequential)] struct NativeRect { public int left,top,right,bottom; }
+        [StructLayout(LayoutKind.Sequential)] struct CompositionForm { public int style; public NativePoint pos; public NativeRect area; }
+        // Puts the IME composition window at the caret so the syllable being typed appears in place.
+        void PlaceIme() {
+            if(frame==null || frame.caret==null || !IsKeyboardFocused) return;
+            var source=PresentationSource.FromVisual(this) as HwndSource;
+            if(source==null) return;
+            IntPtr hwnd=source.Handle, context=ImmGetContext(hwnd);
+            if(context==IntPtr.Zero) return;
+            try {
+                Point screen=PointToScreen(new Point(frame.caret.x,frame.caret.y-scroll));
+                var point=new NativePoint {x=(int)Math.Round(screen.X),y=(int)Math.Round(screen.Y)};
+                ScreenToClient(hwnd,ref point);
+                var form=new CompositionForm {style=0x0002,pos=point};
+                ImmSetCompositionWindow(context,ref form);
+            } finally { ImmReleaseContext(hwnd,context); }
+        }
 
         // Lays out the visible part, keeps the caret in view and puts the input box under it.
         internal void Refresh(bool reveal) {
@@ -68,8 +92,7 @@ namespace Urtzi {
             double max=Math.Max(0,frame.height-h);
             double clamped=Math.Max(0,Math.Min(max,scroll));
             if(clamped!=scroll || reveal) { scroll=clamped; frame=json.Deserialize<EditFrame>(engine.Edit("layout",w,scroll-200,h+400)); }
-            if(frame.caret!=null) proxy.Margin=new Thickness(Math.Max(0,Math.Min(w-4,frame.caret.x)),Math.Max(0,frame.caret.y-scroll),0,0);
-            caretOn=true;
+            caretOn=true; PlaceIme();
             if(ScrollChanged!=null) ScrollChanged(scroll,max);
             if(Report!=null) Report(frame.length+"자"+(frame.selected>0 ? " · "+frame.selected+"자 선택" : "")+(frame.composing ? " · 조합 중" : "")+
                 (frame.dirty ? " · 저장 안 됨 (Ctrl+S)" : " · 저장됨")+"　·　Esc 읽기로 돌아가기");
@@ -80,22 +103,15 @@ namespace Urtzi {
         internal bool Key(string name,bool shift,bool ctrl) { bool used=engine.Edit("key",name,shift,ctrl,ActualHeight)=="1"; Changed_(); return used; }
         void Changed_() { Refresh(true); if(Changed!=null) Changed(); }
 
-        // IME: the composition string is shown by the editor; committed text arrives in OnText.
-        void OnComposition(object sender,TextCompositionEventArgs e) {
-            string text=e.TextComposition==null ? "" : e.TextComposition.CompositionText ?? "";
-            if(text.Length>0) { composing=true; engine.Edit("compose",text); }
-            else if(composing) { composing=false; engine.Edit("cancel"); }
-            Changed_();
-        }
+        // Committed text: ordinary typing and each finished IME syllable. Control characters
+        // (Enter, Backspace, Tab arrive as keys) are dropped here.
         void OnText(object sender,TextCompositionEventArgs e) {
-            e.Handled=true;
             string text=e.Text ?? "";
             var clean=new System.Text.StringBuilder();
             foreach(char ch in text) if(ch>=' ' || ch=='\t') clean.Append(ch);
-            if(composing) { composing=false; engine.Edit("commit",clean.ToString()); }
-            else if(clean.Length>0) engine.Edit("insert",clean.ToString());
-            else return;
-            Dispatcher.BeginInvoke(DispatcherPriority.Background,new Action(delegate { if(!composing) proxy.Clear(); }));
+            if(clean.Length==0) return;
+            e.Handled=true;
+            engine.Edit("insert",clean.ToString());
             Changed_();
         }
         static string KeyName(Key k) {
@@ -153,7 +169,7 @@ namespace Urtzi {
                     dc.DrawText(run,new Point(c.x,c.y-run.Height/2));
                 }
             }
-            if(proxy.IsKeyboardFocused && caretOn && frame.caret!=null)
+            if(IsKeyboardFocused && caretOn && frame.caret!=null)
                 dc.DrawRectangle(fonts.Color("#1f2b2a"),null,new Rect(Math.Round(frame.caret.x),frame.caret.y+3,1.6,Math.Max(4,frame.caret.h-6)));
             dc.Pop();
         }
