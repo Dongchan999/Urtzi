@@ -12,59 +12,36 @@
 const fs = require('fs');
 const path = require('path');
 const cli = require('./urtzi.js');
+const shared = require('../engine/memory-board.js');   // replay and board, same as the app
 
 const MEMORY_SCHEMA = 'urtzi.memory/1';
 const LIMITS = { text: 2000, topic: 60, evidence: 20, quote: 2000, notes: 20000 };
-const STATUSES = ['proposed', 'accepted', 'rejected'];
+const STATUSES = shared.STATUSES;
 
 function fail(msg) { const e = new Error(msg); e.usage = true; return e; }
-function logPath(dir) { return path.join(dir, 'log.jsonl'); }
+// A memory is a folder holding log.jsonl, or a .jsonl file given directly (as the
+// app opens it). Relative evidence paths are read from the log's folder.
+function logPath(dir) { return /\.jsonl$/i.test(dir) ? path.resolve(dir) : path.join(dir, 'log.jsonl'); }
+function folderOf(dir) { return path.dirname(logPath(dir)); }
 
 function ensure(dir) {
-  fs.mkdirSync(dir, { recursive: true });
+  fs.mkdirSync(folderOf(dir), { recursive: true });
   const log = logPath(dir);
   if (!fs.existsSync(log)) fs.writeFileSync(log, '');
   return log;
 }
 
-// Replay the log into notes. Lines that do not parse are reported, not fatal, so a
-// hand-edited or half-written last line never loses the rest of the memory.
+// Replay the log into notes (engine/memory-board.js, shared with the app).
 function load(dir) {
   const log = logPath(dir);
-  const notes = new Map(), problems = [];
-  let seq = 0;
-  if (!fs.existsSync(log)) return { notes, seq, problems };
-  const lines = fs.readFileSync(log, 'utf8').split('\n');
-  lines.forEach((line, i) => {
-    if (!line.trim()) return;
-    let e;
-    try { e = JSON.parse(line); } catch (_) { problems.push({ line: i + 1, problem: 'not JSON' }); return; }
-    seq = Math.max(seq, e.seq || 0);
-    const n = notes.get(e.id);
-    switch (e.type) {
-      case 'note.propose':
-        notes.set(e.id, { id: e.id, text: e.text, topic: e.topic, by: e.by, agent: e.agent || null, status: 'proposed',
-          evidence: e.evidence || [], created: e.at, decided: null, reason: null, edited: null });
-        break;
-      case 'note.accept': case 'note.reject':
-        if (!n) { problems.push({ line: i + 1, problem: 'unknown note ' + e.id }); break; }
-        n.status = e.type === 'note.accept' ? 'accepted' : 'rejected'; n.decided = e.at; n.reason = e.reason || null;
-        break;
-      case 'note.edit':
-        if (!n) { problems.push({ line: i + 1, problem: 'unknown note ' + e.id }); break; }
-        if (e.text != null) n.text = e.text;
-        if (e.topic != null) n.topic = e.topic;
-        n.edited = e.at;
-        break;
-      default: problems.push({ line: i + 1, problem: 'unknown event ' + e.type });
-    }
-  });
-  return { notes, seq, problems };
+  const text = fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : '';
+  const r = shared.replay(text);
+  return { notes: new Map(r.notes.map((n) => [n.id, n])), seq: r.seq, problems: r.problems, text };
 }
 
 // One writer at a time: a lock file next to the log, held only while appending.
 function withLock(dir, fn) {
-  const lock = path.join(dir, 'log.lock');
+  const lock = logPath(dir) + '.lock';   // the app uses the same name
   let fd = null;
   for (let tries = 0; fd === null; tries++) {
     try { fd = fs.openSync(lock, 'wx'); } catch (e) {
@@ -81,11 +58,11 @@ function withLock(dir, fn) {
 function append(dir, event, now) {
   ensure(dir);
   return withLock(dir, () => {
-    const { seq } = load(dir);
-    const e = Object.assign({ v: 1, seq: seq + 1, at: (now || (() => new Date().toISOString()))() }, event);
-    if (e.type === 'note.propose') e.id = 'n' + e.seq;
-    fs.appendFileSync(logPath(dir), JSON.stringify(e) + '\n');
-    return e;
+    const text = load(dir).text;
+    const line = shared.eventLine(text, Object.assign({ at: (now || (() => new Date().toISOString()))() }, event));
+    // A half-written last line stays on its own line instead of swallowing this one.
+    fs.appendFileSync(logPath(dir), (text && !text.endsWith('\n') ? '\n' : '') + line + '\n');
+    return JSON.parse(line);
   });
 }
 
@@ -149,15 +126,15 @@ function forget(dir, id) {
   needNote(dir, id);
   return withLock(dir, () => {
     const log = logPath(dir), tmp = log + '.tmp';
-    const keep = fs.readFileSync(log, 'utf8').split('\n').filter((line) => {
-      if (!line.trim()) return false;
-      try { return JSON.parse(line).id !== String(id); } catch (_) { return true; }
-    });
-    fs.writeFileSync(tmp, keep.length ? keep.join('\n') + '\n' : '');
+    fs.writeFileSync(tmp, shared.without(fs.readFileSync(log, 'utf8'), id));
     fs.renameSync(tmp, log);
     return { forgotten: String(id) };
   });
 }
+
+// Evidence files are stored as full paths; a relative path (hand-made or moved
+// logs, the bundled example) is read relative to the memory folder.
+function evidenceFile(dir, e) { return path.resolve(folderOf(dir), e.file); }
 
 function noteOut(n) {
   return { id: n.id, status: n.status, topic: n.topic, text: n.text, by: n.by, agent: n.agent, created: n.created,
@@ -198,8 +175,9 @@ function check(dir, opts) {
     const ev = n.evidence.map((e) => {
       let r;
       try {
-        if (!cache.has(e.file)) cache.set(e.file, cli.render(readFile(e.file), { width: 760, readingWidth: 760 }));
-        r = cli.resolve(cache.get(e.file), e.address, e.quote);
+        const file = evidenceFile(dir, e);
+        if (!cache.has(file)) cache.set(file, cli.render(readFile(file), { width: 760, readingWidth: 760 }));
+        r = cli.resolve(cache.get(file), e.address, e.quote);
       } catch (err) { return { address: e.address, name: e.name, status: 'missing-file' }; }
       const o = { address: e.address, name: e.name, status: r.status };
       if (r.address && r.address !== e.address) o.now = r.address;
@@ -212,44 +190,21 @@ function check(dir, opts) {
 }
 
 // ------------------------------------------------------------------ board
-const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-// A normal Urtzi document: a field layout where notes of one topic share a kin and
-// settle near each other. Evidence links point at the source files, relative to the board.
+// The exported board links evidence to the files, relative to the board when they
+// share a drive, file:// otherwise. The app draws the same board from the log
+// itself, with decision buttons, instead of reading this file.
 function boardHtml(dir, opts) {
-  const { notes } = load(dir);
-  const statuses = opts && opts.status ? [].concat(opts.status) : ['accepted', 'proposed'];
-  const shown = Array.from(notes.values()).filter((n) => statuses.includes(n.status));
-  const topics = Array.from(new Set(shown.map((n) => n.topic)));
-  const kin = new Map(topics.map((t, i) => [t, 't' + (i + 1)]));
-  const label = { proposed: '제안', accepted: '확정', rejected: '보류' };
-  const card = (n) => {
-    const ev = n.evidence.map((e) => {
-      // Relative when the file shares a drive with the memory folder, file:// otherwise.
-      const r = path.relative(path.resolve(dir), e.file);
-      const rel = path.isAbsolute(r) ? require('url').pathToFileURL(e.file).href : r.split(path.sep).map(encodeURIComponent).join('/');
-      const quote = e.quote.length > 120 ? e.quote.slice(0, 119) + '…' : e.quote;
-      return '<p class="ev">“' + esc(quote) + '” <a href="' + esc(rel) + '">' + esc(e.name) + '</a></p>';
-    }).join('');
-    return '<div class="note ' + n.status + '" style="kin:' + kin.get(n.topic) + '"><p class="meta">' + esc(n.topic) + ' · ' + label[n.status] +
-      ' · ' + esc(n.id) + (n.by === 'ai' ? ' · AI' : '') + '</p><p class="text">' + esc(n.text) + '</p>' + ev + '</div>';
-  };
-  const counts = statuses.map((s) => label[s] + ' ' + shown.filter((n) => n.status === s).length).join(' · ');
-  return '<!doctype html>\n<html lang="ko"><head><meta charset="utf-8"><title>연구 보드</title>\n<style>\n' +
-    'body { margin:0; padding:28px; background:#f6f4ee; color:#22302c; font-family:Malgun Gothic; font-size:15px; line-height:1.6 }\n' +
-    'h1 { font-family:Batang; font-size:30px; margin:0 0 6px; color:#173f3b }\n' +
-    '.sum { color:#5a6661; font-size:13px; margin:0 0 18px }\n' +
-    '.board { layout:field; gap:12px }\n' +
-    '.note { want:250px; padding:12px; border:1px solid #b8c7c0; border-radius:6px; background:#fffdf8 }\n' +
-    '.note.proposed { border-color:#c9a86a; background:#fffaf0 }\n' +
-    '.note p { margin:0 }\n.meta { font-size:12px; color:#62706a; margin-bottom:4px }\n' +
-    '.text { margin-bottom:6px }\n.ev { font-size:13px; color:#3d5a52; margin-top:4px }\n' +
-    '</style></head><body>\n<h1>연구 보드</h1>\n<p class="sum">' + esc(counts) + ' · 주제 ' + topics.length +
-    ' · 이 PC의 메모리 폴더에서 만든 문서입니다</p>\n<section class="board">\n' +
-    shown.map(card).join('\n') + '\n</section>\n</body></html>\n';
+  const log = logPath(dir);
+  const text = fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : '';
+  const base = path.resolve((opts && opts.out) ? path.dirname(opts.out) : folderOf(dir));
+  return shared.boardHtml(text, { status: opts && opts.status, summary: '이 PC의 메모리 폴더에서 만든 문서입니다', href: (e) => {
+    const file = evidenceFile(dir, e), r = path.relative(base, file);
+    return path.isAbsolute(r) ? require('url').pathToFileURL(file).href : r.split(path.sep).map(encodeURIComponent).join('/');
+  } });
 }
 function writeBoard(dir, opts) {
   ensure(dir);
-  const out = (opts && opts.out) || path.join(dir, 'board.html');
+  const out = (opts && opts.out) || path.join(folderOf(dir), 'board.html');
   const html = boardHtml(dir, opts);
   const tmp = out + '.tmp';
   fs.writeFileSync(tmp, html);

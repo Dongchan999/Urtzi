@@ -109,7 +109,7 @@ namespace Urtzi {
             };
         }
         void Choose() {
-            var dialog=new OpenFileDialog {Filter="읽을 수 있는 문서|*.html;*.htm;*.svg;*.txt;*.docx;*.pdf|텍스트 문서|*.txt|Word 문서|*.docx|PDF 문서|*.pdf|HTML 문서|*.html;*.htm|SVG 그림|*.svg"};
+            var dialog=new OpenFileDialog {Filter="읽을 수 있는 문서|*.html;*.htm;*.svg;*.txt;*.docx;*.pdf;*.jsonl|텍스트 문서|*.txt|Word 문서|*.docx|PDF 문서|*.pdf|HTML 문서|*.html;*.htm|SVG 그림|*.svg|연구 보드 기록|*.jsonl"};
             if(dialog.ShowDialog(this)==true) ReadFile(dialog.FileName);
         }
         void ShowDocument(string content,string name,bool plain=false) {
@@ -150,6 +150,7 @@ namespace Urtzi {
                 System.Collections.Generic.List<WordSection> sections=null;
                 if(ext==".txt") {bytes=File.ReadAllBytes(path);content=TextFile.Read(bytes,0,out encoding);}
                 else if(ext==".html" || ext==".htm" || ext==".svg") content=File.ReadAllText(path,new UTF8Encoding(false,true));
+                else if(ext==".jsonl") content=ReadLog(path);
                 else if(ext==".docx") {
                     sections=await Task.Run(() => WordText.Read(path));
                     if(!sections.Any(s=>s.paragraphs.Any(p=>!String.IsNullOrWhiteSpace(p.text) || p.visuals!=null || p.cells!=null)))
@@ -168,7 +169,7 @@ namespace Urtzi {
                         }
                         finally { if(extracting==cancel) {pdfTask=null;extracting=null;cancelPdf.Visibility=Visibility.Collapsed;} }
                     }
-                } else throw new InvalidDataException("HTML, HTM, TXT, DOCX, PDF 파일을 열 수 있습니다.");
+                } else throw new InvalidDataException("HTML, HTM, TXT, DOCX, PDF, 연구 보드 기록(JSONL) 파일을 열 수 있습니다.");
                 if(request!=openRequest) return;
                 SaveReading();
                 if(key!=historyKey) findBox.Clear();
@@ -181,11 +182,13 @@ namespace Urtzi {
                 } else {
                     if(sections!=null) {view.OpenWord(sections); DocumentOpened(name);}
                     else if(bytes!=null) {currentCodePage=0; ShowDecoded(bytes,name,content,encoding);}
+                    else if(ext==".jsonl") {view.OpenBoard(content); DocumentOpened("연구 보드 · "+BoardName(path)); status.Text=BoardStatus;}
                     else ShowDocument(content,name,ext==".pdf");
                     view.Restore(saved);
                 }
                 currentPath=path;historyKey=key;position=saved;
-                onStart=false; shownResource=null; Recent.Add(path); UpdateEditButton();
+                onStart=false; shownResource=null; boardLog=ext==".jsonl" ? path : null; Recent.Add(path); UpdateEditButton();
+                ShowPendingRange(sheet==null);
                 if(searchAfter) ShowFind();
             }
             catch(OperationCanceledException) { if(request==openRequest) status.Text="추출을 취소했습니다."; }

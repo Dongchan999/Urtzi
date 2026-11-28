@@ -63,7 +63,7 @@ namespace Urtzi {
                     while(e.MoveNext()) words.Add((string)e.Current);
                     return JsString(json.Serialize(words));
                 });
-                Run("urtzi-engine.js", 1); Run("urtzi-chart.js",4); Run("word-pages.js", 2); Run("start-page.js",5); Run("urtzi-edit.js",6); Run("native-document.js", 3); Run("native-edit.js",7);
+                Run("urtzi-engine.js", 1); Run("urtzi-chart.js",4); Run("word-pages.js", 2); Run("start-page.js",5); Run("urtzi-edit.js",6); Run("native-document.js", 3); Run("native-edit.js",7); Run("memory-board.js",8);
                 api = Property(global, "nativeDocument");
             } catch(EntryPointNotFoundException e) { Dispose(); throw MissingRuntime(e); }
               catch { Dispose(); throw; }
@@ -147,6 +147,11 @@ namespace Urtzi {
         }
         // Start screen from host data (recent files, current time); links use the urtzi: scheme.
         public void OpenStart(string json) { Plain=Str(Call("openStart",JsString(json))); Images.Clear(); CaptureTables(false); }
+        // Research board from a memory log (engine/memory-board.js); helpers read and write log lines.
+        public void OpenBoard(string log) { Plain=Str(Call("openBoard",JsString(log))); Images.Clear(); CaptureTables(false); }
+        public string MemoryNote(string log,string id) { return Str(Call("memoryNote",JsString(log),JsString(id))); }
+        public string MemoryEvent(string log,string eventJson) { return Str(Call("memoryEvent",JsString(log),JsString(eventJson))); }
+        public string MemoryWithout(string log,string id) { return Str(Call("memoryWithout",JsString(log),JsString(id))); }
         public void OpenText(string text) { Plain = Str(Call("openText",JsString(text))); Images.Clear();CaptureTables(false); }
         public void OpenWord(List<WordSection> sections) {
             Plain=Str(Call("openWord",JsString(json.Serialize(sections))));

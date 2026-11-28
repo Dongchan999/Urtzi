@@ -1,4 +1,4 @@
-# Urtzi 0.4.8 · Windows Native Preview
+# Urtzi 0.4.9 · Windows Native Preview
 
 ## 명령줄 도구 (창 없이 JSON)
 
@@ -31,7 +31,7 @@ Urtzi.exe를 파일 없이 실행하면 시작 화면이 열립니다. 문서 �
 
 ## 로컬 메모리와 연구 보드
 
-`--memory <폴더>`를 붙여 MCP 서버를 켜면 AI가 읽은 내용을 근거 주소와 함께 메모로 **제안**할 수 있습니다. 확정·보류·잊기는 사람만 명령줄(`node cli/urtzi.js memory <폴더> accept n1`)로 하고, `board` 명령이 만든 `board.html`을 Urtzi로 열면 주제별로 모인 연구 보드가 보입니다. 기록은 그 폴더의 `log.jsonl` 하나에만 남습니다. 자세한 규칙은 `docs/MEMORY.md`에 있습니다.
+`--memory <폴더>`를 붙여 MCP 서버를 켜면 AI가 읽은 내용을 근거 주소와 함께 메모로 **제안**할 수 있습니다. 메모리 폴더의 `log.jsonl`을 Urtzi로 열면(열기 대화상자, 끌어다 놓기, 최근 목록) 주제별로 모인 연구 보드가 나타나고, 카드의 **확정·보류·잊기**를 누르면 확인 창을 거쳐 기록됩니다. 근거의 파일 이름을 누르면 문서가 열리며 인용한 글이 선택되고, Alt+←로 보드에 돌아옵니다. 시작 화면 예제의 "연구 보드"로 바로 해 볼 수 있습니다. 명령줄(`node cli/urtzi.js memory <폴더> accept n1`)도 그대로 쓸 수 있습니다. 기록은 그 폴더의 `log.jsonl` 하나에만 남습니다. 자세한 규칙은 `docs/MEMORY.md`에 있습니다.
 
 ## 표와 차트
 

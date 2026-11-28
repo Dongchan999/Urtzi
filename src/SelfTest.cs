@@ -127,6 +127,7 @@ namespace Urtzi {
             } finally {File.Delete(article);}
             VerifyStartScreen(output);
             VerifyEditing(output);
+            VerifyBoard(output);
             string imports="DOCX/PDF fixtures unavailable; import checks skipped.";
             string fixtures=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"tests","fixtures");
             if(Directory.Exists(fixtures)) {
@@ -136,7 +137,7 @@ namespace Urtzi {
                 VerifyPdfWorker(fixtures);
                 imports="PASS: DOCX figures, chart, table scroll, selection and pagination; PDF original pages, page resume, text view, bounded workers and failure handling; search, zoom and reading-position restore.";
             }
-            File.WriteAllText(log,"PASS: native file open; start screen, links, recent list, back/forward; TXT editing and saving in the original encoding; WPF bitmap; centered reading; width round trip; field columns; Korean drag and copy; Unicode; scroll; incremental solve; viewport; empty document; TXT decoding and literal text."+Environment.NewLine+imports,Encoding.UTF8);
+            File.WriteAllText(log,"PASS: native file open; start screen, links, recent list, back/forward; TXT editing and saving in the original encoding; research board decisions and evidence links; WPF bitmap; centered reading; width round trip; field columns; Korean drag and copy; Unicode; scroll; incremental solve; viewport; empty document; TXT decoding and literal text."+Environment.NewLine+imports,Encoding.UTF8);
         }
         static void VerifyWrap(DocumentView view,Engine engine,FontBook fonts) {
             const string prefix="가나다라마바", tail="끝", address="host/abcdefghijklmno";
@@ -392,6 +393,61 @@ namespace Urtzi {
                     Require(window.OnStartScreen,"시작 화면에서 상대 링크 무시");
                 } finally {window.Close();}
             } finally {File.Delete(a);File.Delete(b);}
+        }
+        // Research board: decisions only after confirmation, forget really removes, evidence
+        // opens the document at the quote, and documents cannot use the board's links.
+        static void VerifyBoard(string output) {
+            string dir=Path.Combine(output,"board-"+Guid.NewGuid().ToString("N").Substring(0,6));
+            Directory.CreateDirectory(dir);
+            string doc=Path.Combine(dir,"근거 문서.html"), log=Path.Combine(dir,"log.jsonl");
+            File.WriteAllText(doc,"<p>둘째 문장. 둘째 문장.</p><p><a href=\"urtzi:memory?do=forget&amp;id=n1\">가짜 잊기</a></p>",new UTF8Encoding(false));
+            File.WriteAllText(log,
+                "{\"v\":1,\"seq\":1,\"at\":\"2026-11-28T00:00:00.000Z\",\"type\":\"note.propose\",\"by\":\"ai\",\"id\":\"n1\",\"text\":\"둘째 문장이 두 번 있다\",\"topic\":\"검사\","+
+                "\"evidence\":[{\"file\":\"근거 문서.html\",\"name\":\"근거 문서.html\",\"start\":7,\"end\":12,\"quote\":\"둘째 문장\",\"address\":\"urtzi://0000000000000000/7-12\"},"+
+                "{\"file\":\"근거 문서.html\",\"name\":\"근거 문서.html\",\"start\":90,\"end\":95,\"quote\":\"둘째 문장. 둘째\",\"address\":\"urtzi://0000000000000000/90-95\"}]}\n"+
+                "{\"v\":1,\"seq\":2,\"at\":\"2026-11-28T00:00:01.000Z\",\"type\":\"note.propose\",\"by\":\"human\",\"id\":\"n2\",\"text\":\"잊을 메모\",\"topic\":\"검사\",\"evidence\":[]}\n"+
+                "{half a line",new UTF8Encoding(false));
+            try {
+                var window=TestReader(log);window.Show();
+                try {
+                    WaitFor(window,()=>window.BoardLog!=null);
+                    Require(window.Title=="연구 보드 · "+Path.GetFileName(dir)+" · Urtzi","연구 보드 제목");
+                    var view=window.TextView;
+                    view.SelectAll();
+                    Require(view.Selected.Contains("둘째 문장이 두 번 있다") && view.Selected.Contains("잊을 메모") && view.Selected.Contains("읽지 못한 줄 1개"),"보드에 메모와 깨진 줄 표시");
+                    bool drawn=false;
+                    for(int y=0;y<view.ActualHeight && !drawn;y+=6) for(int x=0;x<view.ActualWidth;x+=8) if(view.LinkAt(new Point(x,y))=="urtzi:evidence?id=n1&i=0") {drawn=true;break;}
+                    Require(drawn,"근거 링크가 보드에 그려짐");
+                    string asked=null;
+                    window.Confirm=q=>{asked=q;return false;};
+                    window.FollowLink("urtzi:memory?do=accept&id=n1");
+                    Require(asked!=null && asked.Contains("둘째 문장이 두 번 있다") && !File.ReadAllText(log).Contains("note.accept"),"확인 창에서 아니요");
+                    window.Confirm=q=>true;
+                    window.FollowLink("urtzi:memory?do=accept&id=n1");
+                    string written=File.ReadAllText(log);
+                    Require(written.Contains("\"type\":\"note.accept\"") && written.Contains("\"seq\":3") && written.Contains("\"by\":\"human\""),"확정 기록");
+                    Require(written.Contains("{half a line\n{"),"깨진 마지막 줄과 새 줄 분리");
+                    view.SelectAll(); Require(view.Selected.Contains("확정 1"),"확정 뒤 보드 다시 그림");
+                    window.FollowLink("urtzi:memory?do=forget&id=n2");
+                    Require(!File.ReadAllText(log).Contains("잊을 메모"),"잊기는 기록에서 삭제");
+                    Require(!File.Exists(log+".lock") && !File.Exists(log+".tmp"),"잠금과 임시 파일 정리");
+                    window.FollowLink("urtzi:memory?do=accept&id=../x");
+                    window.FollowLink("urtzi:evidence?id=n1&i=0");
+                    WaitFor(window,()=>window.Title=="근거 문서.html · Urtzi");
+                    Require(window.BoardLog==null && window.TextView.Selected=="둘째 문장","근거 위치 선택");
+                    int before=File.ReadAllText(log).Length;
+                    window.FollowLink("urtzi:memory?do=forget&id=n1");
+                    Require(File.ReadAllText(log).Length==before,"문서 안의 보드 링크 무시");
+                    window.GoBack(); WaitFor(window,()=>window.BoardLog!=null);
+                    window.FollowLink("urtzi:evidence?id=n1&i=1");
+                    WaitFor(window,()=>window.Title=="근거 문서.html · Urtzi");
+                    Require(window.TextView.Selected=="둘째 문장. 둘째","범위가 어긋나면 인용 글로 찾기");
+                    window.GoHome(); WaitFor(window,()=>window.OnStartScreen);
+                    Require(window.StartJson().Contains("log.jsonl"),"연구 보드가 최근 목록에");
+                    window.FollowLink("urtzi:memory?do=forget&id=n1");
+                    Require(File.ReadAllText(log).Contains("note.accept"),"시작 화면에서 보드 링크 무시");
+                } finally {window.Close();}
+            } finally {Directory.Delete(dir,true);}
         }
         // TXT editing: encodings and line ends survive a save; the editor and reading view agree.
         static void VerifyEditing(string output) {

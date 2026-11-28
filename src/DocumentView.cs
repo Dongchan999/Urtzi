@@ -101,6 +101,29 @@ namespace Urtzi {
             engine.OpenStart(json);
             ResetDocument();
         }
+        public void OpenBoard(string log) {
+            engine.OpenBoard(log);
+            ResetDocument();
+        }
+        // Select a source range and bring it into view. The range is used when it still
+        // holds the quote; otherwise the quote is searched for (the file may have changed).
+        public bool ShowRange(int start,int end,string quote) {
+            string text=engine.Plain ?? "";
+            int index=-1,length=0;
+            if(start>=0 && end>=start && end<=text.Length && (String.IsNullOrEmpty(quote) || String.CompareOrdinal(text.Substring(start,end-start),quote)==0)) {
+                index=start; length=end-start;
+            } else if(!String.IsNullOrEmpty(quote)) {
+                index=text.IndexOf(quote,StringComparison.Ordinal); length=quote.Length;
+            }
+            if(index<0) return false;
+            searchTerm=null; match=-1; anchor=index; caret=index+length;
+            double y=engine.Locate(index,true);
+            if(y>=0) {
+                SetScroll(y-ActualHeight*.35);
+                frame=engine.Viewport(scroll,ActualHeight); paint=new PaintIndex(frame.commands);
+            }
+            InvalidateVisual(); return true;
+        }
         public void OpenWord(List<WordSection> sections) {
             engine.OpenWord(sections);
             ResetDocument();

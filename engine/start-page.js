@@ -14,6 +14,7 @@
     html: { label: 'HTML', color: '#266b61', tint: '#eaf3f0' },
     htm: { label: 'HTML', color: '#266b61', tint: '#eaf3f0' },
     svg: { label: 'SVG', color: '#795689', tint: '#f3eef6' },
+    jsonl: { label: '연구 보드', color: '#8a6a1f', tint: '#fbf5e6' },
   };
   const EXAMPLES = [
     { file: 'first-light.html', title: '첫 빛을 읽는 창', note: '기본 기사. 균형 줄바꿈과 평형 카드' },
@@ -22,6 +23,7 @@
     { file: 'vector-study.html', title: '벡터 그림', note: 'SVG 곡선과 내장 PNG' },
     { file: 'reading-layout.docx', title: 'Word 목차와 용지', note: '목차, 제목 단계, 쪽 나눔' },
     { file: 'table-chart-image.docx', title: 'Word 표·그림·차트', note: '병합 표와 누적 차트' },
+    { file: 'research-memory.jsonl', title: '연구 보드', note: 'AI가 제안한 메모를 확정·보류하고 근거로 이동' },
   ];
   const MAX_RECENT = 24;
 

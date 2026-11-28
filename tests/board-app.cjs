@@ -1,0 +1,71 @@
+'use strict';
+// node tests/board-app.cjs — the research board as Urtzi.exe draws it: shared replay,
+// app links (decisions, evidence), escaping, and the native-document memory helpers
+// run the way Engine.cs runs them (globals + script order).
+const assert = require('assert').strict;
+const fs = require('fs'), path = require('path'), vm = require('vm');
+const ROOT = path.join(__dirname, '..');
+const U = require('../engine/memory-board.js');
+
+const ev = { file: '근거 문서.html', name: '근거 문서.html', start: 7, end: 12, quote: '둘째 문장', address: 'urtzi://0000000000000000/7-12~00000000' };
+const lines = [
+  { v: 1, seq: 1, at: 't1', type: 'note.propose', by: 'ai', agent: '조사', id: 'n1', text: '둘째 문장이 <b>두 번</b> 있다 & "따옴표"', topic: '검사', evidence: [ev] },
+  { v: 1, seq: 2, at: 't2', type: 'note.propose', by: 'human', id: 'n2', text: '사람 메모', topic: '다른 주제', evidence: [] },
+  { v: 1, seq: 3, at: 't3', type: 'note.propose', by: 'ai', id: 'n3', text: '보류될 메모', topic: '검사', evidence: [ev] },
+  { v: 1, seq: 4, at: 't4', type: 'note.reject', by: 'human', id: 'n3' },
+  { v: 1, seq: 5, at: 't5', type: 'note.accept', by: 'human', id: 'n2' },
+].map((e) => JSON.stringify(e)).join('\n') + '\n{broken\n';
+
+// 1. replay and helpers
+const r = U.replay(lines);
+assert.deepEqual(r.notes.map((n) => n.id + ':' + n.status), ['n1:proposed', 'n2:accepted', 'n3:rejected']);
+assert.equal(r.seq, 5); assert.equal(r.problems.length, 1);
+assert.equal(U.note(lines, 'n2').text, '사람 메모'); assert.equal(U.note(lines, 'n9'), null);
+const next = JSON.parse(U.eventLine(lines, { type: 'note.accept', by: 'human', id: 'n1', at: 'x', skip: undefined }));
+assert.deepEqual(next, { v: 1, seq: 6, type: 'note.accept', by: 'human', id: 'n1', at: 'x' });
+assert.equal(JSON.parse(U.eventLine(lines, { type: 'note.propose', text: 'a' })).id, 'n6');
+const gone = U.without(lines, 'n3');
+assert(!gone.includes('보류될 메모') && !gone.includes('"seq":4') && gone.includes('{broken') && gone.endsWith('\n'));
+assert.equal(U.without('', 'n1'), '');
+// replay rejects a second proposal with the same id instead of overwriting it
+assert.equal(U.replay(lines + JSON.stringify({ seq: 9, type: 'note.propose', id: 'n1', text: '덮어쓰기' })).notes[0].text, r.notes[0].text);
+
+// 2. the app board: decision and evidence links per status, text escaped
+const html = U.boardHtml(lines, { app: true });
+assert(html.includes('href="urtzi:memory?do=accept&amp;id=n1"') && html.includes('href="urtzi:memory?do=reject&amp;id=n1"'));
+assert(!html.includes('do=accept&amp;id=n2') && html.includes('do=reject&amp;id=n2'), 'accepted note: no accept link');
+assert(html.includes('href="urtzi:evidence?id=n1&amp;i=0"'));
+assert(!html.includes('보류될 메모'), 'rejected notes stay off the board');
+assert(html.includes('둘째 문장이 &lt;b&gt;두 번&lt;/b&gt; 있다 &amp; &quot;따옴표&quot;'));
+assert(html.includes('AI · 조사') && html.includes('읽지 못한 줄 1개'));
+// the exported board has no app links
+const plainBoard = U.boardHtml(lines, { href: (e) => 'x/' + encodeURIComponent(e.file) });
+assert(!plainBoard.includes('urtzi:') && plainBoard.includes('href="x/%EA%B7%BC'));
+
+// 3. native-document bridge: openBoard lays out, links are found where they are drawn
+const ctx = { console, measureNative: (font, w) => Array.from(w).length * 8, isLetter: (n) => /\p{L}/u.test(String.fromCodePoint(n)) ? 1 : 0,
+  clusterNative: (w) => JSON.stringify(Array.from(w)) };
+vm.createContext(ctx);
+for (const f of ['urtzi-engine.js', 'urtzi-chart.js', 'word-pages.js', 'start-page.js', 'urtzi-edit.js', 'native-document.js', 'native-edit.js', 'memory-board.js'])
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'engine', f), 'utf8'), ctx, { filename: f });
+const nd = vm.runInContext('nativeDocument', ctx);
+const plain = nd.openBoard(lines);
+assert(plain.includes('연구 보드') && plain.includes('둘째 문장이 <b>두 번</b> 있다'), 'plain text shows the note as written');
+const frame = JSON.parse(nd.layout(850));
+for (const href of ['urtzi:memory?do=accept&id=n1', 'urtzi:memory?do=forget&id=n2', 'urtzi:evidence?id=n1&i=0']) {
+  const c = frame.commands.find((x) => x.href === href);
+  assert(c, 'drawn: ' + href);
+  assert.equal(nd.linkAt(c.x + 1, c.y), href, 'clickable: ' + href);
+}
+assert.equal(JSON.parse(nd.memoryNote(lines, 'n1')).evidence[0].quote, '둘째 문장');
+assert.equal(nd.memoryNote(lines, 'n9'), 'null');
+assert.equal(JSON.parse(nd.memoryEvent(lines, JSON.stringify({ type: 'note.reject', by: 'human', id: 'n1' }))).seq, 6);
+assert(!nd.memoryWithout(lines, 'n1').includes('"id":"n1"'));
+// an empty log still draws a board with a hint
+assert(nd.openBoard('').includes('아직 보여 줄 메모가 없습니다'));
+// the bundled example log replays without problems and cites first-light.html
+const example = fs.readFileSync(path.join(ROOT, 'examples', 'research-memory.jsonl'), 'utf8');
+const ex = U.replay(example);
+assert.equal(ex.problems.length, 0); assert(ex.notes.length >= 5);
+assert(ex.notes.every((n) => n.evidence.every((e) => e.file === 'first-light.html')));
+console.log('PASS board replay/helpers, app links and escaping, exported board, native bridge openBoard/linkAt/memory helpers, example log');

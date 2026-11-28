@@ -83,7 +83,7 @@ fs.appendFileSync(path.join(mem, 'log.jsonl'), '{half a line\n');
 s = M.search(mem, {});
 assert.equal(s.problems.length, 1); assert(s.notes.length >= 2);
 assert.equal(M.propose(mem, { text: '다음 메모' }, { by: 'human', now }).id, 'n' + (M.load(mem).seq));
-assert(!fs.existsSync(path.join(mem, 'log.lock')), 'lock released');
+assert(!fs.existsSync(path.join(mem, 'log.jsonl.lock')), 'lock released');
 
 // 8. MCP: memory tools only with --memory; the agent can propose/search/check, never decide
 fs.writeFileSync(doc, '<h1>관측 보고</h1><p>새벽 6시에 첫 빛이 들어왔다.</p>');
