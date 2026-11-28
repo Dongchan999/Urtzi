@@ -9,6 +9,7 @@ node cli/urtzi.js outline <파일> [--width 760]
 node cli/urtzi.js resolve <파일> <urtzi://주소> [--quote 글귀]
 node cli/urtzi.js board  <카드.json> [--width 900] [--explain]
 node cli/urtzi.js memory <폴더> list|propose|accept|reject|edit|forget|check|board   (docs/MEMORY.md)
+node cli/urtzi.js rules <rules.json> init|show|grade|ungrade|check|grant|revoke       (docs/RULES.md)
 node cli/urtzi.js --version
 ```
 

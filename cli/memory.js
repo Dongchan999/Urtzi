@@ -18,6 +18,8 @@ const MEMORY_SCHEMA = 'urtzi.memory/1';
 const LIMITS = { text: 2000, topic: 60, evidence: 20, quote: 2000, notes: 20000 };
 const STATUSES = shared.STATUSES;
 
+const GRADE_ORDER = ['public', 'normal', 'sensitive', 'blocked'];
+function higherGrade(a, b) { return GRADE_ORDER.indexOf(a) >= GRADE_ORDER.indexOf(b) ? a : b; }
 function fail(msg) { const e = new Error(msg); e.usage = true; return e; }
 // A memory is a folder holding log.jsonl, or a .jsonl file given directly (as the
 // app opens it). Relative evidence paths are read from the log's folder.
@@ -97,7 +99,14 @@ function propose(dir, input, opts) {
   const evidence = verifyEvidence(input.evidence || [], opts.readFile || cli.readSource);
   if (by === 'ai' && !evidence.length) throw fail('an agent note needs at least one piece of evidence (urtzi:// address in a file)');
   if (load(dir).notes.size >= LIMITS.notes) throw fail('memory holds ' + LIMITS.notes + ' notes; ask the person to forget some');
-  const e = append(dir, { type: 'note.propose', by, agent: input.agent ? String(input.agent).slice(0, 80) : undefined, text, topic, evidence }, opts.now);
+  // Operating rules (cli/rules.js): grade each cited file, and let the caller check
+  // the agent's lease for these files before anything is written.
+  let grade;
+  if (opts.gradeOf) for (const ev of evidence) { ev.grade = opts.gradeOf(ev.file); grade = grade ? higherGrade(grade, ev.grade) : ev.grade; }
+  if (opts.authorize) opts.authorize(evidence.map((ev) => ev.file));
+  const session = opts.session ? { id: opts.session.id, taint: opts.session.taint.slice() } : undefined;
+  const e = append(dir, { type: 'note.propose', by, agent: input.agent ? String(input.agent).slice(0, 80) : undefined, text, topic, evidence,
+    grade, session }, opts.now);
   return noteOut(load(dir).notes.get(e.id));
 }
 
@@ -138,8 +147,8 @@ function evidenceFile(dir, e) { return path.resolve(folderOf(dir), e.file); }
 
 function noteOut(n) {
   return { id: n.id, status: n.status, topic: n.topic, text: n.text, by: n.by, agent: n.agent, created: n.created,
-    decided: n.decided, reason: n.reason, edited: n.edited,
-    evidence: n.evidence.map((e) => ({ name: e.name, file: e.file, address: e.address, quote: e.quote })) };
+    decided: n.decided, reason: n.reason, edited: n.edited, grade: n.grade || null, session: n.session || null,
+    evidence: n.evidence.map((e) => ({ name: e.name, file: e.file, address: e.address, quote: e.quote, grade: e.grade || null })) };
 }
 
 // Search: every word must appear in the text, topic or a quote. Results in note order.
@@ -178,7 +187,7 @@ function check(dir, opts) {
         const file = evidenceFile(dir, e);
         if (!cache.has(file)) cache.set(file, cli.render(readFile(file), { width: 760, readingWidth: 760 }));
         r = cli.resolve(cache.get(file), e.address, e.quote);
-      } catch (err) { return { address: e.address, name: e.name, status: 'missing-file' }; }
+      } catch (err) { return { address: e.address, name: e.name, status: err.blocked ? 'blocked' : 'missing-file' }; }
       const o = { address: e.address, name: e.name, status: r.status };
       if (r.address && r.address !== e.address) o.now = r.address;
       return o;
@@ -197,7 +206,9 @@ function boardHtml(dir, opts) {
   const log = logPath(dir);
   const text = fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : '';
   const base = path.resolve((opts && opts.out) ? path.dirname(opts.out) : folderOf(dir));
-  return shared.boardHtml(text, { status: opts && opts.status, summary: '이 PC의 메모리 폴더에서 만든 문서입니다', href: (e) => {
+  // Notes citing sensitive files stay out of an exported board unless the person asks.
+  return shared.boardHtml(text, { status: opts && opts.status, hideSensitive: !(opts && opts.includeSensitive),
+    summary: '이 PC의 메모리 폴더에서 만든 문서입니다', href: (e) => {
     const file = evidenceFile(dir, e), r = path.relative(base, file);
     return path.isAbsolute(r) ? require('url').pathToFileURL(file).href : r.split(path.sep).map(encodeURIComponent).join('/');
   } });

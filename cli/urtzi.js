@@ -8,6 +8,7 @@
 //   node cli/urtzi.js resolve <file> <urtzi://address> [--quote TEXT]
 //   node cli/urtzi.js board  <cards.json> [--width 900] [--explain]
 //   node cli/urtzi.js memory <folder> list|propose|accept|reject|edit|forget|check|board ...
+//   node cli/urtzi.js rules <rules.json> init|show|grade|ungrade|grant|revoke|check ...   (docs/RULES.md)
 //   node cli/urtzi.js --version
 //
 // Input: .html .htm .svg (engine HTML path) and .txt (literal text, UTF-8).
@@ -23,7 +24,7 @@ const C = require(path.join(ROOT, 'engine', 'urtzi-chart.js'));
 
 const SCHEMA = 'urtzi.layout/1';
 const BOARD_SCHEMA = 'urtzi.board/1';
-const CLI_VERSION = '0.4.9';
+const CLI_VERSION = '0.5.0';
 const OUTLINE_SCHEMA = 'urtzi.outline/1';
 const RESOLVE_SCHEMA = 'urtzi.resolve/1';
 const MAX_SOLVE_ROUNDS = 400;
@@ -201,7 +202,11 @@ function render(src, opts) {
 // Document text is data from somewhere else. Results that carry it say where it
 // came from, so an agent never mistakes a sentence in a file for an order.
 // origin: local-file (read from disk), caller (text handed in by the agent).
-function provenanceOf(src) { return { origin: src.origin || 'local-file', trust: 'data' }; }
+function provenanceOf(src) {
+  const p = { origin: src.origin || 'local-file', trust: 'data' };
+  if (src.grade) p.grade = src.grade;   // set by the MCP server from the person's rules
+  return p;
+}
 function provenanceNote(out) {
   const p = out.provenance, s = out.source;
   if (!p || typeof p !== 'object') return null;
@@ -447,6 +452,7 @@ function memoryMain(argv) {
     else if (a === '--limit') o.limit = Number(v());
     else if (a === '--out') o.out = v();
     else if (a === '--all') o.status = ['proposed', 'accepted', 'rejected'];
+    else if (a === '--include-sensitive') o.includeSensitive = true;
     else if (a === '--evidence') {
       const e = v(), k = e.lastIndexOf('#urtzi://');
       if (k < 0) throw usage('--evidence is <file>#urtzi://...');
@@ -466,14 +472,74 @@ function memoryMain(argv) {
     case 'edit': json = M.edit(dir, id(), { text: o.text, topic: o.topic }); break;
     case 'forget': json = M.forget(dir, id()); break;
     case 'check': json = M.check(dir); break;
-    case 'board': json = M.writeBoard(dir, { out: o.out, status }); break;
+    case 'board': json = M.writeBoard(dir, { out: o.out, status, includeSensitive: o.includeSensitive }); break;
     default: throw usage('unknown memory action ' + action);
+  }
+  return { json, pretty: o.pretty };
+}
+
+// Rules commands: the person grades files and grants or revokes leases (cli/rules.js).
+function rulesMain(argv) {
+  const Rl = require('./rules.js');
+  const file = argv[1], action = argv[2];
+  if (!file || !action) throw usage('rules <rules.json> init|show|grade|ungrade|grant|revoke|check');
+  const o = { rest: [] };
+  for (let i = 3; i < argv.length; i++) {
+    const a = argv[i], v = () => { if (i + 1 >= argv.length) throw usage(a + ' needs a value'); return argv[++i]; };
+    if (a === '--root') o.root = v();
+    else if (a === '--as') o.as = v();
+    else if (a === '--scope') o.scope = v();
+    else if (a === '--for') o.for = v();
+    else if (a === '--note') o.note = v();
+    else if (a === '--default') o.default = v();
+    else if (a === '--clean-only') o.cleanOnly = true;
+    else if (a === '--pretty') o.pretty = true;
+    else if (a.startsWith('--')) throw usage('unknown option ' + a);
+    else o.rest.push(a);
+  }
+  const one = (what) => { if (o.rest.length !== 1) throw usage(action + ' needs one ' + what); return o.rest[0]; };
+  const load = () => { const r = Rl.read(file); if (!r) throw usage('no rules file at ' + file + '; run rules ' + file + ' init --root <folder>'); return r; };
+  let r, json;
+  switch (action) {
+    case 'init':
+      if (fs.existsSync(file)) throw usage('rules file already exists: ' + file);
+      r = Rl.empty(o.root || path.dirname(path.resolve(file)));
+      if (o.default) { if (!Rl.GRADES.includes(o.default)) throw usage('--default must be ' + Rl.GRADES.join(', ')); r.default = o.default; }
+      json = Rl.write(file, r); break;
+    case 'show': json = Object.assign(Rl.summary(load()), { expired: load().leases.filter((l) => l.until <= new Date().toISOString()).length }); break;
+    case 'grade': {
+      if (!Rl.GRADES.includes(o.as)) throw usage('grade needs --as ' + Rl.GRADES.join('|'));
+      r = load(); const p = one('path pattern');
+      r.grades = r.grades.filter((g) => g.path !== p).concat([{ path: p, grade: o.as }]);
+      json = Rl.write(file, r); break;
+    }
+    case 'ungrade': { r = load(); const p = one('path pattern'); const n = r.grades.length;
+      r.grades = r.grades.filter((g) => g.path !== p); if (r.grades.length === n) throw usage('no grade rule for ' + p);
+      json = Rl.write(file, r); break; }
+    case 'grant': {
+      const act = one('action');
+      if (!Rl.ACTIONS.includes(act)) throw usage('action must be ' + Rl.ACTIONS.join(', '));
+      r = load();
+      const now = Date.now(), until = new Date(now + Rl.parseDuration(o.for || '2h')).toISOString();
+      const next = 1 + r.leases.reduce((m, l) => Math.max(m, Number(String(l.id).slice(1)) || 0), 0);
+      const lease = { id: 'l' + next, action: act, scope: o.scope || null, until, cleanOnly: !!o.cleanOnly, granted: new Date(now).toISOString(), note: o.note || null };
+      if (!lease.scope) delete lease.scope;
+      r.leases.push(lease); Rl.write(file, r); json = lease; break;
+    }
+    case 'revoke': { r = load(); const id = one('lease id'); const n = r.leases.length;
+      r.leases = r.leases.filter((l) => l.id !== id && !(id === 'all'));
+      if (r.leases.length === n) throw usage('no lease ' + id);
+      Rl.write(file, r); json = { revoked: id, left: r.leases.length }; break; }
+    case 'check': { r = load(); const p = path.resolve(one('file'));
+      json = { file: p, relative: Rl.relative(r, p), grade: Rl.gradeOf(r, p), label: Rl.LABEL[Rl.gradeOf(r, p)] }; break; }
+    default: throw usage('unknown rules action ' + action);
   }
   return { json, pretty: o.pretty };
 }
 
 function main(argv) {
   if (argv[0] === 'memory') return memoryMain(argv);
+  if (argv[0] === 'rules') return rulesMain(argv);
   if (argv[0] === '--version') return { text: 'urtzi-cli ' + CLI_VERSION + ' engine ' + E.version };
   if (!['render', 'query', 'board', 'outline', 'resolve'].includes(argv[0])) throw usage('command must be render, query, outline, resolve, board or memory');
   const o = parse(argv);

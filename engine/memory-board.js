@@ -29,7 +29,8 @@
         if (n) { problems.push({ line: i + 1, problem: 'duplicate note ' + e.id }); return; }
         n = { id: String(e.id), text: String(e.text || ''), topic: String(e.topic || '기타'), by: e.by === 'human' ? 'human' : 'ai',
           agent: e.agent || null, status: 'proposed', evidence: Array.isArray(e.evidence) ? e.evidence : [],
-          created: e.at || null, decided: null, reason: null, edited: null };
+          created: e.at || null, decided: null, reason: null, edited: null,
+          grade: e.grade || null, session: e.session && typeof e.session === 'object' ? e.session : null };
         byId[n.id] = n; notes.push(n);
       } else if (e.type === 'note.accept' || e.type === 'note.reject' || e.type === 'note.edit') {
         if (!n) { problems.push({ line: i + 1, problem: 'unknown note ' + e.id }); return; }
@@ -84,7 +85,12 @@
     opts = opts || {};
     var state = replay(text);
     var statuses = opts.status && opts.status.length ? opts.status : ['accepted', 'proposed'];
-    var shown = state.notes.filter(function (n) { return statuses.indexOf(n.status) >= 0; });
+    var hidden = 0;
+    var shown = state.notes.filter(function (n) {
+      if (statuses.indexOf(n.status) < 0) return false;
+      if (opts.hideSensitive && (n.grade === 'sensitive' || n.grade === 'blocked')) { hidden++; return false; }
+      return true;
+    });
     var topics = [];
     shown.forEach(function (n) { if (topics.indexOf(n.topic) < 0) topics.push(n.topic); });
     var count = { proposed: 0, accepted: 0, rejected: 0 };
@@ -110,10 +116,18 @@
     function card(n) {
       var meta = [esc(n.topic), LABEL[n.status], esc(n.id)];
       if (n.by === 'ai') meta.push(n.agent ? 'AI · ' + esc(n.agent) : 'AI');
+      // Operating-rule marks: a sensitive source, and what the proposing session had read.
+      var marks = [];
+      if (n.grade === 'sensitive' || n.grade === 'blocked') marks.push('민감 자료 인용');
+      var taint = n.session && Array.isArray(n.session.taint) ? n.session.taint : [];
+      if (taint.indexOf('external') >= 0) marks.push('외부 글을 읽은 세션');
+      if (taint.indexOf('sensitive') >= 0 && marks.indexOf('민감 자료 인용') < 0) marks.push('민감 자료를 읽은 세션');
+      var mark = marks.length ? '<p class="mark">' + marks.join(' · ') + '</p>' : '';
       return '<div class="note ' + n.status + '" style="kin:t' + (topics.indexOf(n.topic) + 1) + '">' +
-        '<p class="meta">' + meta.join(' · ') + '</p><p class="text">' + esc(n.text) + '</p>' + evidence(n) + actions(n) + '</div>';
+        '<p class="meta">' + meta.join(' · ') + '</p>' + mark + '<p class="text">' + esc(n.text) + '</p>' + evidence(n) + actions(n) + '</div>';
     }
     var sum = '확정 ' + count.accepted + ' · 제안 ' + count.proposed + ' · 보류 ' + count.rejected + ' · 주제 ' + topics.length;
+    if (hidden) sum += ' · 민감 자료 메모 ' + hidden + '개는 뺐습니다';
     if (opts.summary) sum += ' · ' + opts.summary;
     var help = opts.app ? '<p class="help">노란 카드는 AI가 제안한 뒤 아직 확인하지 않은 메모입니다. 확정·보류·잊기를 누르면 확인 창이 뜹니다. 근거의 파일 이름을 누르면 문서의 그 자리로 갑니다.</p>\n' : '';
     var empty = shown.length ? '' : '<p class="help">아직 보여 줄 메모가 없습니다. AI가 메모를 제안하거나 명령줄에서 메모를 더하면 여기에 나타납니다.</p>\n';
@@ -127,7 +141,7 @@
       '.note { want:250px; padding:12px; border:1px solid #b8c7c0; border-radius:6px; background:#fffdf8 }\n' +
       '.note.proposed { border-color:#c9a86a; background:#fffaf0 }\n.note.rejected { background:#efefec; color:#59625e }\n' +
       '.note p { margin:0 }\n.meta { font-size:12px; color:#62706a; margin-bottom:4px }\n' +
-      '.text { margin-bottom:6px }\n.ev { font-size:13px; color:#3d5a52; margin-top:4px }\n.act { font-size:13px; margin-top:8px }\n' +
+      '.mark { font-size:12px; color:#8a3b2a; margin-bottom:4px }\n.text { margin-bottom:6px }\n.ev { font-size:13px; color:#3d5a52; margin-top:4px }\n.act { font-size:13px; margin-top:8px }\n' +
       '</style></head><body>\n<h1>연구 보드</h1>\n<p class="sum">' + esc(sum) + '</p>\n' + help + problems + empty +
       '<section class="board">\n' + shown.map(card).join('\n') + '\n</section>\n</body></html>\n';
   }

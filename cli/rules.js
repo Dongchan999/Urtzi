@@ -1,0 +1,124 @@
+// Urtzi operating rules, v0: what an agent may read and do, decided by the person.
+//
+//   rules.json (next to the memory log, or given with --rules)
+//   {
+//     "schema": "urtzi.rules/1",
+//     "root": "C:\\Users\\me\\Documents",      folder the path patterns are relative to
+//     "default": "normal",                     grade of files no pattern matches
+//     "grades": [ { "path": "일기/", "grade": "sensitive" }, { "path": "**/*.key.txt", "grade": "blocked" } ],
+//     "leases": [ { "id": "l1", "action": "memory.propose", "scope": "보고서/**", "until": "2026-11-29T03:00:00.000Z",
+//                   "cleanOnly": true, "granted": "…", "note": "…" } ]
+//   }
+//
+// Grades: public < normal < sensitive < blocked. Later patterns win over earlier ones.
+//   blocked    the agent cannot read the file at all
+//   sensitive  readable; the session is marked "sensitive", notes citing it are marked,
+//              and they are left out of exported boards unless the person asks
+// Leases: a right granted by the person for one action, a path scope and a time.
+// Only the command line (the person) writes this file; the MCP server only reads it,
+// on every call, so a grant or a revocation takes effect at once.
+'use strict';
+const fs = require('fs');
+const path = require('path');
+
+const RULES_SCHEMA = 'urtzi.rules/1';
+const GRADES = ['public', 'normal', 'sensitive', 'blocked'];
+const ACTIONS = ['memory.propose'];
+const LABEL = { public: '공개', normal: '보통', sensitive: '민감', blocked: '차단' };
+
+function fail(msg) { const e = new Error(msg); e.usage = true; return e; }
+function rank(g) { return GRADES.indexOf(g); }
+function higher(a, b) { return rank(a) >= rank(b) ? a : b; }
+
+function empty(root) { return { schema: RULES_SCHEMA, root: root ? path.resolve(root) : null, default: 'normal', grades: [], leases: [] }; }
+
+function validate(r, file) {
+  const where = file ? ' in ' + file : '';
+  if (!r || typeof r !== 'object' || r.schema !== RULES_SCHEMA) throw fail('not an ' + RULES_SCHEMA + ' file' + where);
+  if (r.default != null && !GRADES.includes(r.default)) throw fail('default must be one of ' + GRADES.join(', ') + where);
+  if (!Array.isArray(r.grades) || !Array.isArray(r.leases)) throw fail('grades and leases must be arrays' + where);
+  for (const g of r.grades) if (!g || typeof g.path !== 'string' || !GRADES.includes(g.grade)) throw fail('each grade needs path and a known grade' + where);
+  for (const l of r.leases) if (!l || !ACTIONS.includes(l.action) || typeof l.until !== 'string') throw fail('each lease needs a known action and until' + where);
+  return r;
+}
+
+function read(file) {
+  if (!file || !fs.existsSync(file)) return null;
+  let r;
+  try { r = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { throw fail('rules file is not JSON: ' + file); }
+  validate(r, file);
+  if (!r.root) r.root = path.dirname(path.resolve(file));
+  if (!r.default) r.default = 'normal';
+  return r;
+}
+function write(file, r) {
+  validate(r, file);
+  fs.mkdirSync(path.dirname(path.resolve(file)), { recursive: true });
+  const tmp = file + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(r, null, 2) + '\n');
+  fs.renameSync(tmp, file);
+  return r;
+}
+
+// Patterns: "folder/" = everything inside; "*" = any characters except a slash;
+// "**" = any characters including slashes; otherwise the exact relative path.
+// Matching uses "/" separators and ignores letter case (Windows paths).
+function matcher(pattern) {
+  let p = String(pattern).replace(/\\/g, '/').replace(/^\.\//, '');
+  if (p.endsWith('/')) p += '**';
+  let re = '';
+  for (let i = 0; i < p.length; i++) {
+    const c = p[i];
+    if (c === '*' && p[i + 1] === '*') { re += '.*'; i++; if (p[i + 1] === '/') { re += '(?:/)?'; i++; } }
+    else if (c === '*') re += '[^/]*';
+    else if (c === '?') re += '[^/]';
+    else re += c.replace(/[.+^${}()|[\]\\]/g, '\\$&');
+  }
+  return new RegExp('^' + re + '$', 'i');
+}
+function relative(r, file) {
+  const rel = path.relative(r.root, path.resolve(file));
+  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return null;
+  return rel.split(path.sep).join('/');
+}
+// Files outside the rules root get the default grade.
+function gradeOf(r, file) {
+  if (!r) return 'normal';
+  const rel = relative(r, file);
+  let g = r.default || 'normal';
+  if (rel != null) for (const rule of r.grades) if (matcher(rule.path).test(rel)) g = rule.grade;
+  return g;
+}
+function inScope(r, lease, file) {
+  if (!lease.scope) return true;
+  const rel = relative(r, file);
+  return rel != null && matcher(lease.scope).test(rel);
+}
+
+// May the agent do `action` now, for these files, in a session with this taint?
+// Returns { ok, lease } or { ok:false, reason }.
+function allow(r, action, files, taint, now) {
+  const t = (now || new Date()).toISOString();
+  const live = r.leases.filter((l) => l.action === action && l.until > t);
+  if (!live.length) return { ok: false, reason: 'no active lease for ' + action };
+  const fits = live.filter((l) => files.every((f) => inScope(r, l, f)));
+  if (!fits.length) return { ok: false, reason: 'the cited files are outside every ' + action + ' lease scope (' + live.map((l) => l.scope || '**').join(', ') + ')' };
+  const clean = fits.filter((l) => !l.cleanOnly || !taint.length);
+  if (!clean.length) return { ok: false, reason: 'the ' + action + ' lease is for clean sessions only, and this session is marked ' + taint.join(', ') };
+  return { ok: true, lease: clean[0] };
+}
+
+function parseDuration(text) {
+  const m = /^(\d{1,5})(m|h|d)$/.exec(String(text || '').trim());
+  if (!m) throw fail('--for must look like 30m, 2h or 7d');
+  return Number(m[1]) * { m: 60000, h: 3600000, d: 86400000 }[m[2]];
+}
+
+function summary(r, now) {
+  if (!r) return { on: false };
+  const t = (now || new Date()).toISOString();
+  return { on: true, root: r.root, default: r.default, grades: r.grades,
+    leases: r.leases.filter((l) => l.until > t).map((l) => ({ id: l.id, action: l.action, scope: l.scope || '**', until: l.until, cleanOnly: !!l.cleanOnly, note: l.note || null })) };
+}
+
+module.exports = { RULES_SCHEMA, GRADES, ACTIONS, LABEL, empty, read, write, gradeOf, allow, higher, rank, matcher, parseDuration, summary, relative };

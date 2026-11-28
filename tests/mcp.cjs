@@ -47,6 +47,7 @@ const waitStray = () => new Promise((r) => setTimeout(r, 300));
   const viaMcp = r.structuredContent;
   assert.equal(viaMcp.source.name, cliOut.source.name);
   delete viaMcp.source.name; delete cliOut.source.name;
+  assert(/^[0-9a-f]{8}$/.test(viaMcp.session.id) && Array.isArray(viaMcp.session.taint)); delete viaMcp.session;
   assert.deepEqual(viaMcp, cliOut);
 
   // inline html, truncation, text omitted by default
