@@ -1,5 +1,8 @@
 # Urtzi MCP 서버 (mcp/urtzi-mcp.js)
 
+Windows x64 배포본에서는 설정 화면으로 Urtzi.Mcp.exe를 등록합니다. 표준 입출력과 --root, --memory, --rules 인수는 아래 JS 서버와 같습니다. 기존 Node 설정을 사용 중이면 다시 등록하세요.
+
+
 AI 에이전트가 Urtzi 엔진을 도구로 부를 수 있게 하는 MCP 서버입니다. 표준 입출력(stdio)으로 한 줄에 JSON-RPC 메시지 하나씩 주고받습니다. Node.js 18 이상만 있으면 되고 설치할 패키지는 없습니다.
 
 ```

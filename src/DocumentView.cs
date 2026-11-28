@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Input;
@@ -279,6 +279,7 @@ namespace Urtzi {
         }
         public void Begin(Point p,bool extend) { caret=Hit(p); if(!extend) anchor=caret; InvalidateVisual(); }
         public void Drag(Point p) { caret=Hit(p); InvalidateVisual(); }
+        public int SelectionStart {get{return Math.Min(anchor,caret);}}
         public string Selected {
             get { return engine.Plain==null ? "" : engine.Plain.Substring(Math.Min(anchor,caret),Math.Abs(anchor-caret)); }
         }

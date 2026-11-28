@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -13,7 +13,7 @@ using System.Windows.Controls;
 
 namespace Urtzi {
     // Stored on this PC next to the reading history.
-    public sealed class UrtziSettingsData { public string documents, memory; }
+    public sealed class UrtziSettingsData { public string documents, memory, openaiModel, anthropicModel; }
 
     // Settings: folders, the Claude Desktop connection, rules and leases, and an API key
     // slot. The page is drawn by engine/settings-page.js; its urtzi: links work only here.
@@ -30,6 +30,7 @@ namespace Urtzi {
 
         static string SettingsFile {get{return Path.Combine(HistoryFolder,"settings.json");}}
         static string KeyFile {get{return Path.Combine(HistoryFolder,"ai-key.dat");}}
+        static string McpExecutable {get{return NodeOverride ?? Path.Combine(AppFolder,"Urtzi.Mcp.exe");}}
         static string McpScript {get{return Path.Combine(AppFolder,"mcp","urtzi-mcp.js");}}
 
         internal static UrtziSettingsData LoadSettings() {
@@ -68,7 +69,7 @@ namespace Urtzi {
         // ------------------------------------------------------------ what the page shows
         internal string SettingsJson() {
             var s=LoadSettings();
-            string nodeVersion; string node=FindNode(out nodeVersion);
+            string node=McpExecutable;
             bool claudeFound; string config=ClaudeConfigPath(out claudeFound);
             var claude=new Dictionary<string,object> {{"config",config},{"found",claudeFound},{"connected",false}};
             try {
@@ -89,36 +90,14 @@ namespace Urtzi {
                 {"version",Version},{"now",DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'",CultureInfo.InvariantCulture)},
                 {"documents",s.documents},{"memory",s.memory},
                 {"mcp",new Dictionary<string,object>{{"script",McpScript},{"exists",File.Exists(McpScript)}}},
-                {"node",new Dictionary<string,object>{{"found",node!=null},{"path",node},{"version",nodeVersion}}},
+                {"serverReady",File.Exists(McpExecutable)},
                 {"claude",claude},
                 {"rules",RulesSummary(s)},
-                {"key",KeySummary()},
+                {"key",KeySummary()},{"openaiKey",File.Exists(ProviderKey("OpenAI"))},{"anthropicKey",File.Exists(ProviderKey("Anthropic"))},
                 {"board",new Dictionary<string,object>{{"exists",s.memory!=null && File.Exists(Path.Combine(s.memory,"log.jsonl"))}}}};
             return new JavaScriptSerializer().Serialize(data);
         }
 
-        // node.exe on PATH or in the default install folder; the version from "node -v".
-        static string FindNode(out string version) {
-            version=null;
-            if(NodeOverride!=null) { version="test"; return NodeOverride; }
-            var places=(Environment.GetEnvironmentVariable("PATH") ?? "").Split(';').Where(p=>p.Trim().Length>0).Select(p=>p.Trim().Trim('"')).ToList();
-            places.Add(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"nodejs"));
-            foreach(var dir in places) {
-                string exe;
-                try { exe=Path.Combine(dir,"node.exe"); if(!File.Exists(exe)) continue; } catch(ArgumentException) { continue; }
-                try {
-                    var info=new ProcessStartInfo(exe,"-v") {UseShellExecute=false,RedirectStandardOutput=true,CreateNoWindow=true};
-                    using(var p=Process.Start(info)) {
-                        string text=p.StandardOutput.ReadToEnd();
-                        if(p.WaitForExit(3000)) version=text.Trim();
-                    }
-                } catch(System.ComponentModel.Win32Exception) {} catch(InvalidOperationException) {}
-                return exe;
-            }
-            return null;
-        }
-        // Claude Desktop keeps its settings in %APPDATA%\Claude, or inside the package
-        // folder when it was installed from the Microsoft Store.
         static string ClaudeConfigPath(out bool found) {
             if(ClaudeConfigOverride!=null) { found=Directory.Exists(Path.GetDirectoryName(ClaudeConfigOverride)); return ClaudeConfigOverride; }
             string roaming=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),"Claude");
@@ -133,8 +112,8 @@ namespace Urtzi {
             found=false; return Path.Combine(roaming,"claude_desktop_config.json");
         }
         static Dictionary<string,object> DesiredServer(UrtziSettingsData s,string node) {
-            if(node==null || String.IsNullOrEmpty(s.documents)) return null;
-            var args=new List<object> {McpScript,"--root",s.documents};
+            if((NodeOverride==null && !File.Exists(node)) || String.IsNullOrEmpty(s.documents)) return null;
+            var args=new List<object> {"--root",s.documents};
             if(!String.IsNullOrEmpty(s.memory)) { args.Add("--memory"); args.Add(s.memory); }
             return new Dictionary<string,object> {{"command",node},{"args",args.ToArray()}};
         }
@@ -225,12 +204,12 @@ namespace Urtzi {
               catch(IOException) {} catch(UnauthorizedAccessException) {}
             return o;
         }
-        string AskForKey() {
+        string AskForKey(string provider="API") {
             if(AskKey!=null) return AskKey();
-            var dialog=new Window {Title="API 키 넣기",Width=480,SizeToContent=SizeToContent.Height,ResizeMode=ResizeMode.NoResize,
+            var dialog=new Window {Title=provider+" 키 넣기",Width=480,SizeToContent=SizeToContent.Height,ResizeMode=ResizeMode.NoResize,
                 WindowStartupLocation=WindowStartupLocation.CenterOwner,Owner=this,FontFamily=FontFamily,ShowInTaskbar=false};
             var panel=new StackPanel {Margin=new Thickness(16)};
-            panel.Children.Add(new TextBlock {Text="AI 서비스의 API 키를 붙여 넣으세요. Windows 사용자 계정으로 암호화해 이 PC에만 저장하며, 지금은 아무 데도 보내지 않습니다.",TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,0,0,10)});
+            panel.Children.Add(new TextBlock {Text="키는 Windows 사용자 계정으로 암호화해 저장합니다. 질문을 전송하면 선택한 공급자의 API 인증에 사용합니다.",TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,0,0,10)});
             var box=new PasswordBox {Margin=new Thickness(0,0,0,12),Padding=new Thickness(4)};
             panel.Children.Add(box);
             var row=new StackPanel {Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right};
@@ -286,9 +265,9 @@ namespace Urtzi {
                         return;
                     }
                     case "connect-claude": {
-                        string version; string node=FindNode(out version);
+                        string node=McpExecutable;
                         var want=DesiredServer(s,node);
-                        if(want==null || !File.Exists(McpScript)) { status.Text="문서 폴더, Node.js, mcp\\urtzi-mcp.js가 모두 있어야 연결할 수 있습니다."; return; }
+                        if(want==null || !File.Exists(McpScript)) { status.Text="문서 폴더와 Urtzi MCP 배포 파일을 확인하세요."; return; }
                         bool found; string config=ClaudeConfigPath(out found);
                         if(!found) { status.Text="Claude Desktop 설정 폴더를 찾지 못했습니다. \"설정 내용 복사\"로 직접 붙여 넣으세요."; return; }
                         var root=ReadJsonObject(config) ?? new Dictionary<string,object>();
@@ -316,8 +295,8 @@ namespace Urtzi {
                         break;
                     }
                     case "copy-config": {
-                        string version; var want=DesiredServer(s,FindNode(out version));
-                        if(want==null) { status.Text="문서 폴더와 Node.js가 있어야 설정을 만들 수 있습니다."; return; }
+                        var want=DesiredServer(s,McpExecutable);
+                        if(want==null) { status.Text="문서 폴더와 MCP 실행 파일을 확인하세요."; return; }
                         var b=new StringBuilder();
                         WriteJson(b,new Dictionary<string,object>{{"mcpServers",new Dictionary<string,object>{{"urtzi",want}}}},0);
                         try { Clipboard.SetText(b.ToString()); status.Text="설정 내용을 복사했습니다. claude_desktop_config.json의 mcpServers에 붙여 넣으세요."; }
@@ -365,6 +344,25 @@ namespace Urtzi {
                         rules["leases"]=new object[0];
                         SaveJson(file,rules,false);
                         status.Text="모든 권한을 거뒀습니다. AI의 다음 요청부터 적용됩니다.";
+                        break;
+                    }
+                    case "probe-mcp": ProbeDesktopServer(); return;
+                    case "provider-key":
+                    case "provider-clear":
+                    case "assign-key": {
+                        string provider;
+                        if(!args.TryGetValue("provider",out provider) || (provider!="OpenAI" && provider!="Anthropic")) return;
+                        string dest=ProviderKey(provider);
+                        if(action=="provider-clear") {
+                            if(Ask(provider+" 키를 지울까요?")) File.Delete(dest);
+                        } else if(action=="assign-key") {
+                            if(!File.Exists(KeyFile) || !Ask("기존 키를 "+provider+"에 지정할까요? 이 공급자의 기존 키를 대체합니다.")) return;
+                            SaveSecret(dest,ReadSecret(KeyFile)); File.Delete(KeyFile);
+                        } else {
+                            string secret=AskForKey(provider);
+                            if(String.IsNullOrWhiteSpace(secret)) return;
+                            SaveSecret(dest,secret.Trim());
+                        }
                         break;
                     }
                     case "api-key": {

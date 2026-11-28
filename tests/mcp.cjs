@@ -8,7 +8,7 @@ const work = fs.mkdtempSync(path.join(os.tmpdir(), 'urtzi-mcp-'));
 fs.copyFileSync(path.join(ROOT, 'examples', 'first-light.html'), path.join(work, 'first-light.html'));
 fs.writeFileSync(path.join(os.tmpdir(), 'urtzi-outside.html'), '<p>outside</p>');
 
-const child = spawn(process.execPath, [path.join(ROOT, 'mcp', 'urtzi-mcp.js'), '--root', work], { stdio: ['pipe', 'pipe', 'pipe'] });
+const child = spawn(process.env.URTZI_MCP_EXE || process.execPath, [...(process.env.URTZI_MCP_EXE ? [] : [path.join(ROOT, 'mcp', 'urtzi-mcp.js')]), '--root', work], { stdio: ['pipe', 'pipe', 'pipe'] });
 let buf = '', nextId = 1;
 const waiting = new Map(), stray = [];
 child.stdout.on('data', (d) => {

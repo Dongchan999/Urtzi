@@ -6,7 +6,7 @@ const fs = require('fs'), path = require('path'), vm = require('vm');
 const ROOT = path.join(__dirname, '..');
 const S = require('../engine/settings-page.js');
 
-const base = { version: '0.5.1', now: '2026-11-29T00:00:00.000Z', mcp: { script: 'C:\\U\\mcp\\urtzi-mcp.js', exists: true },
+const base = { serverReady: true, version: '0.5.1', now: '2026-11-29T00:00:00.000Z', mcp: { script: 'C:\\U\\mcp\\urtzi-mcp.js', exists: true },
   node: { found: true, path: 'C:\\node\\node.exe', version: 'v22.1.0' }, claude: { config: 'C:\\A\\Claude\\claude_desktop_config.json', found: true, connected: false },
   rules: {}, key: { saved: false }, board: { exists: false } };
 const page = (over) => S.html(Object.assign({}, base, over));
@@ -15,14 +15,14 @@ const page = (over) => S.html(Object.assign({}, base, over));
 let h = page({});
 assert(h.includes('urtzi:pick-folder?which=documents') && h.includes('urtzi:pick-folder?which=memory'));
 assert(!h.includes('urtzi:connect-claude') && h.includes('문서 폴더를 정하고'));
-assert(h.includes('메모리 폴더를 정하면') && h.includes('urtzi:api-key"') && h.includes('urtzi:home'));
+assert(h.includes('메모리 폴더를 정하면') && h.includes('urtzi:provider-key?provider=OpenAI') && h.includes('urtzi:home'));
 
 // folders set, Claude found, not connected → connect + copy
 h = page({ documents: 'C:\\문서', memory: 'C:\\기억', rules: { file: 'C:\\기억\\rules.json', exists: false }, board: { exists: true } });
 assert(h.includes('urtzi:connect-claude') && h.includes('urtzi:copy-config') && h.includes('urtzi:open-board') && h.includes('urtzi:rules-init'));
-assert(h.includes('C:\\문서') && h.includes('Node.js v22.1.0'));
+assert(h.includes('C:\\문서') && h.includes('Urtzi.Mcp.exe 준비됨'));
 // no node → no connect
-assert(!page({ documents: 'C:\\문서', node: { found: false } }).includes('urtzi:connect-claude'));
+assert(page({ documents: 'C:\\문서', node: { found: false } }).includes('urtzi:connect-claude'));
 // connected but different folders → reconnect + disconnect, other servers counted
 h = page({ documents: 'C:\\문서', claude: Object.assign({}, base.claude, { connected: true, matches: false, other: 2 }) });
 assert(h.includes('지금 폴더 설정과 다릅니다') && h.includes('urtzi:disconnect-claude') && h.includes('다른 연결 2개'));

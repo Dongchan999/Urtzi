@@ -89,7 +89,7 @@ assert(!fs.existsSync(path.join(mem, 'log.jsonl.lock')), 'lock released');
 fs.writeFileSync(doc, '<h1>관측 보고</h1><p>새벽 6시에 첫 빛이 들어왔다.</p>');
 fs.writeFileSync(path.join(os.tmpdir(), 'urtzi-mem-outside.html'), '<p>밖의 글</p>');
 const mem2 = path.join(work, 'memory2');
-const child = spawn(process.execPath, [path.join(ROOT, 'mcp', 'urtzi-mcp.js'), '--root', docs, '--memory', mem2], { stdio: ['pipe', 'pipe', 'pipe'] });
+const child = spawn(process.env.URTZI_MCP_EXE || process.execPath, [...(process.env.URTZI_MCP_EXE ? [] : [path.join(ROOT, 'mcp', 'urtzi-mcp.js')]), '--root', docs, '--memory', mem2], { stdio: ['pipe', 'pipe', 'pipe'] });
 let buf = '', nextId = 1; const waiting = new Map();
 child.stdout.on('data', (d) => { buf += d; for (let i; (i = buf.indexOf('\n')) >= 0;) { const m = JSON.parse(buf.slice(0, i)); buf = buf.slice(i + 1); const w = waiting.get(m.id); if (w) { waiting.delete(m.id); w(m); } } });
 const call = (method, params) => new Promise((res) => { const id = nextId++; waiting.set(id, res); child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n'); });
@@ -117,7 +117,7 @@ const tool = async (name, args) => (await call('tools/call', { name, arguments: 
   child.stdin.end(); await new Promise((r) => child.on('exit', r));
 
   // without --memory there are no memory tools and nothing is written
-  const plain = spawn(process.execPath, [path.join(ROOT, 'mcp', 'urtzi-mcp.js'), '--root', docs], { stdio: ['pipe', 'pipe', 'pipe'] });
+  const plain = spawn(process.env.URTZI_MCP_EXE || process.execPath, [...(process.env.URTZI_MCP_EXE ? [] : [path.join(ROOT, 'mcp', 'urtzi-mcp.js')]), '--root', docs], { stdio: ['pipe', 'pipe', 'pipe'] });
   let out = '';
   plain.stdout.on('data', (d) => { out += d; });
   plain.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) + '\n'); plain.stdin.end();

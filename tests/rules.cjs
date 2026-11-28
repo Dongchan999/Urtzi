@@ -79,7 +79,7 @@ assert(/outside every/.test(Rl.allow(r0, 'memory.propose', [path.join(docs, 'fre
 assert(/clean sessions only/.test(Rl.allow(r0, 'memory.propose', [path.join(docs, '보고서', 'r.html')], ['external'], t).reason));
 
 // 4. MCP with rules and memory
-const child = spawn(process.execPath, [path.join(ROOT, 'mcp', 'urtzi-mcp.js'), '--root', docs, '--memory', mem], { stdio: ['pipe', 'pipe', 'pipe'] });
+const child = spawn(process.env.URTZI_MCP_EXE || process.execPath, [...(process.env.URTZI_MCP_EXE ? [] : [path.join(ROOT, 'mcp', 'urtzi-mcp.js')]), '--root', docs, '--memory', mem], { stdio: ['pipe', 'pipe', 'pipe'] });
 let buf = '', nextId = 1; const waiting = new Map();
 child.stdout.on('data', (d) => { buf += d; for (let i; (i = buf.indexOf('\n')) >= 0;) { const msg = JSON.parse(buf.slice(0, i)); buf = buf.slice(i + 1); const w = waiting.get(msg.id); if (w) { waiting.delete(msg.id); w(msg); } } });
 const call = (method, params) => new Promise((res) => { const id = nextId++; waiting.set(id, res); child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n'); });

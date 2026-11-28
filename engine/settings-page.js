@@ -71,20 +71,20 @@
     // 2. AI connection (outside AI uses Urtzi as a tool)
     out.push('<section class="box"><h2>AI 연결 · Claude Desktop</h2>');
     out.push('<p class="note">Claude Desktop 같은 AI 앱이 Urtzi로 문서를 읽고, 근거를 남기고, 메모를 제안하게 합니다. 연결해도 AI는 문서 폴더 밖을 읽을 수 없고, 메모 확정과 권한은 여기서 사람이 정합니다.</p>');
-    out.push('<p class="row">' + state(!!node.found, node.found ? 'Node.js ' + (node.version || '') : 'Node.js가 없습니다') + '</p>');
-    if (!node.found) out.push('<p class="note">nodejs.org에서 LTS 버전을 설치한 뒤 이 화면을 다시 여세요. (Urtzi.exe 자체가 연결을 맡는 방식은 다음 단계입니다.)</p>');
+    out.push('<p class="row">' + state(!!d.serverReady, d.serverReady ? 'Urtzi.Mcp.exe 준비됨' : 'MCP 실행 파일 없음') + '</p>');
     out.push('<p class="row">' + state(!!mcp.exists, mcp.exists ? '연결 프로그램 mcp\\urtzi-mcp.js 있음' : 'mcp\\urtzi-mcp.js를 찾지 못했습니다') + '</p>');
     out.push('<p class="row">' + state(!!claude.found, claude.found ? 'Claude Desktop 설정 파일 찾음' : 'Claude Desktop 설정 폴더를 찾지 못했습니다') + '</p>');
     if (claude.config) out.push('<p class="path">' + esc(claude.config) + '</p>');
-    var ready = node.found && mcp.exists && d.documents;
+    var ready = d.serverReady && mcp.exists && d.documents;
     if (claude.connected) {
-      out.push('<p class="row">' + state(true, claude.matches ? '연결됨 — Claude Desktop을 완전히 껐다 켜면 적용됩니다' : '연결됨 — 단, 지금 폴더 설정과 다릅니다. 다시 연결하세요') + '</p>');
+      out.push('<p class="row">' + state(true, claude.matches ? '등록됨 — Claude Desktop을 완전히 껐다 켜면 적용됩니다' : '등록됨 — 단, 지금 폴더 설정과 다릅니다. 다시 연결하세요') + '</p>');
       out.push('<p class="act">' + (ready ? a('connect-claude', {}, '다시 연결') + '　·　' : '') + a('disconnect-claude', {}, '연결 해제') + '　·　' + a('copy-config', {}, '설정 내용 복사') + '</p>');
     } else {
       out.push('<p class="row">' + state(false, '연결 안 됨') + '</p>');
       out.push('<p class="act">' + (ready && claude.found ? a('connect-claude', {}, 'Claude Desktop에 연결') + '　·　' : '') +
-        (ready ? a('copy-config', {}, '설정 내용 복사') : '<span class="label">문서 폴더를 정하고 Node.js가 있어야 연결할 수 있습니다</span>') + '</p>');
+        (ready ? a('copy-config', {}, '설정 내용 복사') : '<span class="label">문서 폴더를 정하고 MCP 실행 파일이 있어야 연결할 수 있습니다</span>') + '</p>');
     }
+    if (ready && claude.matches) out.push('<p>' + a('probe-mcp', {}, '로컬 MCP 응답 확인') + '</p>');
     if (claude.other) out.push('<p class="note">설정 파일에 다른 연결 ' + esc(claude.other) + '개가 있습니다. 연결과 해제는 urtzi 항목만 바꾸고, 바꾸기 전에 원래 파일을 백업합니다.</p>');
     out.push('</section>');
 
@@ -112,11 +112,15 @@
     }
     out.push('</section>');
 
-    // 4. API key (for an AI inside Urtzi, a later step)
-    out.push('<section class="box"><h2>API 키 · Urtzi 안의 AI (준비 중)</h2>');
-    out.push('<p class="note">나중에 Urtzi 안에서 직접 AI와 대화할 때 쓸 키입니다. 지금은 저장만 하고 아무 데도 보내지 않습니다. 키는 Windows 사용자 계정으로 암호화해 이 PC에만 둡니다. 차단 자료는 어떤 경우에도 보내지 않고, 민감 자료는 사람이 허락할 때만 보낼 예정입니다.</p>');
-    out.push('<p class="row">' + state(!!key.saved, key.saved ? (key.provider || 'API') + ' 키 저장됨 ' + (key.hint || '') : '저장된 키 없음') + '</p>');
-    out.push('<p class="act">' + a('api-key', {}, key.saved ? '키 바꾸기' : '키 넣기') + (key.saved ? '　·　' + a('api-key-clear', {}, '키 지우기') : '') + '</p>');
+    out.push('<section class="box"><h2>선택 문단 질문 · API 키</h2>');
+    ['OpenAI','Anthropic'].forEach(function (provider) {
+      var saved = provider === 'OpenAI' ? d.openaiKey : d.anthropicKey;
+      var args = {provider:provider};
+      out.push('<p>' + provider + ' · ' + a('provider-key', args, saved ? '키 바꾸기' : '키 넣기') +
+        (saved ? ' · ' + a('provider-clear',args,'키 지우기') : '') +
+        (key.saved ? ' · ' + a('assign-key',args,'기존 키 지정') : '') + '</p>');
+    });
+    if (key.saved) out.push('<p>' + esc(key.provider) + ' 키 저장됨 ' + esc(key.hint) + ' · ' + a('api-key-clear',{},'기존 키 지우기') + '</p>');
     out.push('</section>');
 
     out.push('<p class="note">Urtzi ' + esc(d.version || '') + '　·　설정은 이 PC에만 저장됩니다.</p>');

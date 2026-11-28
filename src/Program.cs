@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -39,6 +39,7 @@ namespace Urtzi {
             home.Click+=delegate { GoHome(); }; DockPanel.SetDock(home,Dock.Right); tools.Children.Add(home);
             cancelPdf.Click+=delegate { CancelExtraction(); }; DockPanel.SetDock(cancelPdf,Dock.Right); tools.Children.Add(cancelPdf);
             DockPanel.SetDock(encodingButton,Dock.Right); tools.Children.Add(encodingButton);
+            var ai=Tool("AI 질문",delegate {AskSelection();}); DockPanel.SetDock(ai,Dock.Right); tools.Children.Add(ai);
             InitEditing(tools);
             InitSettings(tools);
             var encodings=new ContextMenu();

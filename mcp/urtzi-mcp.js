@@ -346,7 +346,7 @@ function handle(msg) {
   }
 }
 
-if (require.main === module) {
+function start() {
   const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
   rl.on('line', (line) => {
     if (!line.trim()) return;
@@ -358,4 +358,5 @@ if (require.main === module) {
   rl.on('close', () => process.exit(0));
   process.stderr.write('urtzi mcp ready, root ' + ROOT + (MEMORY ? ', memory ' + MEMORY : '') + '\n');
 }
-module.exports = { TOOLS, handle };
+if (require.main === module) start();
+module.exports = { TOOLS, handle, start };

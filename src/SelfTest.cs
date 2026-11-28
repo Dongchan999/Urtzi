@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Linq;
 using System.Text;
@@ -128,6 +128,7 @@ namespace Urtzi {
             VerifyStartScreen(output);
             VerifyEditing(output);
             VerifyBoard(output);
+            System.Threading.Tasks.Task.Run((Action)VerifyProviderRequests).GetAwaiter().GetResult();
             VerifySettings(output);
             string imports="DOCX/PDF fixtures unavailable; import checks skipped.";
             string fixtures=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"tests","fixtures");
@@ -452,6 +453,35 @@ namespace Urtzi {
         }
         // Settings: folders, Claude Desktop connection that keeps other entries and backs up,
         // rules and leases in the cli/rules.js format, the API key encrypted, links honoured only here.
+        sealed class ApiFixture : System.Net.Http.HttpMessageHandler {
+            public bool OpenAI;
+            protected override async System.Threading.Tasks.Task<System.Net.Http.HttpResponseMessage> SendAsync(
+                System.Net.Http.HttpRequestMessage req,System.Threading.CancellationToken token) {
+                var body=(System.Collections.Generic.Dictionary<string,object>)new JavaScriptSerializer().DeserializeObject(await req.Content.ReadAsStringAsync());
+                Require((string)body["model"]=="fixture","model routing");
+                Require(req.RequestUri.AbsoluteUri==(OpenAI ? "https://api.openai.com/v1/responses" : "https://api.anthropic.com/v1/messages"),"provider endpoint");
+                string input;
+                if(OpenAI) {
+                    Require(req.Headers.Authorization.Parameter=="fixture-key" && !(bool)body["store"],"OpenAI auth and storage");
+                    input=(string)body["input"];
+                } else {
+                    Require(req.Headers.GetValues("x-api-key").Single()=="fixture-key" && req.Headers.Contains("anthropic-version"),"Anthropic auth");
+                    var message=(System.Collections.Generic.Dictionary<string,object>)((object[])body["messages"])[0];
+                    input=(string)message["content"];
+                }
+                var selected=new JavaScriptSerializer().Deserialize<System.Collections.Generic.Dictionary<string,string>>(input);
+                Require(selected.Count==2 && selected["quote"]=="선택한 글" && selected["question"]=="무슨 뜻?","only quote and question");
+                string response=OpenAI ? @"{""output"":[{""type"":""message"",""content"":[{""type"":""output_text"",""text"":""답변""}]}]}" :
+                    @"{""content"":[{""type"":""text"",""text"":""답변""}]}";
+                return new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK) {Content=new System.Net.Http.StringContent(response)};
+            }
+        }
+        static void VerifyProviderRequests() {
+            foreach(bool openai in new[]{true,false}) using(var client=new System.Net.Http.HttpClient(new ApiFixture{OpenAI=openai})) {
+                var task=Reader.RequestAnswer(client,openai ? "OpenAI" : "Anthropic","fixture","fixture-key","선택한 글","무슨 뜻?",System.Threading.CancellationToken.None);
+                Require(task.GetAwaiter().GetResult()=="답변","provider answer text");
+            }
+        }
         static void VerifySettings(string output) {
             string dir=Path.Combine(output,"settings-"+Guid.NewGuid().ToString("N").Substring(0,6));
             string docs=Path.Combine(dir,"문서"), mem=Path.Combine(dir,"기억"), claude=Path.Combine(dir,"Claude");
@@ -483,9 +513,9 @@ namespace Urtzi {
                     var root=read(config); var servers=(System.Collections.Generic.Dictionary<string,object>)root["mcpServers"];
                     var urtzi=(System.Collections.Generic.Dictionary<string,object>)servers["urtzi"]; var args=(object[])urtzi["args"];
                     Require((string)root["theme"]=="dark" && servers.ContainsKey("other") && (string)urtzi["command"]==Reader.NodeOverride,"다른 설정 유지하며 연결");
-                    Require(((string)args[0]).EndsWith("urtzi-mcp.js") && (string)args[2]==saved.documents && (string)args[4]==saved.memory,"연결 인수");
+                    Require((string)args[0]=="--root" && (string)args[1]==saved.documents && (string)args[3]==saved.memory,"연결 인수");
                     Require(Directory.GetFiles(claude,"claude_desktop_config.json.urtzi-backup-*").Length==1,"연결 전 백업");
-                    view.SelectAll(); Require(view.Selected.Contains("연결됨"),"연결 상태 표시");
+                    view.SelectAll(); Require(view.Selected.Contains("등록됨"),"연결 상태 표시");
                     window.FollowLink("urtzi:rules-init");
                     string rules=Path.Combine(mem,"rules.json");
                     Require(File.Exists(rules) && (string)read(rules)["schema"]=="urtzi.rules/1","규칙 파일 만들기");
@@ -500,7 +530,13 @@ namespace Urtzi {
                     window.FollowLink("urtzi:api-key");
                     string keyFile=Path.Combine(Reader.HistoryFolder,"ai-key.dat");
                     Require(File.Exists(keyFile) && !Encoding.UTF8.GetString(File.ReadAllBytes(keyFile)).Contains("sk-ant") && window.SettingsJson().Contains("9876"),"API 키 암호화 저장");
-                    window.FollowLink("urtzi:api-key-clear");
+                    window.FollowLink("urtzi:assign-key?provider=Anthropic");
+                    Require(File.Exists(Path.Combine(Reader.HistoryFolder,"ai-Anthropic.dat")) && !File.Exists(keyFile),"legacy key explicitly assigned");
+                    window.AskKey=()=>"test-openai-key";
+                    window.FollowLink("urtzi:provider-key?provider=OpenAI");
+                    Require(File.Exists(Path.Combine(Reader.HistoryFolder,"ai-OpenAI.dat")),"separate provider key");
+                    window.FollowLink("urtzi:provider-clear?provider=OpenAI");
+                    Require(!File.Exists(Path.Combine(Reader.HistoryFolder,"ai-OpenAI.dat")) && File.Exists(Path.Combine(Reader.HistoryFolder,"ai-Anthropic.dat")),"independent keys");
                     Require(!File.Exists(keyFile),"API 키 지우기");
                     window.FollowLink("urtzi:disconnect-claude");
                     servers=(System.Collections.Generic.Dictionary<string,object>)read(config)["mcpServers"];
