@@ -158,5 +158,17 @@ const propose = (p, address, text) => tool('urtzi_memory_propose', { text, topic
 
   // (without a rules file, --memory alone still allows proposals: tests/memory.cjs)
   fs.rmSync(work, { recursive: true, force: true });
+  // absolute patterns (what the app writes for "this file / this folder") and requireLease:false
+  const abs = Rl.empty(path.join(work, 'elsewhere'));
+  abs.grades = [{ path: docs.replace(/\\/g, '/') + '/일기/', grade: 'sensitive' }, { path: path.join(docs, '일기', 'ok.html'), grade: 'normal' }];
+  assert.equal(Rl.gradeOf(abs, path.join(docs, '일기', 'd.html')), 'sensitive', 'absolute folder pattern outside the root');
+  assert.equal(Rl.gradeOf(abs, path.join(docs, '일기', 'ok.html')), 'normal', 'later absolute file rule wins');
+  assert.equal(Rl.gradeOf(abs, path.join(docs, 'free.html')), 'normal');
+  assert.equal(Rl.allow(abs, 'memory.propose', [], ['sensitive']).ok, false, 'leases required by default');
+  abs.requireLease = false;
+  assert.equal(Rl.allow(abs, 'memory.propose', [], ['sensitive']).ok, true, 'requireLease:false allows proposals');
+  assert.equal(Rl.summary(abs).requireLease, false);
+  const bad = Object.assign({}, abs, { requireLease: 'no' });
+  assert.throws(() => Rl.write(path.join(work, 'bad.json'), bad), /requireLease/);
   console.log('PASS rules patterns/grades, person-only commands, leases (expiry, scope, clean-only, revoke), blocked reads, taint, broken rules, note marks, board export');
 })().catch((e) => { console.error(e); child.kill(); process.exit(1); });

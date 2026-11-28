@@ -30,6 +30,7 @@ var nativeDocument = (function (engine) {
   function memoryNote(logText, id) { return JSON.stringify(UrtziMemory.note(logText, id)); }
   function memoryEvent(logText, eventJson) { return UrtziMemory.eventLine(logText, JSON.parse(eventJson)); }
   function memoryWithout(logText, id) { return UrtziMemory.without(logText, id); }
+  function memorySearch(logText, query, limit) { return JSON.stringify(UrtziMemory.search(logText, query, limit)); }
   function openText(source) {
     const next = engine.loadDocument('<body style="padding:24px;font-family:Malgun Gothic;line-height:1.65"></body>');
     next.plainText = source.replace(/\r\n?/g, '\n');
@@ -165,5 +166,5 @@ var nativeDocument = (function (engine) {
     }
     return JSON.stringify(tables);
   }
-  return { open, openStart, openSettings, openBoard, memoryNote, memoryEvent, memoryWithout, openText, openWord, imageSources, accessibleTables, layout, viewport, nearest, scrollTable, step, locate, linkAt };
+  return { open, openStart, openSettings, openBoard, memoryNote, memoryEvent, memoryWithout, memorySearch, openText, openWord, imageSources, accessibleTables, layout, viewport, nearest, scrollTable, step, locate, linkAt };
 })(UrtziEngine);

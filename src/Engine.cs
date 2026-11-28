@@ -152,6 +152,7 @@ namespace Urtzi {
         public void OpenBoard(string log) { Plain=Str(Call("openBoard",JsString(log))); Images.Clear(); CaptureTables(false); }
         public string MemoryNote(string log,string id) { return Str(Call("memoryNote",JsString(log),JsString(id))); }
         public string MemoryEvent(string log,string eventJson) { return Str(Call("memoryEvent",JsString(log),JsString(eventJson))); }
+        public string MemorySearch(string log,string query,int limit) { return Str(Call("memorySearch",JsString(log),JsString(query),Num(limit))); }
         public string MemoryWithout(string log,string id) { return Str(Call("memoryWithout",JsString(log),JsString(id))); }
         public void OpenText(string text) { Plain = Str(Call("openText",JsString(text))); Images.Clear();CaptureTables(false); }
         public void OpenWord(List<WordSection> sections) {

@@ -48,6 +48,7 @@ function validate(r, file) {
   if (r.default != null && !GRADES.includes(r.default)) throw fail('default must be one of ' + GRADES.join(', ') + where);
   if (!Array.isArray(r.grades) || !Array.isArray(r.leases)) throw fail('grades and leases must be arrays' + where);
   for (const g of r.grades) if (!g || typeof g.path !== 'string' || !GRADES.includes(g.grade)) throw fail('each grade needs path and a known grade' + where);
+  if (r.requireLease != null && typeof r.requireLease !== 'boolean') throw fail('requireLease must be true or false' + where);
   for (const l of r.leases) {
     if (!l || !ACTIONS.includes(l.action)) throw fail('each lease needs a known action' + where);
     if (!Number.isFinite(expiryTime(l.until))) throw fail('until must be a valid ISO timestamp with a time zone' + where);
@@ -100,12 +101,20 @@ function relative(r, file) {
   if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return null;
   return rel.split(path.sep).join('/');
 }
-// Files outside the rules root get the default grade.
+// A pattern that starts with a drive (C:\ or C:/), a UNC share (\\server) or "/" is
+// absolute and is matched against the full path; the app writes these when the person
+// grades the open file or its folder. Other patterns are relative to the rules root.
+function isAbsolutePattern(p) { return /^[A-Za-z]:[\\/]/.test(p) || /^[\\/]/.test(p); }
+function fullPath(file) { return path.resolve(file).replace(/\\/g, '/'); }
+// Files outside the rules root get the default grade unless an absolute pattern names them.
 function gradeOf(r, file) {
   if (!r) return 'normal';
-  const rel = relative(r, file);
+  const rel = relative(r, file), full = fullPath(file);
   let g = r.default || 'normal';
-  if (rel != null) for (const rule of r.grades) if (matcher(rule.path).test(rel)) g = rule.grade;
+  for (const rule of r.grades) {
+    const target = isAbsolutePattern(rule.path) ? full : rel;
+    if (target != null && matcher(rule.path).test(target)) g = rule.grade;
+  }
   return g;
 }
 function inScope(r, lease, file) {
@@ -117,6 +126,9 @@ function inScope(r, lease, file) {
 // May the agent do `action` now, for these files, in a session with this taint?
 // Returns { ok, lease } or { ok:false, reason }.
 function allow(r, action, files, taint, now) {
+  // requireLease:false (what the app writes): proposals are always allowed, because a
+  // proposed note changes nothing until the person accepts it on the research board.
+  if (r.requireLease === false) return { ok: true, lease: null };
   const live = activeLeases(r, now).filter((l) => l.action === action);
   if (!live.length) return { ok: false, reason: 'no active lease for ' + action };
   const fits = live.filter((l) => files.every((f) => inScope(r, l, f)));
@@ -138,7 +150,7 @@ function activeLeases(r, now = new Date()) {
 
 function summary(r, now) {
   if (!r) return { on: false };
-  return { on: true, root: r.root, default: r.default, grades: r.grades,
+  return { on: true, root: r.root, default: r.default, grades: r.grades, requireLease: r.requireLease !== false,
     leases: activeLeases(r, now).map((l) => ({ id: l.id, action: l.action, scope: l.scope || '**', until: l.until, cleanOnly: !!l.cleanOnly, note: l.note || null })) };
 }
 

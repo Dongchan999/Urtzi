@@ -146,7 +146,22 @@
       '<section class="board">\n' + shown.map(card).join('\n') + '\n</section>\n</body></html>\n';
   }
 
-  var api = { STATUSES: STATUSES, replay: replay, note: note, eventLine: eventLine, without: without, boardHtml: boardHtml };
+  // Every word must appear in the note, its topic or a quote. Accepted and proposed by
+  // default, newest first, so an assistant sees the person's confirmed notes.
+  function search(text, query, limit) {
+    var words = String(query || '').toLowerCase().split(/\s+/).filter(Boolean);
+    var hits = replay(text).notes.filter(function (n) {
+      if (n.status === 'rejected') return false;
+      var hay = (n.text + '\n' + n.topic + '\n' + n.evidence.map(function (e) { return (e.quote || '') + ' ' + (e.name || ''); }).join('\n')).toLowerCase();
+      return words.every(function (w) { return hay.indexOf(w) >= 0; });
+    }).reverse();
+    return hits.slice(0, limit > 0 ? limit : 20).map(function (n) {
+      return { id: n.id, status: n.status, topic: n.topic, text: n.text, grade: n.grade,
+        evidence: n.evidence.map(function (e) { return { name: e.name, quote: e.quote }; }) };
+    });
+  }
+
+  var api = { STATUSES: STATUSES, replay: replay, note: note, eventLine: eventLine, without: without, boardHtml: boardHtml, search: search };
   if (typeof module === 'object' && module.exports) module.exports = api;
   root.UrtziMemory = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -28,6 +28,7 @@ namespace Urtzi {
         void UpdateEditButton() {
             editButton.Visibility=CanEdit || editing ? Visibility.Visible : Visibility.Collapsed;
             editButton.Content=editing ? "읽기" : "편집";
+            RefreshGrade();
         }
         internal void EnterEditor() {
             if(editing) return;

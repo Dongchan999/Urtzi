@@ -13,7 +13,11 @@ using System.Windows.Controls;
 
 namespace Urtzi {
     // Stored on this PC next to the reading history.
-    public sealed class UrtziSettingsData { public string documents, memory, openaiModel, anthropicModel, chatProvider; }
+    public sealed class UrtziSettingsData {
+        public string documents, memory, openaiModel, anthropicModel, chatProvider;
+        // True when memory is the default folder (Documents\Urtzi); not saved, so the default can move.
+        [ScriptIgnore] public bool memoryIsDefault;
+    }
 
     // Settings: folders, the Claude Desktop connection, rules and leases, and an API key
     // slot. The page is drawn by engine/settings-page.js; its urtzi: links work only here.
@@ -37,14 +41,38 @@ namespace Urtzi {
             try {
                 if(File.Exists(SettingsFile)) {
                     var s=new JavaScriptSerializer().Deserialize<UrtziSettingsData>(File.ReadAllText(SettingsFile,Encoding.UTF8));
-                    if(s!=null) return s;
+                    if(s!=null) return WithDefaults(s);
                 }
             } catch(IOException) {} catch(UnauthorizedAccessException) {} catch(ArgumentException) {} catch(InvalidOperationException) {}
-            return new UrtziSettingsData();
+            return WithDefaults(new UrtziSettingsData());
+        }
+        // Nothing has to be chosen before Urtzi is useful: memory lives in Documents\Urtzi
+        // until the person picks another folder. The documents folder is asked for only
+        // when Claude Desktop is connected, because only that needs a reading boundary.
+        internal static string DefaultMemoryOverride;
+        internal static string DefaultMemory {get{return DefaultMemoryOverride ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),"Urtzi");}}
+        static UrtziSettingsData WithDefaults(UrtziSettingsData s) {
+            if(String.IsNullOrEmpty(s.memory)) { s.memory=DefaultMemory; s.memoryIsDefault=true; }
+            return s;
         }
         static void SaveSettings(UrtziSettingsData s) {
             Directory.CreateDirectory(HistoryFolder);
-            File.WriteAllText(SettingsFile,new JavaScriptSerializer().Serialize(s),new UTF8Encoding(false));
+            var stored=new UrtziSettingsData {documents=s.documents,memory=s.memoryIsDefault ? null : s.memory,
+                openaiModel=s.openaiModel,anthropicModel=s.anthropicModel,chatProvider=s.chatProvider};
+            File.WriteAllText(SettingsFile,new JavaScriptSerializer().Serialize(stored),new UTF8Encoding(false));
+        }
+        // The rules file, created on first need with requireLease:false: proposals are always
+        // allowed, because a proposed note changes nothing until the person accepts it.
+        static Dictionary<string,object> EnsureRules(UrtziSettingsData s,out string file) {
+            file=RulesFile(s);
+            var rules=ReadJsonObject(file);
+            if(rules!=null) {
+                if((Get(rules,"schema") as string)!="urtzi.rules/1") throw new InvalidDataException("규칙 파일 형식이 아닙니다: "+file);
+                return rules;
+            }
+            Directory.CreateDirectory(s.memory);
+            return new Dictionary<string,object> {{"schema","urtzi.rules/1"},{"root",s.memory},{"default","normal"},
+                {"requireLease",false},{"grades",new object[0]},{"leases",new object[0]}};
         }
 
         void InitSettings(DockPanel tools) {
@@ -88,7 +116,7 @@ namespace Urtzi {
             } catch(Exception e) { claude["error"]=e.Message; }
             var data=new Dictionary<string,object> {
                 {"version",Version},{"now",DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'",CultureInfo.InvariantCulture)},
-                {"documents",s.documents},{"memory",s.memory},
+                {"documents",s.documents},{"memory",s.memory},{"memoryDefault",s.memoryIsDefault},
                 {"mcp",new Dictionary<string,object>{{"script",McpScript},{"exists",File.Exists(McpScript)}}},
                 {"serverReady",File.Exists(McpExecutable)},
                 {"claude",claude},
@@ -179,6 +207,7 @@ namespace Urtzi {
                 var r=ReadJsonObject(file);
                 if(r==null || (Get(r,"schema") as string)!="urtzi.rules/1") throw new InvalidDataException("urtzi.rules/1 형식이 아닙니다");
                 o["default"]=Get(r,"default") ?? "normal";
+                o["requireLease"]=!(Get(r,"requireLease") is bool) || (bool)Get(r,"requireLease");
                 o["grades"]=Get(r,"grades") ?? new object[0];
                 var live=new List<object>();
                 var leases=Get(r,"leases") as object[];
@@ -221,6 +250,12 @@ namespace Urtzi {
             return dialog.ShowDialog()==true ? box.Password : null;
         }
 
+        // Asked at the moment Claude Desktop needs a reading boundary, not before.
+        bool AskDocuments(UrtziSettingsData s) {
+            string chosen=ChooseFolder("documents",null);
+            if(String.IsNullOrEmpty(chosen)) { status.Text="Claude Desktop이 읽을 문서 폴더를 골라야 연결할 수 있습니다."; return false; }
+            s.documents=Path.GetFullPath(chosen); SaveSettings(s); return true;
+        }
         bool Ask(string message) {
             return Confirm!=null ? Confirm(message) :
                 MessageBox.Show(this,message,"Urtzi 설정",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes;
@@ -248,7 +283,7 @@ namespace Urtzi {
                         string chosen=ChooseFolder(value,value=="documents" ? s.documents : s.memory);
                         if(String.IsNullOrEmpty(chosen)) return;
                         chosen=Path.GetFullPath(chosen);
-                        if(value=="documents") s.documents=chosen; else s.memory=chosen;
+                        if(value=="documents") s.documents=chosen; else { s.memory=chosen; s.memoryIsDefault=false; }
                         SaveSettings(s);
                         status.Text=(value=="documents" ? "문서 폴더" : "메모리 폴더")+"를 정했습니다. AI 연결에 반영하려면 다시 연결하세요.";
                         break;
@@ -265,6 +300,7 @@ namespace Urtzi {
                         return;
                     }
                     case "connect-claude": {
+                        if(String.IsNullOrEmpty(s.documents) && !AskDocuments(s)) return;
                         string node=McpExecutable;
                         var want=DesiredServer(s,node);
                         if(want==null || !File.Exists(McpScript)) { status.Text="문서 폴더와 Urtzi MCP 배포 파일을 확인하세요."; return; }
@@ -295,6 +331,7 @@ namespace Urtzi {
                         break;
                     }
                     case "copy-config": {
+                        if(String.IsNullOrEmpty(s.documents) && !AskDocuments(s)) return;
                         var want=DesiredServer(s,McpExecutable);
                         if(want==null) { status.Text="문서 폴더와 MCP 실행 파일을 확인하세요."; return; }
                         var b=new StringBuilder();
@@ -307,11 +344,26 @@ namespace Urtzi {
                         string file=RulesFile(s);
                         if(file==null) return;
                         if(File.Exists(file)) { status.Text="규칙 파일이 이미 있습니다."; break; }
-                        if(!Ask("규칙 파일을 만들까요?\n\n만든 뒤에는 이 화면에서 허락한 기간 동안만 AI가 메모를 제안할 수 있습니다.\n"+file)) return;
-                        var rules=new Dictionary<string,object> {{"schema","urtzi.rules/1"},{"root",s.documents ?? s.memory},{"default","normal"},
-                            {"grades",new object[0]},{"leases",new object[0]}};
+                        string made; SaveJson(file,EnsureRules(s,out made),false);
+                        status.Text="규칙 파일을 만들었습니다.";
+                        break;
+                    }
+                    case "propose-mode": {
+                        args.TryGetValue("mode",out value);
+                        if(value!="lease" && value!="always") return;
+                        string file; var rules=EnsureRules(s,out file);
+                        if(value=="lease" && !Ask("Claude Desktop의 메모 제안을 허락한 시간에만 받을까요?\n바꾼 뒤에는 \"2시간 허락\" 같은 버튼을 눌러야 제안이 들어옵니다.")) return;
+                        rules["requireLease"]=value=="lease";
                         SaveJson(file,rules,false);
-                        status.Text="규칙 파일을 만들었습니다. AI가 메모를 제안하게 하려면 시간을 정해 허락하세요.";
+                        status.Text=value=="lease" ? "이제 허락한 시간에만 메모 제안을 받습니다." : "이제 메모 제안을 항상 받습니다. 확정은 연구 보드에서 합니다.";
+                        break;
+                    }
+                    case "ungrade": {
+                        if(!args.TryGetValue("path",out value)) return;
+                        string file; var rules=EnsureRules(s,out file);
+                        var grades=((Get(rules,"grades") as object[]) ?? new object[0]).Where(g=>{var d=g as Dictionary<string,object>; return d==null || (Get(d,"path") as string)!=value;}).ToArray();
+                        rules["grades"]=grades; SaveJson(file,rules,false);
+                        status.Text="공개 범위 규칙을 지웠습니다: "+value;
                         break;
                     }
                     case "grant": {

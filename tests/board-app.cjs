@@ -61,6 +61,11 @@ assert.equal(JSON.parse(nd.memoryNote(lines, 'n1')).evidence[0].quote, '둘째 �
 assert.equal(nd.memoryNote(lines, 'n9'), 'null');
 assert.equal(JSON.parse(nd.memoryEvent(lines, JSON.stringify({ type: 'note.reject', by: 'human', id: 'n1' }))).seq, 6);
 assert(!nd.memoryWithout(lines, 'n1').includes('"id":"n1"'));
+// search for the chat assistant: accepted and proposed only, newest first, words in quotes count
+const found = JSON.parse(nd.memorySearch(lines, '', 0));
+assert.deepEqual(found.map((n) => n.id), ['n2', 'n1']);
+assert.deepEqual(JSON.parse(nd.memorySearch(lines, '둘째 문장', 5)).map((n) => n.id), ['n1']);
+assert.deepEqual(JSON.parse(nd.memorySearch(lines, '보류될', 5)), [], 'rejected notes are not offered');
 // an empty log still draws a board with a hint
 assert(nd.openBoard('').includes('아직 보여 줄 메모가 없습니다'));
 // the bundled example log replays without problems and cites first-light.html

@@ -47,6 +47,8 @@ namespace Urtzi {
             System.Threading.SynchronizationContext.SetSynchronizationContext(new System.Windows.Threading.DispatcherSynchronizationContext());
             string output=Path.GetDirectoryName(Path.GetFullPath(log));
             Reader.HistoryFolder=Path.Combine(output,"h"+Guid.NewGuid().ToString("N").Substring(0,6));
+            // Never touch the person's real Documents\Urtzi from a test.
+            Reader.DefaultMemoryOverride=Path.Combine(output,"m"+Guid.NewGuid().ToString("N").Substring(0,6));
             VerifyReadingTools(output);
             var fonts=new FontBook();
             using(var engine=new Engine(fonts)) {
@@ -501,7 +503,8 @@ namespace Urtzi {
                     window.FollowLink("urtzi:settings");
                     Require(window.OnSettingsScreen && window.Title=="설정 · Urtzi","시작 화면에서 설정 열기");
                     var view=window.TextView; view.SelectAll();
-                    Require(view.Selected.Contains("AI 연결") && view.Selected.Contains("아직 정하지 않았습니다"),"설정 화면 내용");
+                    Require(view.Selected.Contains("AI 연결") && view.Selected.Contains("기본 위치") && view.Selected.Contains(Reader.DefaultMemoryOverride) && view.Selected.Contains("연결할 때 묻습니다"),"설정 화면 내용: 기본 메모리 폴더");
+                    Require(Reader.LoadSettings().memory==Reader.DefaultMemoryOverride && Reader.LoadSettings().memoryIsDefault,"기본 메모리 폴더");
                     window.PickFolder=w=>w=="documents" ? docs : mem;
                     window.FollowLink("urtzi:pick-folder?which=documents"); window.FollowLink("urtzi:pick-folder?which=memory");
                     var saved=Reader.LoadSettings();
@@ -518,6 +521,9 @@ namespace Urtzi {
                     Require(Directory.GetFiles(claude,"claude_desktop_config.json.urtzi-backup-*").Length==1,"연결 전 백업");
                     view.SelectAll(); Require(view.Selected.Contains("등록됨"),"연결 상태 표시");
                     window.FollowLink("urtzi:rules-init");
+                    Require(!(bool)read(Path.Combine(mem,"rules.json"))["requireLease"],"앱이 만든 규칙은 항상 허락");
+                    window.FollowLink("urtzi:propose-mode?mode=lease");
+                    Require((bool)read(Path.Combine(mem,"rules.json"))["requireLease"],"허락한 시간에만으로 바꾸기");
                     string rules=Path.Combine(mem,"rules.json");
                     Require(File.Exists(rules) && (string)read(rules)["schema"]=="urtzi.rules/1","규칙 파일 만들기");
                     window.FollowLink("urtzi:grant?hours=2"); window.FollowLink("urtzi:grant?hours=99");
@@ -561,9 +567,14 @@ namespace Urtzi {
             public readonly System.Collections.Generic.List<string> Urls=new System.Collections.Generic.List<string>();
             public readonly System.Collections.Generic.List<System.Collections.Generic.Dictionary<string,object>> Bodies=new System.Collections.Generic.List<System.Collections.Generic.Dictionary<string,object>>();
             public bool Fail;
+            // Scripted replies (tool calls) are used first; then the default text answer.
+            public readonly System.Collections.Generic.Queue<string> Next=new System.Collections.Generic.Queue<string>();
+            public readonly System.Collections.Generic.List<string> Raw=new System.Collections.Generic.List<string>();
             protected override async System.Threading.Tasks.Task<System.Net.Http.HttpResponseMessage> SendAsync(System.Net.Http.HttpRequestMessage req,System.Threading.CancellationToken token) {
                 Urls.Add(req.RequestUri.AbsoluteUri);
-                Bodies.Add((System.Collections.Generic.Dictionary<string,object>)new JavaScriptSerializer().DeserializeObject(await req.Content.ReadAsStringAsync()));
+                string raw=await req.Content.ReadAsStringAsync(); Raw.Add(raw);
+                Bodies.Add((System.Collections.Generic.Dictionary<string,object>)new JavaScriptSerializer().DeserializeObject(raw));
+                if(Next.Count>0) return new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK) {Content=new System.Net.Http.StringContent(Next.Dequeue())};
                 if(Fail) return new System.Net.Http.HttpResponseMessage((System.Net.HttpStatusCode)401) {Content=new System.Net.Http.StringContent("{\"error\":{\"message\":\"bad key\"}}")};
                 bool openai=req.RequestUri.Host=="api.openai.com";
                 string text="답 "+Bodies.Count;
@@ -619,6 +630,36 @@ namespace Urtzi {
                     WaitFor(window,()=>window.ChatInput.Text=="실패할 질문" && fixture.Bodies.Count==4);
                     Require(window.ChatTurns.Count==6,"실패한 질문은 기록하지 않음");
                     fixture.Fail=false;
+                    // tools: the AI finds text in the open document and cites it; the citation button selects it
+                    window.ChatProvider.SelectedIndex=0;
+                    fixture.Next.Enqueue(@"{""output"":[{""type"":""function_call"",""id"":""fc_1"",""call_id"":""call_1"",""name"":""find_in_open_document"",""arguments"":""{\""query\"":\""둘째\""}""}]}");
+                    fixture.Next.Enqueue(@"{""output"":[{""type"":""message"",""content"":[{""type"":""output_text"",""text"":""둘째는 〔7-9〕에 있습니다""}]}]}");
+                    int before=fixture.Bodies.Count;
+                    window.ChatInput.Text="둘째가 어디 있어?"; window.SendChat();
+                    WaitFor(window,()=>window.ChatTurns.Count==8);
+                    Require(fixture.Bodies.Count==before+2 && fixture.Bodies[before].ContainsKey("tools"),"도구를 주고 두 번 요청");
+                    string second=fixture.Raw[before+1];
+                    Require(second.Contains("function_call_output") && second.Contains("call_1") && second.Contains("\\\"start\\\":7") && !second.Contains("fc_1"),"도구 결과를 돌려보냄(id 없이)");
+                    Require(window.ChatTurns[7].text=="둘째는 〔7-9〕에 있습니다","도구 뒤 최종 답");
+                    window.ShowEvidence(doc,7,9,"둘째");
+                    Require(window.TextView.Selected=="둘째","근거 버튼으로 그 자리 선택");
+                    // proposing a note: asked in the chat; declined writes nothing, approved writes a proposed note
+                    window.ChatProvider.SelectedIndex=1;
+                    string log=Path.Combine(Reader.DefaultMemoryOverride,"log.jsonl");
+                    string propose=@"{""stop_reason"":""tool_use"",""content"":[{""type"":""tool_use"",""id"":""tu_1"",""name"":""propose_memory_note"",""input"":{""text"":""둘째 문장이 있다"",""topic"":""검사"",""start"":7,""end"":12}}]}";
+                    string asked=null; window.ChatApprove=q=>{asked=q;return false;};
+                    fixture.Next.Enqueue(propose); fixture.Next.Enqueue(@"{""content"":[{""type"":""text"",""text"":""남기지 않았습니다""}]}");
+                    window.ChatInput.Text="메모해 줘"; window.SendChat();
+                    WaitFor(window,()=>window.ChatTurns.Count==10);
+                    Require(asked!=null && asked.Contains("둘째 문장이 있다") && asked.Contains("둘째 문장") && (!File.Exists(log) || !File.ReadAllText(log).Contains("둘째 문장이 있다")),"거절하면 메모 없음");
+                    Require(fixture.Raw[fixture.Raw.Count-1].Contains("tool_result") && fixture.Raw[fixture.Raw.Count-1].Contains("declined"),"거절을 AI에게 알림");
+                    window.ChatApprove=q=>true;
+                    fixture.Next.Enqueue(propose); fixture.Next.Enqueue(@"{""content"":[{""type"":""text"",""text"":""남겼습니다""}]}");
+                    window.ChatInput.Text="다시 메모해 줘"; window.SendChat();
+                    WaitFor(window,()=>window.ChatTurns.Count==12);
+                    string written=File.ReadAllText(log,Encoding.UTF8);
+                    Require(written.Contains("\"type\":\"note.propose\"") && written.Contains("\"by\":\"ai\"") && written.Contains("\"via\":\"chat\"") && written.Contains("\"quote\":\"둘째 문장\""),"승인하면 제안 메모와 근거");
+                    window.ChatApprove=null;
                     // blocked by the person's rules: never attached (needs the bundled helper)
                     string helper=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Urtzi.Mcp.exe");
                     if(File.Exists(helper)) {

@@ -182,6 +182,18 @@ function check(dir, opts) {
   for (const n of notes.values()) {
     if (n.status === 'rejected') continue;
     const ev = n.evidence.map((e) => {
+      // Notes made in the app's chat cite the app's reading text (any format, DOCX and PDF
+      // too) by range and quote, without an urtzi:// address. The command line cannot
+      // read those formats the same way, so it only checks that the quote is still there.
+      if (!e.address) {
+        try {
+          const file = evidenceFile(dir, e);
+          if (!fs.existsSync(file)) return { name: e.name, status: 'missing-file' };
+          if (!/\.(html?|txt|svg)$/i.test(file)) return { name: e.name, status: 'unchecked' };
+          if (!cache.has(file)) cache.set(file, cli.render(readFile(file), { width: 760, readingWidth: 760 }));
+          return { name: e.name, status: cache.get(file).plain.includes(e.quote) ? 'quote-found' : 'changed' };
+        } catch (err) { return { name: e.name, status: err.blocked ? 'blocked' : 'missing-file' }; }
+      }
       let r;
       try {
         const file = evidenceFile(dir, e);
@@ -192,7 +204,7 @@ function check(dir, opts) {
       if (r.address && r.address !== e.address) o.now = r.address;
       return o;
     });
-    const ok = ev.every((e) => e.status === 'exact' || e.status === 'same-text');
+    const ok = ev.every((e) => e.status === 'exact' || e.status === 'same-text' || e.status === 'quote-found' || e.status === 'unchecked');
     out.push({ id: n.id, status: n.status, topic: n.topic, ok, evidence: ev });
   }
   return { schema: MEMORY_SCHEMA + '#check', notes: out.length, needsReview: out.filter((n) => !n.ok).map((n) => n.id), results: out };

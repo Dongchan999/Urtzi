@@ -60,15 +60,19 @@ namespace Urtzi {
             }
         }
         void AppendEvent(string type,string id) {
-            using(TakeLock(boardLog)) {
-                string log=ReadLog(boardLog);
-                var e=new Dictionary<string,object> {
-                    {"at",DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'",CultureInfo.InvariantCulture)},
-                    {"type",type},{"by","human"},{"via","app"},{"id",id}};
+            AppendLogEvent(boardLog,new Dictionary<string,object> {{"type",type},{"by","human"},{"via","app"},{"id",id}});
+        }
+        // Appends one event under the lock; returns the line written (with seq, and id for proposals).
+        internal string AppendLogEvent(string logFile,Dictionary<string,object> e) {
+            e["at"]=DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'",CultureInfo.InvariantCulture);
+            Directory.CreateDirectory(Path.GetDirectoryName(logFile));
+            if(!File.Exists(logFile)) File.WriteAllText(logFile,"",new UTF8Encoding(false));
+            using(TakeLock(logFile)) {
+                string log=ReadLog(logFile);
                 string line=engine.MemoryEvent(log,new JavaScriptSerializer().Serialize(e));
                 // A half-written last line stays on its own line instead of swallowing this one.
-                if(log.Length>0 && !log.EndsWith("\n",StringComparison.Ordinal)) line="\n"+line;
-                File.AppendAllText(boardLog,line+"\n",new UTF8Encoding(false));
+                File.AppendAllText(logFile,(log.Length>0 && !log.EndsWith("\n",StringComparison.Ordinal) ? "\n" : "")+line+"\n",new UTF8Encoding(false));
+                return line;
             }
         }
         // Forgetting rewrites the log without the note's events: the text is really gone.
