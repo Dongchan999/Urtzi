@@ -733,7 +733,7 @@ namespace Urtzi {
                     window.TextView.SelectAll();
                     Require(window.TextView.Selected.Contains("805,500원") && window.TextView.Selected.Contains("2026-11-29") && window.TextView.Selected.Contains("가계부"),"엑셀 표로 열기");
                     window.ChatProvider.SelectedIndex=0;
-                    fixture.Next.Enqueue(@"{""output"":[{""type"":""function_call"",""call_id"":""call_x"",""name"":""read_sheet_cells"",""arguments"":""{""range"":""A3:D5""}""}]}");
+                    fixture.Next.Enqueue(@"{""output"":[{""type"":""function_call"",""call_id"":""call_x"",""name"":""read_sheet_cells"",""arguments"":""{\""range\"":\""A3:D5\""}""}]}");
                     fixture.Next.Enqueue(@"{""output"":[{""type"":""message"",""content"":[{""type"":""output_text"",""text"":""D5는 944,700원입니다""}]}]}");
                     int x=fixture.Raw.Count;
                     window.ChatInput.Text="합계 알려 줘"; window.SendChat();
@@ -746,6 +746,8 @@ namespace Urtzi {
                         string mem=Path.Combine(dir,"기억"); Directory.CreateDirectory(mem);
                         File.WriteAllText(Path.Combine(mem,"rules.json"),"{\"schema\":\"urtzi.rules/1\",\"root\":"+new JavaScriptSerializer().Serialize(dir)+",\"grades\":[{\"path\":\"a.html\",\"grade\":\"blocked\"}],\"leases\":[]}",new UTF8Encoding(false));
                         File.WriteAllText(Path.Combine(Reader.HistoryFolder,"settings.json"),"{\"memory\":"+new JavaScriptSerializer().Serialize(mem)+"}",new UTF8Encoding(false));
+                        window.FollowLink(doc);
+                        WaitFor(window,()=>window.Title=="a.html · Urtzi");
                         window.AttachCurrent(false);
                         Require(window.ChatPendingCount==0,"차단 파일은 붙이지 않음");
                         window.Confirm=q=>true;
