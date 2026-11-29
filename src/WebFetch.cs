@@ -56,7 +56,7 @@ namespace Urtzi {
             try { return Encoding.GetEncoding(name); } catch(ArgumentException) { return new UTF8Encoding(false); }
         }
 
-        internal static async Task<WebPage> FetchWeb(string address,CancellationToken cancel) {
+        internal static async Task<WebPage> FetchWeb(string address,CancellationToken cancel,Func<Uri,Task<bool>> allowRedirect) {
             var client=WebClientOverride ?? WebHttp;
             Uri u=CheckWebUrl(address);
             for(int hop=0;;hop++) {
@@ -69,12 +69,14 @@ namespace Urtzi {
                         if(code>=300 && code<400 && res.Headers.Location!=null) {
                             if(hop>=WebMaxRedirects) throw new IOException("다른 주소로 너무 여러 번 넘어갑니다.");
                             u=CheckWebUrl(new Uri(u,res.Headers.Location).AbsoluteUri);
+                            cancel.ThrowIfCancellationRequested();
+                            if(!await allowRedirect(u)) throw new IOException("이동할 주소를 허락하지 않았습니다: "+u.Host);
                             continue;
                         }
                         if(!res.IsSuccessStatusCode) throw new IOException("사이트가 HTTP "+code+"로 답했습니다.");
                         var type=res.Content.Headers.ContentType;
                         string media=type==null ? "" : (type.MediaType ?? "").ToLowerInvariant();
-                        string kind=media.Contains("html") ? "html" : media=="text/plain" ? "txt" : null;
+                        string kind=(media=="text/html" || media=="application/xhtml+xml") ? "html" : media=="text/plain" ? "txt" : null;
                         if(kind==null) throw new IOException("웹 페이지가 아닙니다("+(media.Length>0 ? media : "형식 모름")+").");
                         var buffer=new MemoryStream();
                         using(var stream=await res.Content.ReadAsStreamAsync()) {

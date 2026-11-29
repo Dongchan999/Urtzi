@@ -26,6 +26,8 @@ assert.deepEqual(r.figures.map((f) => f.kind + ':' + f.text), ['money:12억 원'
 assert(!r.figures.some((f) => f.text === '2026년' || f.text === '3일'), 'numbers inside dates are not figures');
 assert.equal(W.report('2026-02-30에 만나요.').dates.find((d) => d.text === '2026-02-30').iso, undefined, 'impossible dates get no iso');
 assert.deepEqual(['빛을', '회의', '책이', '문장을', "reader's"].map(W.stem), ['빛', '회의', '책', '문장', 'reader']);
+const change = '전년 대비 -1.5%p, 전월 대비 +2%';
+assert.deepEqual(W.report(change).figures.map(f => change.slice(f.start,f.end)), ['-1.5%p','+2%']);
 // sentence splitting keeps decimals together
 assert.deepEqual(W.sentences('값은 3.5입니다. 다음!').map((s) => s.end - s.start), [10, 3]);
 // English, empty and long texts

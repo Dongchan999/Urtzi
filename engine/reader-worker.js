@@ -89,7 +89,7 @@
   // Figures: money, percentages, and numbers with a unit.
   var FIGURES = [
     { kind: 'money', re: /(?:[$₩€£¥]\s?[0-9][0-9,]*(?:\.[0-9]+)?(?:\s?(?:만|억|조|천|백만|million|billion|M|B|K))?)|(?:[0-9][0-9,]*(?:\.[0-9]+)?\s?(?:조|억|만|천)?\s?(?:원|달러|엔|유로|위안|USD|KRW|EUR|JPY))/g },
-    { kind: 'percent', re: /[0-9]+(?:\.[0-9]+)?\s?(?:%|퍼센트|％|%p|포인트)/g },
+    { kind: 'percent', re: /[+−-]?[0-9]+(?:\.[0-9]+)?\s?(?:%[pP]|%|퍼센트|％|포인트)/g },
     { kind: 'quantity', re: /[0-9][0-9,]*(?:\.[0-9]+)?\s?(?:명|개|건|곳|대|장|권|쪽|페이지|회|번|배|년|개월|주|일|시간|분|초|km|kg|m|cm|mm|g|t|GB|MB|KB|TB)(?![가-힣A-Za-z])/g },
   ];
 

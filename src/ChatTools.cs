@@ -153,15 +153,12 @@ namespace Urtzi {
             WebPage page;
             if(!chatWebCache.TryGetValue(u.AbsoluteUri,out page)) {
                 if(!await MayVisit(u)) return ToolJson(new Dictionary<string,object>{{"error","the person did not allow reading "+u.Host}});
-                try { page=await FetchWeb(u.AbsoluteUri,chatCancel!=null ? chatCancel.Token : CancellationToken.None); }
+                try { page=await FetchWeb(u.AbsoluteUri,chatCancel!=null ? chatCancel.Token : CancellationToken.None,MayVisit); }
                 catch(OperationCanceledException) {
                     if(chatCancel!=null && chatCancel.IsCancellationRequested) throw;   // the person cancelled
                     return ToolJson(new Dictionary<string,object>{{"error","the site did not answer within 15 seconds"}});
                 }
                 catch(Exception e) { return ToolJson(new Dictionary<string,object>{{"error",e.Message}}); }
-                var final=new Uri(page.url);
-                if(!String.Equals(final.Host,u.Host,StringComparison.OrdinalIgnoreCase) && !await MayVisit(final))
-                    return ToolJson(new Dictionary<string,object>{{"error","the page moved to "+final.Host+", which the person did not allow"}});
                 chatWebCache[u.AbsoluteUri]=page;
             }
             string plain, headings="[]", title=null, scope="page";
@@ -187,8 +184,8 @@ namespace Urtzi {
                 }
                 head["hits"]=hits; return ToolJson(head);
             }
-            head["report"]="@@REPORT@@";
-            return ToolJson(head).Replace("\"@@REPORT@@\"",engine.ReportText(plain,headings,5));
+            head["report"]=new JavaScriptSerializer {MaxJsonLength=int.MaxValue}.DeserializeObject(engine.ReportText(plain,headings,5));
+            return ToolJson(head);
         }
 
         async Task<string> ProposeNote(Dictionary<string,object> a,string file,string text) {

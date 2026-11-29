@@ -48,6 +48,13 @@ server.listen(0, '127.0.0.1', async () => {
     // a public page that redirects into the private network is stopped at the next hop
     const hop = async (url) => url.startsWith('http://public.test') ? { status: 302, headers: new Map([['location', 'http://127.0.0.1/admin']]), ok: false } : assert.fail('must not reach ' + url);
     await assert.rejects(W.fetchPage('http://public.test/', { lookup: publicDns, fetch: hop }), /private or local network/);
+    const requested = [];
+    await assert.rejects(W.fetchPage('https://first.test/', {
+      lookup: publicDns,
+      fetch: async url => { requested.push(url); return new Response(null, { status: 302, headers: { location: 'https://second.test/' } }); },
+      allowRedirect: next => { assert.equal(next.hostname, 'second.test'); throw new Error('declined'); }
+    }), /declined/);
+    assert.deepEqual(requested, ['https://first.test/'], 'ask before contacting the next site');
     // 2. pages, redirects, charsets, limits
     const page = await W.fetchPage(base + '/redirect', local);
     assert.equal(page.url, base + '/page'); assert.equal(page.type, 'html'); assert(page.text.includes('회의 안내'));
@@ -86,7 +93,7 @@ server.listen(0, '127.0.0.1', async () => {
     const rules = { schema: 'urtzi.rules/1', root: docs, requireLease: false, grades: [{ path: 'secret.html', grade: 'sensitive' }], leases: [] };
     const writeRules = () => fs.writeFileSync(path.join(mem, 'rules.json'), JSON.stringify(rules));
     writeRules();
-    const child = spawn(process.execPath, [path.join(ROOT, 'mcp', 'urtzi-mcp.js'), '--root', docs, '--memory', mem],
+    const child = spawn(process.env.URTZI_MCP_EXE || process.execPath, [...(process.env.URTZI_MCP_EXE ? [] : [path.join(ROOT, 'mcp', 'urtzi-mcp.js')]), '--root', docs, '--memory', mem],
       { env: Object.assign({}, process.env, { URTZI_TEST_ALLOW_PRIVATE: '1' }), stdio: ['pipe', 'pipe', 'pipe'] });
     let buf = '', nextId = 1; const waiting = new Map();
     child.stdout.on('data', (d) => { buf += d; for (let i; (i = buf.indexOf('\n')) >= 0;) { const m = JSON.parse(buf.slice(0, i)); buf = buf.slice(i + 1); const w = waiting.get(m.id); if (w) { waiting.delete(m.id); w(m); } } });

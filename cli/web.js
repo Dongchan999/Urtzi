@@ -92,11 +92,14 @@ async function fetchPage(address, opts) {
       if (res.status >= 300 && res.status < 400 && res.headers.get('location')) {
         if (hop >= LIMITS.redirects) throw fail('too many redirects');
         u = checkUrl(new URL(res.headers.get('location'), u).href);
+        if (res.body) await res.body.cancel();
+        if (opts.allowRedirect) opts.allowRedirect(u);
         continue;
       }
       if (!res.ok) throw fail('the site answered HTTP ' + res.status);
       const type = res.headers.get('content-type') || '';
-      const kind = /html|xhtml/i.test(type) ? 'html' : /^text\/plain/i.test(type) ? 'txt' : null;
+      const media = type.split(';')[0].trim().toLowerCase();
+      const kind = media === 'text/html' || media === 'application/xhtml+xml' ? 'html' : media === 'text/plain' ? 'txt' : null;
       if (!kind) throw fail('not a web page (' + (type.split(';')[0] || 'unknown type') + ')');
       const bytes = await readLimited(res, opts.maxBytes || LIMITS.bytes);
       const charset = charsetOf(type, bytes.subarray(0, 4096));

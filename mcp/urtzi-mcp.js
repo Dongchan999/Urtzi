@@ -321,8 +321,8 @@ TOOLS.splice(TOOLS.findIndex((t) => t.name === 'urtzi_board'), 0,
     async run(a) {
       const u = Web.checkUrl(a.url);
       if (SESSION.taint.includes('sensitive')) throw fail('web reading is off for this session because it has read sensitive material (nothing should leave this PC with it). Tell the person; a new session can read the web.');
-      const rules = rulesNow();
       const allowed = (host) => {
+        const rules = rulesNow();
         if (!rules) return { ok: false, reason: 'there is no rules file, so no site has been allowed' };
         return Rl.allow(rules, 'web.fetch', [host], SESSION.taint);
       };
@@ -330,12 +330,17 @@ TOOLS.splice(TOOLS.findIndex((t) => t.name === 'urtzi_board'), 0,
       if (!ok.ok) throw fail('not allowed to read ' + u.hostname + ': ' + ok.reason + '. Only the person can allow web reading (Urtzi settings, or: node cli/urtzi.js rules <rules.json> grant web.fetch --scope ' + u.hostname + ' --for 1h).');
       let page = webCache.get(u.href);
       if (!page) {
-        page = await Web.fetchPage(u.href, { allowPrivate: process.env.URTZI_TEST_ALLOW_PRIVATE === '1' });
+        page = await Web.fetchPage(u.href, { allowPrivate: process.env.URTZI_TEST_ALLOW_PRIVATE === '1',
+          allowRedirect(next) {
+            if (SESSION.taint.includes('sensitive') || !allowed(next.hostname).ok) throw fail('the redirect destination is not allowed');
+          }
+        });
         const final = new URL(page.url).hostname;
         if (final !== u.hostname && !(ok = allowed(final)).ok) throw fail('the page redirected to ' + final + ', which is not allowed: ' + ok.reason);
         if (webCache.size >= 20) webCache.delete(webCache.keys().next().value);
         webCache.set(u.href, page);
       }
+      if (SESSION.taint.includes('sensitive') || !allowed(new URL(page.url).hostname).ok) throw fail('web reading is no longer allowed');
       mark('external');
       const r = cli.render(Web.sourceFromPage(page, a.scope), layoutOpts({}));
       const mode = a.mode || 'report';

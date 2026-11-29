@@ -336,13 +336,13 @@ namespace Urtzi {
         static Reader TestReader(string path) {
             return new Reader(path){ShowActivated=false,ShowInTaskbar=false,WindowStartupLocation=WindowStartupLocation.Manual,Left=-24000,Top=-24000};
         }
-        static void WaitFor(Reader window,Func<bool> ready) {
+        static void WaitFor(Reader window,Func<bool> ready,[System.Runtime.CompilerServices.CallerLineNumber] int line=0) {
             var timer=System.Diagnostics.Stopwatch.StartNew();
             while(!ready() && timer.Elapsed.TotalSeconds<20) {
                 window.Dispatcher.Invoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle,new Action(delegate{}));
                 System.Threading.Thread.Sleep(8);
             }
-            Require(ready(),"읽기 창 비동기 작업 완료");
+            Require(ready(),"읽기 창 비동기 작업 완료 (SelfTest.cs "+line+")");
         }
         static void VerifyReadingTools(string output) {
             string path=Path.Combine(output,"위치 검색 검사.txt");
@@ -693,8 +693,13 @@ namespace Urtzi {
                     var site=new SiteFixture();
                     Reader.WebClientOverride=new System.Net.Http.HttpClient(site);
                     Reader.ResolveOverride=h=>h=="intranet.test" ? new[]{System.Net.IPAddress.Parse("10.0.0.7")} : new[]{System.Net.IPAddress.Parse("93.184.216.34")};
+                    var denied=Reader.FetchWeb("https://example.test/moved",System.Threading.CancellationToken.None,
+                        next=>System.Threading.Tasks.Task.FromResult(false));
+                    WaitFor(window,()=>denied.IsCompleted);
+                    Require(denied.IsFaulted && denied.Exception.GetBaseException() is IOException && site.Requests==1,"이동 거절 뒤 요청 없음");
+                    site.Requests=0;
                     string webAsked=null; window.ChatApprove=q=>{webAsked=q;return true;};
-                    fixture.Next.Enqueue(@"{""output"":[{""type"":""function_call"",""call_id"":""call_w"",""name"":""read_web_page"",""arguments"":""{""url"":""https://example.test/moved""}""}]}");
+                    fixture.Next.Enqueue(@"{""output"":[{""type"":""function_call"",""call_id"":""call_w"",""name"":""read_web_page"",""arguments"":""{\""url\"":\""https://example.test/moved\""}""}]}");
                     fixture.Next.Enqueue(@"{""output"":[{""type"":""message"",""content"":[{""type"":""output_text"",""text"":""웹에서 읽었습니다""}]}]}");
                     window.ChatInput.Text="그 페이지 읽어 줘"; window.SendChat();
                     WaitFor(window,()=>window.ChatTurns.Count==16);
@@ -702,7 +707,7 @@ namespace Urtzi {
                     Require(webAsked!=null && webAsked.Contains("example.test") && site.Requests==2,"사이트 허락을 묻고 넘겨주기를 따라감");
                     Require(sent.Contains("urtzi.report/1") && sent.Contains("2026-12-03") && sent.Contains("https://example.test/page") && !sent.Contains("bad()") && !sent.Contains("메뉴"),"웹 페이지를 읽기 일꾼으로");
                     // a private address is refused before anything is sent
-                    fixture.Next.Enqueue(@"{""output"":[{""type"":""function_call"",""call_id"":""call_p"",""name"":""read_web_page"",""arguments"":""{""url"":""https://intranet.test/""}""}]}");
+                    fixture.Next.Enqueue(@"{""output"":[{""type"":""function_call"",""call_id"":""call_p"",""name"":""read_web_page"",""arguments"":""{\""url\"":\""https://intranet.test/\""}""}]}");
                     fixture.Next.Enqueue(@"{""output"":[{""type"":""message"",""content"":[{""type"":""output_text"",""text"":""못 읽었습니다""}]}]}");
                     window.ChatInput.Text="회사 내부 페이지"; window.SendChat();
                     WaitFor(window,()=>window.ChatTurns.Count==18);
