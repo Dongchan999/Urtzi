@@ -29,7 +29,7 @@ namespace Urtzi {
         }
 
         static Process OpenHelper(string args) {
-            return Process.Start(new ProcessStartInfo(McpExecutable,args) {
+            return Process.Start(new ProcessStartInfo(McpExecutable,McpArgs(args)) {
                 UseShellExecute=false, CreateNoWindow=true, RedirectStandardInput=true, RedirectStandardOutput=true,
                 StandardOutputEncoding=Encoding.UTF8
             });

@@ -8,13 +8,13 @@ const { spawnSync } = require('child_process');
 const ROOT = path.join(__dirname, '..');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'urtzi-attach-'));
 try {
-  // The built Urtzi.Mcp.exe when there is one (Windows); otherwise the same entry file run
-  // with this node, its bundled-file lookup pointed at the repository.
-  const exe = process.env.URTZI_MCP_EXE || path.join(ROOT, 'Urtzi.Mcp.exe');
+  // The built Urtzi.exe --mcp on Windows; otherwise the same entry file run with this node,
+  // its bundled-file lookup pointed at the repository.
+  const exe = process.env.URTZI_MCP_EXE || (process.platform === 'win32' ? path.join(ROOT, 'Urtzi.exe') : '');
   const shim = path.join(dir, 'desktop-shim.cjs');
   fs.writeFileSync(shim, fs.readFileSync(path.join(ROOT, 'mcp', 'desktop.cjs'), 'utf8')
     .replace('createRequire(process.execPath)', 'createRequire(' + JSON.stringify(path.join(ROOT, 'x.js')) + ')'));
-  const [cmd, pre] = fs.existsSync(exe) ? [exe, []] : [process.execPath, [shim]];
+  const [cmd, pre] = exe && fs.existsSync(exe) ? [exe, ['--mcp']] : [process.execPath, [shim]];
   const file = path.join(dir, '일기', '오늘.txt');
   fs.mkdirSync(path.dirname(file)); fs.writeFileSync(file, '병원');
   const grade = (memory) => spawnSync(cmd, pre.concat(['--attach-grade']), { input: JSON.stringify({ file, memory }), encoding: 'utf8' });

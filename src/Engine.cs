@@ -65,7 +65,7 @@ namespace Urtzi {
                     while(e.MoveNext()) words.Add((string)e.Current);
                     return JsString(json.Serialize(words));
                 });
-                Run("urtzi-engine.js", 1); Run("urtzi-chart.js",4); Run("word-pages.js", 2); Run("start-page.js",5); Run("urtzi-edit.js",6); Run("native-document.js", 3); Run("native-edit.js",7); Run("memory-board.js",8); Run("settings-page.js",9); Run("web-page.js",10); Run("reader-worker.js",11);
+                Run("urtzi-engine.js", 1); Run("urtzi-chart.js",4); Run("word-pages.js", 2); Run("start-page.js",5); Run("urtzi-edit.js",6); Run("native-document.js", 3); Run("native-edit.js",7); Run("memory-board.js",8); Run("settings-page.js",9); Run("web-page.js",10); Run("reader-worker.js",11); Run("sheet-reader.js",12);
                 api = Property(global, "nativeDocument");
             } catch(EntryPointNotFoundException e) { Dispose(); throw MissingRuntime(e); }
               catch { Dispose(); throw; }
@@ -154,6 +154,8 @@ namespace Urtzi {
         public void OpenBoard(string log) { Plain=Str(Call("openBoard",JsString(log))); Images.Clear(); CaptureTables(false); }
         public string MemoryNote(string log,string id) { return Str(Call("memoryNote",JsString(log),JsString(id))); }
         public string MemoryEvent(string log,string eventJson) { return Str(Call("memoryEvent",JsString(log),JsString(eventJson))); }
+        public void OpenSheet(string partsJson,string title) { Plain=Str(Call("openSheet",JsString(partsJson),JsString(title))); Images.Clear(); CaptureTables(false); }
+        public string SheetCells(string sheet,string range) { return Str(Call("sheetCells",JsString(sheet ?? ""),JsString(range ?? ""))); }
         public string ReportCurrent(int sentences) { return Str(Call("reportCurrent",Num(sentences))); }
         public string ReportText(string plain,string headingsJson,int sentences) { return Str(Call("reportText",JsString(plain),JsString(headingsJson),Num(sentences))); }
         public string WebRead(string html,string url,string scope) { return Str(Call("webRead",JsString(html),JsString(url),JsString(scope))); }

@@ -2,9 +2,9 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
 const {spawnSync} = require('node:child_process');
-const exe = path.resolve(__dirname, '../Urtzi.Mcp.exe');
-// Urtzi.Mcp.exe is the Windows single-file build (node --build-sea mcp/sea.json).
-if (!fs.existsSync(exe)) { console.log('SKIP selection grades: Urtzi.Mcp.exe not built here'); process.exit(0); }
+const exe = path.resolve(__dirname, '../Urtzi.exe');
+// Urtzi.exe --mcp runs mcp/desktop.cjs on Windows' own JavaScript runtime (no Node).
+if (process.platform !== 'win32' || !fs.existsSync(exe)) { console.log('SKIP selection grades: needs the built Urtzi.exe on Windows'); process.exit(0); }
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'urtzi-selection-'));
 try {
   const root = path.join(dir, '문서');
@@ -12,7 +12,7 @@ try {
   const file = path.join(root, '발췌.txt');
   fs.writeFileSync(file, 'local test');
   function grade(target) {
-    return spawnSync(exe, ['--selection-grade'], {
+    return spawnSync(exe, ['--mcp', '--selection-grade'], {
       input: JSON.stringify({file:target, root, memory:dir}), encoding:'utf8', env:{...process.env, PATH:''}
     });
   }

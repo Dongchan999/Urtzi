@@ -34,7 +34,9 @@ namespace Urtzi {
 
         static string SettingsFile {get{return Path.Combine(HistoryFolder,"settings.json");}}
         static string KeyFile {get{return Path.Combine(HistoryFolder,"ai-key.dat");}}
-        static string McpExecutable {get{return NodeOverride ?? Path.Combine(AppFolder,"Urtzi.Mcp.exe");}}
+        // The AI connection is Urtzi.exe itself in --mcp mode (src/McpHost.cs); no Node.js.
+        static string McpExecutable {get{return NodeOverride ?? System.Reflection.Assembly.GetExecutingAssembly().Location;}}
+        internal static string McpArgs(string rest) { return NodeOverride!=null ? rest : ("--mcp "+rest).TrimEnd(); }
         static string McpScript {get{return Path.Combine(AppFolder,"mcp","urtzi-mcp.js");}}
 
         internal static UrtziSettingsData LoadSettings() {
@@ -141,7 +143,9 @@ namespace Urtzi {
         }
         static Dictionary<string,object> DesiredServer(UrtziSettingsData s,string node) {
             if((NodeOverride==null && !File.Exists(node)) || String.IsNullOrEmpty(s.documents)) return null;
-            var args=new List<object> {"--root",s.documents};
+            var args=new List<object>();
+            if(NodeOverride==null) args.Add("--mcp");
+            args.Add("--root"); args.Add(s.documents);
             if(!String.IsNullOrEmpty(s.memory)) { args.Add("--memory"); args.Add(s.memory); }
             return new Dictionary<string,object> {{"command",node},{"args",args.ToArray()}};
         }

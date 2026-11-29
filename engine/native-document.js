@@ -31,6 +31,18 @@ var nativeDocument = (function (engine) {
   function memoryEvent(logText, eventJson) { return UrtziMemory.eventLine(logText, JSON.parse(eventJson)); }
   function memoryWithout(logText, id) { return UrtziMemory.without(logText, id); }
   // Reader worker on the open document (any format: the reader's own text).
+  // Excel: the workbook's parts in, a document of tables out; the sheets are kept for cell ranges.
+  var lastBook = null;
+  function openSheet(partsJson, title) {
+    var book = UrtziSheet.read(JSON.parse(partsJson));
+    var plain = open(UrtziSheet.toHtml(book, { title: title }));
+    lastBook = book;
+    return plain;
+  }
+  function sheetCells(sheet, range) {
+    if (!lastBook) throw new Error('no workbook is open');
+    return JSON.stringify(UrtziSheet.cells(lastBook, sheet || null, range || null));
+  }
   function reportCurrent(sentences) {
     var heads = [];
     try { heads = UrtziWeb.headings(engine, doc); } catch (e) { heads = []; }
@@ -181,5 +193,5 @@ var nativeDocument = (function (engine) {
     }
     return JSON.stringify(tables);
   }
-  return { open, openStart, openSettings, openBoard, memoryNote, memoryEvent, memoryWithout, memorySearch, reportCurrent, reportText, webRead, openText, openWord, imageSources, accessibleTables, layout, viewport, nearest, scrollTable, step, locate, linkAt };
+  return { open, openStart, openSettings, openBoard, memoryNote, memoryEvent, memoryWithout, memorySearch, reportCurrent, reportText, webRead, openSheet, sheetCells, openText, openWord, imageSources, accessibleTables, layout, viewport, nearest, scrollTable, step, locate, linkAt };
 })(UrtziEngine);

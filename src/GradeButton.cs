@@ -52,9 +52,9 @@ namespace Urtzi {
             var s=LoadSettings();
             string rules=Path.Combine(s.memory,"rules.json");
             if(!File.Exists(rules)) return "normal";
-            if(!File.Exists(McpExecutable)) { problem="규칙 파일이 있지만 Urtzi.Mcp.exe가 없어 공개 범위를 확인할 수 없습니다."; return null; }
+            if(!File.Exists(McpExecutable) || !File.Exists(Path.Combine(AppFolder,"mcp","chakra-host.js"))) { problem="규칙 파일이 있지만 mcp 폴더가 없어 공개 범위를 확인할 수 없습니다."; return null; }
             try {
-                using(var p=Process.Start(new ProcessStartInfo(McpExecutable,"--attach-grade") {UseShellExecute=false,CreateNoWindow=true,
+                using(var p=Process.Start(new ProcessStartInfo(McpExecutable,McpArgs("--attach-grade")) {UseShellExecute=false,CreateNoWindow=true,
                     RedirectStandardInput=true,RedirectStandardOutput=true,StandardOutputEncoding=Encoding.UTF8})) {
                     var bytes=new UTF8Encoding(false).GetBytes(new JavaScriptSerializer().Serialize(new Dictionary<string,object>{{"file",file},{"memory",s.memory}}));
                     p.StandardInput.BaseStream.Write(bytes,0,bytes.Length); p.StandardInput.Close();

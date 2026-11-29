@@ -24,7 +24,7 @@ const C = require(path.join(ROOT, 'engine', 'urtzi-chart.js'));
 
 const SCHEMA = 'urtzi.layout/1';
 const BOARD_SCHEMA = 'urtzi.board/1';
-const CLI_VERSION = '0.5.4';
+const CLI_VERSION = '0.5.5';
 const OUTLINE_SCHEMA = 'urtzi.outline/1';
 const RESOLVE_SCHEMA = 'urtzi.resolve/1';
 const MAX_SOLVE_ROUNDS = 400;
@@ -67,7 +67,9 @@ function approxMeasure() {
   }
   // Base character plus combining marks; surrogate pairs and ZWJ sequences stay whole.
   measure.clusters = (text) => text.match(/(?:[\uD800-\uDBFF][\uDC00-\uDFFF]|[^\uD800-\uDFFF])[̀-ͯ️]*(?:‍(?:[\uD800-\uDBFF][\uDC00-\uDFFF]|[^\uD800-\uDFFF])[️]?)*/g) || [];
-  measure.isLetter = (ch) => /\p{L}/u.test(ch);
+  // Unicode letters. Windows' Chakra (Urtzi.exe --mcp) has no \p{} in regular expressions;
+  // there the host answers with .NET's char.IsLetter through the global isLetter(code point).
+  measure.isLetter = LETTER ? (ch) => LETTER.test(ch) : (ch) => isLetter(ch.codePointAt(0)) === 1;
   measure.kind = 'approx';
   return measure;
 }
@@ -81,10 +83,11 @@ function loadMeasure(file) {
 }
 
 // ---------------------------------------------------------------- documents
+const LETTER = (() => { try { return new RegExp('\\p{L}', 'u'); } catch (_) { return null; } })();
 function typeOf(name) {
   const ext = path.extname(name).toLowerCase();
-  const type = ext === '.txt' ? 'txt' : ext === '.svg' ? 'svg' : (ext === '.html' || ext === '.htm') ? 'html' : null;
-  if (!type) throw usage('unsupported input ' + (ext || name) + ' (html, htm, svg, txt; DOCX/PDF need the Windows host)');
+  const type = ext === '.txt' ? 'txt' : ext === '.svg' ? 'svg' : (ext === '.html' || ext === '.htm') ? 'html' : ext === '.xlsx' ? 'xlsx' : null;
+  if (!type) throw usage('unsupported input ' + (ext || name) + ' (html, htm, svg, txt, xlsx; DOCX/PDF need the Windows host)');
   return type;
 }
 function sourceFromBytes(bytes, type, name) {
@@ -92,7 +95,20 @@ function sourceFromBytes(bytes, type, name) {
   if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
   return { file: name, type, bytes: bytes.length, sha256: crypto.createHash('sha256').update(bytes).digest('hex'), text };
 }
-function readSource(file) { return Object.assign(sourceFromBytes(fs.readFileSync(file), typeOf(file), file), { origin: 'local-file' }); }
+function readSource(file) {
+  const type = typeOf(file);
+  if (type === 'xlsx') return readWorkbook(file);
+  return Object.assign(sourceFromBytes(fs.readFileSync(file), type, file), { origin: 'local-file' });
+}
+// An Excel workbook becomes an HTML document of tables (engine/sheet-reader.js, shared
+// with the app); the hash is over the file's bytes, and the sheets are kept for cell ranges.
+function readWorkbook(file) {
+  const S = require('../engine/sheet-reader.js');
+  const bytes = fs.readFileSync(file);
+  const book = S.read(require('./zip.js').parts(bytes, 'xl/'));
+  return { file, type: 'html', kind: 'xlsx', bytes: bytes.length, sha256: crypto.createHash('sha256').update(bytes).digest('hex'),
+    text: S.toHtml(book, { title: path.basename(file) }), book, origin: 'local-file' };
+}
 // In-memory input (used by the MCP server): same bytes in, same JSON out.
 function sourceFromText(text, type, name) {
   if (!['html', 'svg', 'txt'].includes(type)) throw usage('type must be html, svg or txt');
@@ -152,12 +168,12 @@ function linesOf(commands, plain) {
       lines.push(cur);
     }
   }
-  return lines.map((l) => ({
-    x: round(l.left), y: round(l.mid - l.h / 2), w: round(l.right - l.left), h: round(l.h),
-    start: l.start, end: l.end, text: plain.slice(l.start, l.end).replace(/\n/g, ' '),
-    font: l.frags[0].font,
-    ...(l.frags[0].table ? { table: l.frags[0].table } : {}),
-  }));
+  return lines.map((l) => {
+    const line = { x: round(l.left), y: round(l.mid - l.h / 2), w: round(l.right - l.left), h: round(l.h),
+      start: l.start, end: l.end, text: plain.slice(l.start, l.end).replace(/\n/g, ' '), font: l.frags[0].font };
+    if (l.frags[0].table) line.table = l.frags[0].table;
+    return line;
+  });
 }
 
 function overflowOf(lines, commands, width) {
@@ -402,7 +418,7 @@ function boardFrom(input, opts) {
     movedFraction: r.movedFraction == null ? null : r.movedFraction,
     items: r.items.map((i) => ({ id: i.id, x: round(i.x), y: round(i.y), w: i.w, h: i.h })),
   };
-  if (opts.explain) out.explain = Object.fromEntries(r.items.map((i) => [i.id, r.explain(i.id)]));
+  if (opts.explain) { out.explain = {}; for (const i of r.items) out.explain[i.id] = r.explain(i.id); }
   return out;
 }
 
@@ -586,7 +602,7 @@ function report(r, o) {
 }
 
 // Exported before main runs, so cli/memory.js can require this module back.
-module.exports = { main, render, query, outline, resolve, report, REPORT_SCHEMA, addressOf, parseAddress, provenanceNote, boardFrom, readSource, sourceFromText, typeOf, approxMeasure, usage, SCHEMA, BOARD_SCHEMA, OUTLINE_SCHEMA, RESOLVE_SCHEMA, CLI_VERSION };
+module.exports = { main, render, query, outline, resolve, report, REPORT_SCHEMA, provenanceOf, readWorkbook, addressOf, parseAddress, provenanceNote, boardFrom, readSource, sourceFromText, typeOf, approxMeasure, usage, SCHEMA, BOARD_SCHEMA, OUTLINE_SCHEMA, RESOLVE_SCHEMA, CLI_VERSION };
 
 if (require.main === module) {
   try {

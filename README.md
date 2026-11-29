@@ -1,8 +1,10 @@
-# Urtzi 0.5.4 · Windows Native Preview
+# Urtzi 0.5.5 · Windows Native Preview
 
 도구 대화와 선택 질문 모두 OpenAI·Anthropic·Gemini를 지원합니다. 채팅 첨부는 대화 기록에서 다시 전송될 때도 현재 등급을 확인합니다. 민감 첨부는 전송할 공급자를 확인한 뒤 보냅니다.
 
-배포본은 압축 전체를 새 폴더에 풉니다. build.ps1은 mcp/desktop.cjs, mcp/sea.json 및 MCP 실행 파일의 SHA-256을 Urtzi.Mcp.exe.buildhash와 비교합니다. 누락되거나 달라지면 임시 실행 파일을 빌드한 뒤 교체합니다.
+배포본은 압축 전체를 새 폴더에 풉니다. 0.5.5부터 AI 연결(MCP)은 Urtzi.exe가 직접 맡습니다(`Urtzi.exe --mcp`). Windows에 들어 있는 JavaScript 실행기(Chakra)로 같은 mcp·cli·engine 파일을 돌리므로 약 100MB였던 Urtzi.Mcp.exe와 빌드 때의 Node.js가 필요 없습니다. 예전에 Claude Desktop에 연결했다면 설정에서 **다시 연결**을 누르세요.
+
+**엑셀 읽기**: .xlsx를 열면 시트마다 열 문자·행 번호가 붙은 표로 보입니다(문자열, 숫자 서식, 날짜, 백분율, 병합, 메모, 숨은 시트 표시; 수식은 저장된 값). 대화창 AI는 `read_sheet_cells`로 범위(예: `A3:D5`)를 읽고, 명령줄 `render`·`report`와 MCP `urtzi_sheet`도 같은 읽기 모듈(`engine/sheet-reader.js`)을 씁니다. 시트당 5000행·100열까지 읽습니다.
 
 
 ## 명령줄 도구 (창 없이 JSON)
@@ -36,14 +38,14 @@ Urtzi.exe를 파일 없이 실행하면 시작 화면이 열립니다. 문서 �
 
 ## 설정 화면과 AI 연결
 
-Windows x64 배포본은 압축을 모두 푼 뒤 Urtzi.exe로 시작합니다. Claude Desktop 등록과 문서 질문에는 별도의 Node.js 설치가 필요 없습니다. Urtzi.Mcp.exe가 Node 런타임을 포함하고 같은 폴더의 mcp, cli, engine 모듈을 사용합니다. 라이선스는 NODE-LICENSE.txt에 있습니다. 개발용 JS CLI와 테스트는 계속 Node.js를 사용합니다.
+Windows x64 배포본은 압축을 모두 푼 뒤 Urtzi.exe로 시작합니다. Claude Desktop 등록과 문서 질문에는 별도의 Node.js 설치가 필요 없습니다. Claude Desktop에는 `Urtzi.exe --mcp --root …`가 등록되고, Urtzi.exe가 같은 폴더의 mcp, cli, engine 모듈을 Windows의 Chakra로 실행합니다(`mcp/chakra-host.js`가 필요한 만큼의 Node 기능을 대신합니다). 개발용 JS CLI와 테스트는 계속 Node.js를 사용합니다.
 
 1. 설정에서 문서 폴더를 정합니다. 메모리 폴더를 지정하면 그 안의 rules.json이 선택 발췌 전송과 MCP에 적용됩니다.
 2. OpenAI, Anthropic 또는 Gemini 키를 저장합니다. 이전 버전에서 저장한 키는 공급자 옆 ‘기존 키 지정’으로 옮깁니다. 키는 Windows 사용자 계정으로 암호화합니다.
 3. 파일의 본문을 선택한 뒤 ‘선택 질문’에서 공급자, 모델 ID, 발췌문을 확인하고 질문을 보냅니다. API 사용료는 해당 계정에 부과될 수 있습니다. 답변 아래 ‘근거 문단으로 돌아가기’는 이 질문에서 보낸 원문을 다시 선택합니다. 문서 폴더 밖과 차단 문서는 전송을 거부하고, 민감 문서는 전송별 확인을 받습니다.
 4. ‘Claude Desktop에 연결’로 실행 파일과 인수를 등록하고 Desktop을 다시 시작합니다. ‘로컬 MCP 응답 확인’은 별도 프로세스로 초기화 및 도구 목록을 점검합니다.
 
-소스에서 MCP 실행 파일을 다시 만들려면 프로젝트 폴더에서 Windows x64 Node 26.13.1로 `node --build-sea=mcp/sea.json`을 실행합니다. 이어서 build.ps1로 Windows 앱을 빌드합니다.
+소스에서는 build.ps1만 실행하면 됩니다. MCP용 실행 파일을 따로 만들 필요가 없습니다.
 
 ## AI 대화
 

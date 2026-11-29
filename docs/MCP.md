@@ -1,6 +1,10 @@
 # Urtzi MCP 서버 (mcp/urtzi-mcp.js)
 
-Windows x64 배포본에서는 설정 화면으로 Urtzi.Mcp.exe를 등록합니다. 표준 입출력과 --root, --memory, --rules 인수는 아래 JS 서버와 같습니다. 기존 Node 설정을 사용 중이면 다시 등록하세요.
+Windows x64 배포본에서는 설정 화면으로 `Urtzi.exe --mcp`를 등록합니다. Node.js 없이 Windows에 들어 있는 Chakra로 같은 서버 파일을 실행합니다(`mcp/chakra-host.js`). 표준 입출력과 --root, --memory, --rules 인수는 아래 JS 서버와 같습니다. 0.5.4 이전 설정(Urtzi.Mcp.exe 또는 node)을 쓰고 있으면 다시 등록하세요.
+
+```
+Urtzi.exe --mcp --root <문서 폴더> [--memory <메모리 폴더>]
+```
 
 
 AI 에이전트가 Urtzi 엔진을 도구로 부를 수 있게 하는 MCP 서버입니다. 표준 입출력(stdio)으로 한 줄에 JSON-RPC 메시지 하나씩 주고받습니다. Node.js 18 이상만 있으면 되고 설치할 패키지는 없습니다.
@@ -51,6 +55,7 @@ claude mcp add urtzi -- node /경로/mcp/urtzi-mcp.js --root /경로/문서폴�
 | `urtzi_memory_search` | (`--memory`일 때) 메모를 낱말·주제·상태로 찾습니다. | `query`, `topic`, `status`, `limit` |
 | `urtzi_memory_check` | (`--memory`일 때) 모든 근거를 다시 읽어 바뀐 메모를 알려 줍니다. 아무것도 고치지 않습니다. | 없음 |
 | `urtzi_report` | 읽기 일꾼 보고서(`urtzi.report/1`): 핵심 문장·핵심어·날짜·수치·제목과 주소. 긴 문서는 이것부터. | 문서 인수, `sentences` |
+| `urtzi_sheet` | 엑셀(.xlsx) 시트의 셀을 범위로 읽습니다(`urtzi.sheet/1`). 표시 형식 그대로의 값과 출처. | `path`, `sheet`, `range`(예: `A1:D20`) |
 | `urtzi_web_read` | 웹 페이지 HTML을 받아 `report`(기본)·`outline`·`text`·`find`로 읽습니다. 사람이 준 `web.fetch` 임대(사이트 범위)가 있어야 하고, 민감 자료를 읽은 세션에서는 거절됩니다. 읽으면 세션에 `external` 표시. | `url`, `mode`, `find`, `start`, `length`, `scope`, `sentences` |
 | `urtzi_board` | 카드를 균형 배치합니다(`urtzi.board/1`). 이전 결과와 관성, 핀을 넘길 수 있습니다. | `cards`, `width`, `options`, `explain` |
 | `urtzi_subtitle` | 대사가 폭을 넘으면 두 줄로 고르게 나눕니다. 조사 앞에서 끊지 않습니다. | `text`, `width`, `fontSize`, `twoLines` |

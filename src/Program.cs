@@ -117,7 +117,7 @@ namespace Urtzi {
             };
         }
         void Choose() {
-            var dialog=new OpenFileDialog {Filter="읽을 수 있는 문서|*.html;*.htm;*.svg;*.txt;*.docx;*.pdf;*.jsonl|텍스트 문서|*.txt|Word 문서|*.docx|PDF 문서|*.pdf|HTML 문서|*.html;*.htm|SVG 그림|*.svg|연구 보드 기록|*.jsonl"};
+            var dialog=new OpenFileDialog {Filter="읽을 수 있는 문서|*.html;*.htm;*.svg;*.txt;*.docx;*.pdf;*.xlsx;*.jsonl|텍스트 문서|*.txt|Word 문서|*.docx|Excel 통합 문서|*.xlsx|PDF 문서|*.pdf|HTML 문서|*.html;*.htm|SVG 그림|*.svg|연구 보드 기록|*.jsonl"};
             if(dialog.ShowDialog(this)==true) ReadFile(dialog.FileName);
         }
         void ShowDocument(string content,string name,bool plain=false) {
@@ -159,6 +159,7 @@ namespace Urtzi {
                 if(ext==".txt") {bytes=File.ReadAllBytes(path);content=TextFile.Read(bytes,0,out encoding);}
                 else if(ext==".html" || ext==".htm" || ext==".svg") content=File.ReadAllText(path,new UTF8Encoding(false,true));
                 else if(ext==".jsonl") content=ReadLog(path);
+                else if(ext==".xlsx") content=SheetFile.Parts(path);
                 else if(ext==".docx") {
                     sections=await Task.Run(() => WordText.Read(path));
                     if(!sections.Any(s=>s.paragraphs.Any(p=>!String.IsNullOrWhiteSpace(p.text) || p.visuals!=null || p.cells!=null)))
@@ -191,6 +192,7 @@ namespace Urtzi {
                     if(sections!=null) {view.OpenWord(sections); DocumentOpened(name);}
                     else if(bytes!=null) {currentCodePage=0; ShowDecoded(bytes,name,content,encoding);}
                     else if(ext==".jsonl") {view.OpenBoard(content); DocumentOpened("연구 보드 · "+BoardName(path)); status.Text=BoardStatus;}
+                    else if(ext==".xlsx") {view.OpenSheet(content,name); DocumentOpened(name); status.Text="Excel 통합 문서　·　수식은 마지막으로 저장된 값　·　AI 대화에서 셀 범위로 물을 수 있음";}
                     else ShowDocument(content,name,ext==".pdf");
                     view.Restore(saved);
                 }
@@ -209,6 +211,8 @@ namespace Urtzi {
     }
     static class Program {
         [STAThread] static int Main(string[] args) {
+            // The AI connection on Windows' own JavaScript runtime, without Node.js (src/McpHost.cs).
+            if(args.Length>0 && args[0]=="--mcp") return McpHost.Run(args.Skip(1).ToArray());
             if(args.Length>0 && args[0]=="--hosted") {
                 if(Console.OpenStandardInput().ReadByte()!=1) return 3;
                 args=args.Skip(1).ToArray();

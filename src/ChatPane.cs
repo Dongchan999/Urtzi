@@ -170,7 +170,7 @@ namespace Urtzi {
             chatAttach.Add(a); ShowPending();
             if(!ChatOpen) ToggleChat(true);
         }
-        // The person's rules decide the grade (cli/rules.js through Urtzi.Mcp.exe).
+        // The person's rules decide the grade (cli/rules.js through Urtzi.exe --mcp).
         // Without a rules file every attachment is "normal"; with one that cannot be
         // checked, nothing is attached.
         string AttachGrade(string file) {
@@ -297,6 +297,7 @@ namespace Urtzi {
                 case "propose_memory_note": return "메모 제안 중";
                 case "report_open_document": return "문서를 훑어보는 중";
                 case "read_web_page": return "웹 페이지 읽는 중";
+                case "read_sheet_cells": return "셀 읽는 중";
                 default: return "도구 사용 중";
             }
         }

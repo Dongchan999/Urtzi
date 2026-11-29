@@ -133,6 +133,7 @@ namespace Urtzi {
             System.Threading.Tasks.Task.Run((Action)VerifyProviderRequests).GetAwaiter().GetResult();
             VerifySettings(output);
             VerifyChat(output);
+            VerifyMcpExe(output);
             string imports="DOCX/PDF fixtures unavailable; import checks skipped.";
             string fixtures=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"tests","fixtures");
             if(Directory.Exists(fixtures)) {
@@ -142,7 +143,7 @@ namespace Urtzi {
                 VerifyPdfWorker(fixtures);
                 imports="PASS: DOCX figures, chart, table scroll, selection and pagination; PDF original pages, page resume, text view, bounded workers and failure handling; search, zoom and reading-position restore.";
             }
-            File.WriteAllText(log,"PASS: native file open; start screen, links, recent list, back/forward; TXT editing and saving in the original encoding; research board decisions and evidence links; settings, Claude Desktop connection, leases and API key; AI chat with attachments, grades, tools, reader worker and static web pages; WPF bitmap; centered reading; width round trip; field columns; Korean drag and copy; Unicode; scroll; incremental solve; viewport; empty document; TXT decoding and literal text."+Environment.NewLine+imports,Encoding.UTF8);
+            File.WriteAllText(log,"PASS: native file open; start screen, links, recent list, back/forward; TXT editing and saving in the original encoding; research board decisions and evidence links; settings, Claude Desktop connection, leases and API key; AI chat with attachments, grades, tools, reader worker, static web pages and Excel; Urtzi.exe --mcp without Node (same line breaks as Node, sheets, report/resolve, root jail); WPF bitmap; centered reading; width round trip; field columns; Korean drag and copy; Unicode; scroll; incremental solve; viewport; empty document; TXT decoding and literal text."+Environment.NewLine+imports,Encoding.UTF8);
         }
         static void VerifyWrap(DocumentView view,Engine engine,FontBook fonts) {
             const string prefix="가나다라마바", tail="끝", address="host/abcdefghijklmno";
@@ -724,9 +725,23 @@ namespace Urtzi {
                     Require(fixture.Raw[g+1].Contains("functionResponse") && fixture.Raw[g+1].Contains("sig-1") && fixture.Raw[g+1].Contains("\"role\":\"model\""),"Gemini 도구 결과와 서명");
                     Require(window.ChatTurns[19].text=="제미니 답 〔7-9〕","Gemini 생각 글은 답에서 뺌");
                     Reader.WebClientOverride=null; Reader.ResolveOverride=null;
+                    // Excel: the example workbook opens as tables; the chat reads a cell range
+                    string workbook=Path.Combine(dir,"budget.xlsx");
+                    File.Copy(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"examples","budget.xlsx"),workbook);
+                    window.FollowLink(workbook);
+                    WaitFor(window,()=>window.Title=="budget.xlsx · Urtzi");
+                    window.TextView.SelectAll();
+                    Require(window.TextView.Selected.Contains("805,500원") && window.TextView.Selected.Contains("2026-11-29") && window.TextView.Selected.Contains("가계부"),"엑셀 표로 열기");
+                    window.ChatProvider.SelectedIndex=0;
+                    fixture.Next.Enqueue(@"{""output"":[{""type"":""function_call"",""call_id"":""call_x"",""name"":""read_sheet_cells"",""arguments"":""{""range"":""A3:D5""}""}]}");
+                    fixture.Next.Enqueue(@"{""output"":[{""type"":""message"",""content"":[{""type"":""output_text"",""text"":""D5는 944,700원입니다""}]}]}");
+                    int x=fixture.Raw.Count;
+                    window.ChatInput.Text="합계 알려 줘"; window.SendChat();
+                    WaitFor(window,()=>window.ChatTurns.Count==22);
+                    Require(fixture.Raw[x+1].Contains("944,700원") && fixture.Raw[x+1].Contains("A3:D5") && fixture.Raw[x+1].Contains("가계부"),"엑셀 셀 범위를 AI에게");
                     window.ChatApprove=null;
                     // blocked by the person's rules: never attached (needs the bundled helper)
-                    string helper=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Urtzi.Mcp.exe");
+                    string helper=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"mcp","chakra-host.js");
                     if(File.Exists(helper)) {
                         string mem=Path.Combine(dir,"기억"); Directory.CreateDirectory(mem);
                         File.WriteAllText(Path.Combine(mem,"rules.json"),"{\"schema\":\"urtzi.rules/1\",\"root\":"+new JavaScriptSerializer().Serialize(dir)+",\"grades\":[{\"path\":\"a.html\",\"grade\":\"blocked\"}],\"leases\":[]}",new UTF8Encoding(false));
@@ -752,6 +767,58 @@ namespace Urtzi {
             }
         }
         // TXT editing: encodings and line ends survive a save; the editor and reading view agree.
+        // Urtzi.exe --mcp: the MCP server on Windows' own JavaScript runtime, as Claude Desktop starts it.
+        static void VerifyMcpExe(string output) {
+            string app=AppDomain.CurrentDomain.BaseDirectory;
+            if(!File.Exists(Path.Combine(app,"mcp","chakra-host.js"))) throw new Exception("mcp\\chakra-host.js 없음");
+            string dir=Path.Combine(output,"mcp-exe"); if(Directory.Exists(dir)) Directory.Delete(dir,true); Directory.CreateDirectory(dir);
+            File.WriteAllText(Path.Combine(dir,"first-light.html"),Engine.Resource("first-light.html"),new UTF8Encoding(false));
+            File.Copy(Path.Combine(app,"examples","budget.xlsx"),Path.Combine(dir,"budget.xlsx"));
+            string exe=System.Reflection.Assembly.GetExecutingAssembly().Location;
+            var json=new JavaScriptSerializer {MaxJsonLength=int.MaxValue};
+            using(var p=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe,"--mcp --root \""+dir+"\"") {
+                UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true,
+                StandardOutputEncoding=Encoding.UTF8,StandardErrorEncoding=Encoding.UTF8})) {
+                var errors=p.StandardError.ReadToEndAsync();
+                var input=new StreamWriter(p.StandardInput.BaseStream,new UTF8Encoding(false)) {AutoFlush=true,NewLine="\n"};
+                int id=0;
+                Func<string,object,System.Collections.Generic.Dictionary<string,object>> ask=(method,args)=>{
+                    input.WriteLine(json.Serialize(new System.Collections.Generic.Dictionary<string,object>{{"jsonrpc","2.0"},{"id",++id},{"method",method},{"params",args}}));
+                    var line=p.StandardOutput.ReadLineAsync();
+                    if(!line.Wait(30000) || line.Result==null) {
+                        try { p.Kill(); } catch(InvalidOperationException) {}
+                        throw new Exception("Urtzi.exe --mcp 응답 없음 ("+method+"): "+errors.Result);
+                    }
+                    var answer=json.Deserialize<System.Collections.Generic.Dictionary<string,object>>(line.Result);
+                    if(answer.ContainsKey("error")) throw new Exception("Urtzi.exe --mcp 오류 ("+method+"): "+line.Result);
+                    return (System.Collections.Generic.Dictionary<string,object>)answer["result"];
+                };
+                Func<string,object,System.Collections.Generic.Dictionary<string,object>> tool=(name,args)=>{
+                    var r=ask("tools/call",new System.Collections.Generic.Dictionary<string,object>{{"name",name},{"arguments",args}});
+                    return r.ContainsKey("structuredContent") ? (System.Collections.Generic.Dictionary<string,object>)r["structuredContent"] : r;
+                };
+                ask("initialize",new System.Collections.Generic.Dictionary<string,object>{{"protocolVersion","2025-06-18"},{"capabilities",new object()},{"clientInfo",new System.Collections.Generic.Dictionary<string,object>{{"name","selftest"},{"version","0"}}}});
+                var names=((System.Collections.ArrayList)ask("tools/list",new object())["tools"]).Cast<System.Collections.Generic.Dictionary<string,object>>().Select(t=>(string)t["name"]).ToList();
+                Require(names.Contains("urtzi_render") && names.Contains("urtzi_sheet") && names.Contains("urtzi_report"),"MCP 도구 목록");
+                // Same line breaks as Node (tests/chakra-host.cjs pins the same fingerprint).
+                var render=tool("urtzi_render",new System.Collections.Generic.Dictionary<string,object>{{"path","first-light.html"},{"width",760},{"maxLines",10000}});
+                var lines=((System.Collections.ArrayList)render["lines"]).Cast<System.Collections.Generic.Dictionary<string,object>>();
+                string print=String.Join(";",lines.Select(l=>Convert.ToInt64(l["start"])+","+Convert.ToInt64(l["end"])));
+                string hash=BitConverter.ToString(System.Security.Cryptography.SHA256.Create().ComputeHash(Encoding.UTF8.GetBytes(print))).Replace("-","").ToLowerInvariant();
+                Require(hash.StartsWith("5a5e14fda7e0818f"),"Node와 같은 줄바꿈 ("+hash.Substring(0,16)+")");
+                var sheet=tool("urtzi_sheet",new System.Collections.Generic.Dictionary<string,object>{{"path","budget.xlsx"},{"range","D5"}});
+                Require(json.Serialize(sheet["rows"])=="[[\"944,700원\"]]","MCP 엑셀 셀");
+                var report=tool("urtzi_report",new System.Collections.Generic.Dictionary<string,object>{{"path","first-light.html"}});
+                var first=(System.Collections.Generic.Dictionary<string,object>)((System.Collections.ArrayList)report["sentences"])[0];
+                var resolved=tool("urtzi_resolve",new System.Collections.Generic.Dictionary<string,object>{{"path","first-light.html"},{"address",first["address"]}});
+                Require((string)resolved["status"]=="exact","MCP 근거 주소");
+                var outside=ask("tools/call",new System.Collections.Generic.Dictionary<string,object>{{"name","urtzi_render"},{"arguments",new System.Collections.Generic.Dictionary<string,object>{{"path","..\\..\\outside.html"}}}});
+                Require(outside.ContainsKey("isError") && (bool)outside["isError"],"MCP 문서 폴더 밖 차단");
+                p.StandardInput.Close();
+                Require(p.WaitForExit(10000) && p.ExitCode==0,"Urtzi.exe --mcp 종료 ("+errors.Result+")");
+            }
+            Directory.Delete(dir,true);
+        }
         static void VerifyEditing(string output) {
             var cp949=Encoding.GetEncoding(949);
             Func<byte[],byte[],bool> same=(x,y)=>x.Length==y.Length && x.SequenceEqual(y);

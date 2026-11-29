@@ -93,3 +93,21 @@ console.log('PASS board replay/helpers, app links and escaping, exported board, 
   assert.equal(JSON.parse(nd2.reportText('가나다. 라마바.', '[]', 1)).schema, 'urtzi.report/1');
   console.log('PASS native bridge: reportCurrent, webRead (main content, headings, open document untouched), reportText');
 }
+// Excel through the native bridge, as Urtzi.exe opens a workbook and the chat reads cells
+{
+  const ctx3 = { console, measureNative: (font, w) => Array.from(w).length * 8, isLetter: (n) => /\p{L}/u.test(String.fromCodePoint(n)) ? 1 : 0,
+    clusterNative: (w) => JSON.stringify(Array.from(w)), resolveUrlNative: (base, href) => new URL(href, base).href };
+  vm.createContext(ctx3);
+  for (const f of ['urtzi-engine.js', 'urtzi-chart.js', 'word-pages.js', 'start-page.js', 'urtzi-edit.js', 'native-document.js', 'native-edit.js', 'memory-board.js', 'settings-page.js', 'web-page.js', 'reader-worker.js', 'sheet-reader.js'])
+    vm.runInContext(fs.readFileSync(path.join(ROOT, 'engine', f), 'utf8'), ctx3, { filename: f });
+  const nd3 = vm.runInContext('nativeDocument', ctx3);
+  const parts = require('../cli/zip.js').parts(path.join(ROOT, 'examples', 'budget.xlsx'), 'xl/');
+  const plain = nd3.openSheet(JSON.stringify(parts), 'budget.xlsx');
+  assert(plain.includes('805,500원') && plain.includes('가계부'));
+  const frame = JSON.parse(nd3.layout(900));
+  assert(frame.commands.length > 50, 'the workbook lays out as tables');
+  assert.deepEqual(JSON.parse(nd3.sheetCells('', 'D5')).rows, [['944,700원']]);
+  assert.equal(JSON.parse(nd3.sheetCells('가계부', '')).range, 'A1:F8');
+  assert.equal(JSON.parse(nd3.reportCurrent(3)).schema, 'urtzi.report/1');
+  console.log('PASS native bridge: openSheet lays out tables, sheetCells by range, report on a workbook');
+}

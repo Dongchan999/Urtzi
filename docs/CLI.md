@@ -20,6 +20,7 @@ node cli/urtzi.js --version
 | `.html` `.htm` | 엔진의 HTML 경로. 차트 표(`data-chart`)를 포함합니다. |
 | `.svg` | 본문에 SVG 하나를 넣은 문서로 읽습니다. 미지원 요소는 `warnings`에 남습니다. |
 | `.txt` | UTF-8(BOM 허용). Urtzi.exe와 같은 literal 경로로 공백·탭·빈 줄을 보존합니다. |
+| `.xlsx` | 엑셀 통합 문서. `engine/sheet-reader.js`가 시트마다 열 문자·행 번호가 붙은 HTML 표로 바꿔 배치합니다(표시 형식 그대로의 값, 수식은 저장된 값, 시트당 5000행·100열). |
 
 DOCX·PDF 읽기와 CP949 판별은 Windows 호스트에 있어 이 도구에서는 열 수 없습니다.
 

@@ -36,7 +36,7 @@ const waitStray = () => new Promise((r) => setTimeout(r, 300));
   assert.deepEqual((await call('ping')).result, {});
 
   const list = (await call('tools/list')).result.tools;
-  assert.deepEqual(list.map((t) => t.name), ['urtzi_render', 'urtzi_query', 'urtzi_outline', 'urtzi_resolve', 'urtzi_report', 'urtzi_web_read', 'urtzi_board', 'urtzi_subtitle', 'urtzi_info']);
+  assert.deepEqual(list.map((t) => t.name), ['urtzi_render', 'urtzi_query', 'urtzi_outline', 'urtzi_resolve', 'urtzi_report', 'urtzi_sheet', 'urtzi_web_read', 'urtzi_board', 'urtzi_subtitle', 'urtzi_info']);
   for (const t of list) { assert.equal(t.inputSchema.type, 'object'); assert(t.description.length > 20); assert(!('run' in t)); }
 
   // render from a file under root equals the CLI output (minus the trimmed fields)

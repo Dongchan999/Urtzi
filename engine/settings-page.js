@@ -72,7 +72,7 @@
     // 2. AI connection (outside AI uses Urtzi as a tool)
     out.push('<section class="box"><h2>AI 연결 · Claude Desktop</h2>');
     out.push('<p class="note">Claude Desktop 같은 AI 앱이 Urtzi로 문서를 읽고, 근거를 남기고, 메모를 제안하게 합니다. 연결해도 AI는 문서 폴더 밖을 읽을 수 없고, 메모 확정은 연구 보드에서 사람이 합니다.</p>');
-    out.push('<p class="row">' + state(!!d.serverReady, d.serverReady ? 'Urtzi.Mcp.exe 준비됨' : 'MCP 실행 파일 없음') + '</p>');
+    out.push('<p class="row">' + state(!!d.serverReady, d.serverReady ? 'Urtzi.exe가 직접 연결 (Node.js 필요 없음)' : 'MCP 실행 파일 없음') + '</p>');
     out.push('<p class="row">' + state(!!mcp.exists, mcp.exists ? '연결 프로그램 mcp\\urtzi-mcp.js 있음' : 'mcp\\urtzi-mcp.js를 찾지 못했습니다') + '</p>');
     out.push('<p class="row">' + state(!!claude.found, claude.found ? 'Claude Desktop 설정 파일 찾음' : 'Claude Desktop 설정 폴더를 찾지 못했습니다') + '</p>');
     if (claude.config) out.push('<p class="path">' + esc(claude.config) + '</p>');

@@ -49,6 +49,19 @@ namespace Urtzi {
             if(addresses==null || addresses.Length==0) throw new IOException("주소를 찾을 수 없습니다: "+host);
             if(addresses.Any(PrivateAddress)) throw new IOException("이 PC나 내부 네트워크의 주소는 읽지 않습니다: "+host);
         }
+        internal static void CheckWebHostSync(Uri u) { CheckWebHost(u).GetAwaiter().GetResult(); }
+        // Text of a page: the header's charset, else <meta charset> in the first 4 KB, else UTF-8.
+        internal static string DecodeWeb(byte[] bytes,string charset,out string used) {
+            if(String.IsNullOrEmpty(charset)) {
+                var meta=Regex.Match(Encoding.ASCII.GetString(bytes,0,Math.Min(bytes.Length,4096)),@"<meta[^>]+charset\s*=\s*[""']?([\w-]+)",RegexOptions.IgnoreCase);
+                if(meta.Success) charset=meta.Groups[1].Value;
+            }
+            var encoding=WebEncoding(charset);
+            string text=encoding.GetString(bytes);
+            if(text.Length>0 && text[0]=='\uFEFF') text=text.Substring(1);
+            used=encoding.WebName;
+            return text;
+        }
         static Encoding WebEncoding(string charset) {
             if(String.IsNullOrEmpty(charset)) return new UTF8Encoding(false);
             string name=charset.Trim().Trim('"','\'').ToLowerInvariant();
@@ -87,15 +100,8 @@ namespace Urtzi {
                             }
                         }
                         byte[] bytes=buffer.ToArray();
-                        string charset=type==null ? null : type.CharSet;
-                        if(String.IsNullOrEmpty(charset)) {
-                            var meta=Regex.Match(Encoding.ASCII.GetString(bytes,0,Math.Min(bytes.Length,4096)),@"<meta[^>]+charset\s*=\s*[""']?([\w-]+)",RegexOptions.IgnoreCase);
-                            if(meta.Success) charset=meta.Groups[1].Value;
-                        }
-                        var encoding=WebEncoding(charset);
-                        string text=encoding.GetString(bytes);
-                        if(text.Length>0 && text[0]=='﻿') text=text.Substring(1);
-                        return new WebPage {url=u.AbsoluteUri,type=kind,text=text,charset=encoding.WebName,bytes=bytes.Length};
+                        string used, text=DecodeWeb(bytes,type==null ? null : type.CharSet,out used);
+                        return new WebPage {url=u.AbsoluteUri,type=kind,text=text,charset=used,bytes=bytes.Length};
                     }
                 }
             }

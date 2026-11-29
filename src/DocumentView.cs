@@ -101,6 +101,10 @@ namespace Urtzi {
             engine.OpenStart(json);
             ResetDocument();
         }
+        public void OpenSheet(string partsJson,string title) {
+            engine.OpenSheet(partsJson,title);
+            ResetDocument();
+        }
         public void OpenSettings(string json) {
             engine.OpenSettings(json);
             ResetDocument();
