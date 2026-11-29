@@ -109,6 +109,10 @@ namespace Urtzi {
             engine.OpenSettings(json);
             ResetDocument();
         }
+        public void OpenPlan(string log,string optsJson) {
+            engine.OpenPlan(log,optsJson);
+            ResetDocument();
+        }
         public void OpenBoard(string log) {
             engine.OpenBoard(log);
             ResetDocument();

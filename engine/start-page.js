@@ -2,7 +2,8 @@
 // the engine lays out like any other document. Links use the urtzi: scheme and are
 // handled by the host (open a file, open the file dialog, forget a recent entry).
 //
-//   UrtziStart.html({ version, now, recent:[{path, name, kind, opened, progress, page, pages, missing}] })
+//   UrtziStart.html({ version, now, recent:[{path, name, kind, opened, progress, page, pages, missing}], plan? })
+//   plan: the schedule log text (plan.jsonl); when given, a "오늘" section (engine/planner.js) comes first.
 //
 // Everything that comes from the host is escaped. Output depends only on the input.
 (function (root) {
@@ -95,6 +96,8 @@
     const recent = (Array.isArray(data.recent) ? data.recent : []).filter((r) => r && r.path).slice(0, MAX_RECENT);
     const now = data.now || '';
     const out = [];
+    const Plan = data.plan == null ? null : (root && root.UrtziPlan) || (typeof require === 'function' ? require('./planner.js') : null);
+    const today = Plan ? Plan.todayHtml(String(data.plan), { now }) : null;
     out.push('<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>Urtzi</title><style>',
       'body{margin:0 auto;max-width:980px;padding:34px 32px 40px;background:#fbfaf6;color:#1f2b2a;font-family:Malgun Gothic;font-size:15px;line-height:1.6}',
       'h1{font-family:Georgia;font-size:40px;font-weight:400;line-height:1.2;margin:0;color:#204b4a}',
@@ -118,11 +121,13 @@
       '.keys{font-size:13px;color:#4d5f5b;line-height:1.9}',
       '.foot{font-size:12px;color:#7a8682;margin-top:26px}',
       '.manage{font-size:12px;margin-top:8px}',
+      today ? today.style : '',
       '</style></head><body>');
     out.push('<h1>Urtzi</h1>');
     out.push('<p class="lead">가볍게 읽는 문서 창　·　HTML · TXT · Word · PDF · SVG　·　<a href="' + link('settings') + '">설정 · AI 연결</a></p>');
     out.push('<a class="open" href="' + link('open-dialog') + '"><p class="big">문서 열기</p>' +
       '<p class="hint">Ctrl+O　·　파일을 이 창에 끌어다 놓아도 됩니다</p></a>');
+    if (today) out.push(today.html);
 
     out.push('<h2>최근 문서</h2>');
     if (recent.length) {

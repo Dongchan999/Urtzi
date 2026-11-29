@@ -25,6 +25,7 @@ function fakeHost(opts) {
     exists: (f) => fs.existsSync(f) ? '1' : '0',
     stat: wrap((f) => { const s = fs.statSync(f); return JSON.stringify({ size: s.size, mtimeMs: s.mtimeMs, file: s.isFile(), dir: s.isDirectory() }); }),
     realpath: wrap((f) => fs.realpathSync(f)),
+    listDir: wrap((d) => JSON.stringify(fs.readdirSync(d, { withFileTypes: true }).map((e) => ({ name: e.name, file: e.isFile(), dir: e.isDirectory() })))),
     mkdir: wrap((d) => { fs.mkdirSync(d, { recursive: true }); return ''; }),
     rename: wrap((a, b) => { fs.renameSync(a, b); return ''; }),
     unlink: wrap((f) => { fs.unlinkSync(f); return ''; }),
@@ -106,6 +107,12 @@ const tick = () => new Promise((r) => setImmediate(r));
   const rep = (await tool('urtzi_report', { path: 'first-light.html' })).structuredContent;
   assert.equal((await tool('urtzi_resolve', { path: 'first-light.html', address: rep.sentences[0].address })).structuredContent.status, 'exact');
   assert.deepEqual((await tool('urtzi_sheet', { path: 'budget.xlsx', range: 'D5' })).structuredContent.rows, [['944,700원']]);
+  // folder search (readdirSync through the host) and a schedule proposal
+  const found = (await tool('urtzi_search', { query: '빛' })).structuredContent;
+  assert(found.files.some((f) => f.name === 'first-light.html'), JSON.stringify(found).slice(0, 300));
+  const planned = await tool('urtzi_plan_propose', { title: '관측', start: '2026-12-03T06:00' });
+  assert.equal(planned.isError, false, planned.content[0].text); assert.equal(planned.structuredContent.status, 'proposed');
+  assert(fs.readFileSync(path.join(mem, 'plan.jsonl'), 'utf8').includes('"by":"ai"') && !fs.existsSync(path.join(mem, 'plan.jsonl.lock')));
   const p = await tool('urtzi_memory_propose', { text: '첫 빛', topic: '빛', evidence: [{ path: 'first-light.html', address: rep.sentences[0].address }] });
   assert.equal(p.isError, false, p.content[0].text); assert.equal(p.structuredContent.status, 'proposed');
   assert(fs.readFileSync(path.join(mem, 'log.jsonl'), 'utf8').includes('"by":"ai"') && !fs.existsSync(path.join(mem, 'log.jsonl.lock')));

@@ -70,6 +70,14 @@
     out.push('</section>');
 
     // 2. AI connection (outside AI uses Urtzi as a tool)
+    // Reminders of the schedule (engine/planner.js): how they reach the person.
+    var NOTIFY = { windows: 'Windows 알림 — Urtzi를 닫아도 정한 시각에 옵니다', app: 'Urtzi가 켜져 있을 때만 (작업 표시줄 알림)' };
+    out.push('<section class="box"><h2>일정 알림</h2>');
+    out.push('<p class="row">' + state(!!d.notify, d.notify ? NOTIFY[d.notify] || d.notify : '아직 정하지 않음 — 처음 일정을 확정할 때 묻습니다') + '</p>');
+    out.push('<p class="act">' + (d.notify !== 'windows' ? a('notify', { mode: 'windows' }, 'Windows 알림 쓰기') : a('notify', { mode: 'app' }, '켜져 있을 때만 받기')) +
+      '　·　' + a('plan', {}, '일정 · 할 일 열기') + '</p>');
+    out.push('</section>');
+
     out.push('<section class="box"><h2>AI 연결 · Claude Desktop</h2>');
     out.push('<p class="note">Claude Desktop 같은 AI 앱이 Urtzi로 문서를 읽고, 근거를 남기고, 메모를 제안하게 합니다. 연결해도 AI는 문서 폴더 밖을 읽을 수 없고, 메모 확정은 연구 보드에서 사람이 합니다.</p>');
     out.push('<p class="row">' + state(!!d.serverReady, d.serverReady ? 'Urtzi.exe가 직접 연결 (Node.js 필요 없음)' : 'MCP 실행 파일 없음') + '</p>');

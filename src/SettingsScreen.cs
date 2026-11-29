@@ -15,6 +15,8 @@ namespace Urtzi {
     // Stored on this PC next to the reading history.
     public sealed class UrtziSettingsData {
         public string documents, memory, openaiModel, anthropicModel, geminiModel, chatProvider;
+        // Reminders: "windows" (Windows notifications, also when Urtzi is closed), "app" (only while Urtzi runs), null (not asked yet).
+        public string notify;
         // True when memory is the default folder (Documents\Urtzi); not saved, so the default can move.
         [ScriptIgnore] public bool memoryIsDefault;
     }
@@ -60,7 +62,7 @@ namespace Urtzi {
         static void SaveSettings(UrtziSettingsData s) {
             Directory.CreateDirectory(HistoryFolder);
             var stored=new UrtziSettingsData {documents=s.documents,memory=s.memoryIsDefault ? null : s.memory,
-                openaiModel=s.openaiModel,anthropicModel=s.anthropicModel,geminiModel=s.geminiModel,chatProvider=s.chatProvider};
+                openaiModel=s.openaiModel,anthropicModel=s.anthropicModel,geminiModel=s.geminiModel,chatProvider=s.chatProvider,notify=s.notify};
             File.WriteAllText(SettingsFile,new JavaScriptSerializer().Serialize(stored),new UTF8Encoding(false));
         }
         // The rules file, created on first need with requireLease:false: proposals are always
@@ -88,7 +90,7 @@ namespace Urtzi {
             openRequest++; CancelExtraction(); SaveReading();
             historyKey=null; currentPath=null; shownResource=null; boardLog=null; position=new ReadingPosition();
             ShowSurface(false,false); SetScale(1);
-            view.OpenSettings(SettingsJson()); onStart=false; onSettings=true;
+            view.OpenSettings(SettingsJson()); onStart=false; onSettings=true; onPlan=false;
             if(again) view.SetScroll(y);
             label.Text="설정"; Title="설정 · Urtzi";
             currentTextBytes=null; currentName=null; encodingButton.Visibility=Visibility.Collapsed;
@@ -118,7 +120,7 @@ namespace Urtzi {
             } catch(Exception e) { claude["error"]=e.Message; }
             var data=new Dictionary<string,object> {
                 {"version",Version},{"now",DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'",CultureInfo.InvariantCulture)},
-                {"documents",s.documents},{"memory",s.memory},{"memoryDefault",s.memoryIsDefault},
+                {"documents",s.documents},{"memory",s.memory},{"memoryDefault",s.memoryIsDefault},{"notify",s.notify},
                 {"mcp",new Dictionary<string,object>{{"script",McpScript},{"exists",File.Exists(McpScript)}}},
                 {"serverReady",File.Exists(McpExecutable)},
                 {"claude",claude},
@@ -350,6 +352,20 @@ namespace Urtzi {
                         if(File.Exists(file)) { status.Text="규칙 파일이 이미 있습니다."; break; }
                         string made; SaveJson(file,EnsureRules(s,out made),false);
                         status.Text="규칙 파일을 만들었습니다.";
+                        break;
+                    }
+                    case "plan": Record(); planCands=null; planCandFile=null; ShowPlan(); return;
+                    case "notify": {
+                        string mode; args.TryGetValue("mode",out mode);
+                        if(mode=="windows") {
+                            if(!Ask("일정 알림을 Windows 알림으로 받을까요?\n시작 메뉴에 Urtzi 바로가기를 하나 만듭니다. Urtzi를 닫아도 정한 시각에 Windows가 알림을 띄웁니다.")) return;
+                            try { if(ReminderSinkOverride==null) Shortcut.Create(System.Reflection.Assembly.GetExecutingAssembly().Location); }
+                            catch(Exception e) { status.Text="바로가기를 만들지 못했습니다: "+e.Message; return; }
+                            s.notify="windows";
+                        } else if(mode=="app") s.notify="app";
+                        else return;
+                        SaveSettings(s); ResetReminderSink(); SyncReminders(true);
+                        status.Text=s.notify=="windows" ? "Windows 알림을 씁니다." : "Urtzi가 켜져 있을 때만 알립니다.";
                         break;
                     }
                     case "propose-mode": {

@@ -1,6 +1,8 @@
-# Urtzi 0.5.5 · Windows Native Preview
+# Urtzi 0.6.0 · Windows Native Preview
 
 도구 대화와 선택 질문 모두 OpenAI·Anthropic·Gemini를 지원합니다. 채팅 첨부는 대화 기록에서 다시 전송될 때도 현재 등급을 확인합니다. 민감 첨부는 전송할 공급자를 확인한 뒤 보냅니다.
+
+**개인 비서 (0.6.0)**: 일정·할 일·알림, 시작 화면의 ‘오늘’, 문서 속 날짜를 일정 후보로, 문서 폴더 검색. 위쪽 **일정** 버튼(Ctrl+Shift+D). 대화창 AI와 Claude Desktop은 일정을 보고 제안할 수 있지만, 확정은 사람이 하고 확정한 항목만 알림이 옵니다. 알림은 Windows 알림으로 Urtzi를 닫아도 옵니다(처음 한 번 묻고 시작 메뉴 바로가기를 만듦). 자세한 내용은 `docs/PLAN.md`.
 
 배포본은 압축 전체를 새 폴더에 풉니다. 0.5.5부터 AI 연결(MCP)은 Urtzi.exe가 직접 맡습니다(`Urtzi.exe --mcp`). Windows에 들어 있는 JavaScript 실행기(Chakra)로 같은 mcp·cli·engine 파일을 돌리므로 약 100MB였던 Urtzi.Mcp.exe와 빌드 때의 Node.js가 필요 없습니다. 예전에 Claude Desktop에 연결했다면 설정에서 **다시 연결**을 누르세요.
 

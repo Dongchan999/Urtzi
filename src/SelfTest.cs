@@ -49,6 +49,8 @@ namespace Urtzi {
             Reader.HistoryFolder=Path.Combine(output,"h"+Guid.NewGuid().ToString("N").Substring(0,6));
             // Never touch the person's real Documents\Urtzi from a test.
             Reader.DefaultMemoryOverride=Path.Combine(output,"m"+Guid.NewGuid().ToString("N").Substring(0,6));
+            // Never show a real notification or make a Start menu shortcut from a test.
+            Reader.ReminderSinkOverride=new FakeReminders();
             VerifyReadingTools(output);
             var fonts=new FontBook();
             using(var engine=new Engine(fonts)) {
@@ -134,6 +136,7 @@ namespace Urtzi {
             VerifySettings(output);
             VerifyChat(output);
             VerifyMcpExe(output);
+            VerifyPlan(output);
             string imports="DOCX/PDF fixtures unavailable; import checks skipped.";
             string fixtures=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"tests","fixtures");
             if(Directory.Exists(fixtures)) {
@@ -143,7 +146,7 @@ namespace Urtzi {
                 VerifyPdfWorker(fixtures);
                 imports="PASS: DOCX figures, chart, table scroll, selection and pagination; PDF original pages, page resume, text view, bounded workers and failure handling; search, zoom and reading-position restore.";
             }
-            File.WriteAllText(log,"PASS: native file open; start screen, links, recent list, back/forward; TXT editing and saving in the original encoding; research board decisions and evidence links; settings, Claude Desktop connection, leases and API key; AI chat with attachments, grades, tools, reader worker, static web pages and Excel; Urtzi.exe --mcp without Node (same line breaks as Node, sheets, report/resolve, root jail); WPF bitmap; centered reading; width round trip; field columns; Korean drag and copy; Unicode; scroll; incremental solve; viewport; empty document; TXT decoding and literal text."+Environment.NewLine+imports,Encoding.UTF8);
+            File.WriteAllText(log,"PASS: native file open; start screen, links, recent list, back/forward; TXT editing and saving in the original encoding; research board decisions and evidence links; settings, Claude Desktop connection, leases and API key; AI chat with attachments, grades, tools, reader worker, static web pages and Excel; schedule, tasks, reminders (once, only confirmed, Windows schedule kept), dates from documents, today on the start screen, folder search; Urtzi.exe --mcp without Node (same line breaks as Node, sheets, report/resolve, root jail); WPF bitmap; centered reading; width round trip; field columns; Korean drag and copy; Unicode; scroll; incremental solve; viewport; empty document; TXT decoding and literal text."+Environment.NewLine+imports,Encoding.UTF8);
         }
         static void VerifyWrap(DocumentView view,Engine engine,FontBook fonts) {
             const string prefix="가나다라마바", tail="끝", address="host/abcdefghijklmno";
@@ -769,6 +772,95 @@ namespace Urtzi {
             }
         }
         // TXT editing: encodings and line ends survive a save; the editor and reading view agree.
+        sealed class FakeReminders : IReminderSink {
+            public readonly System.Collections.Generic.List<string> Shown=new System.Collections.Generic.List<string>();
+            public readonly System.Collections.Generic.Dictionary<string,DateTime> Planned=new System.Collections.Generic.Dictionary<string,DateTime>();
+            public string Channel {get{return "windows";}}
+            public bool CanSchedule {get{return true;}}
+            public System.Collections.Generic.IEnumerable<string> Scheduled() { return Planned.Keys.ToList(); }
+            public void Schedule(string key,DateTime at,string title,string text) { Planned[key]=at; }
+            public void Remove(string key) { Planned.Remove(key); }
+            public void ShowNow(string title,string text) { Shown.Add(title+" · "+text); }
+        }
+        // Schedule page, reminders, document dates, the start screen's today, chat tools for the schedule and the folder.
+        static void VerifyPlan(string output) {
+            var sink=(FakeReminders)Reader.ReminderSinkOverride;
+            string mem=Reader.LoadSettings().memory, log=Path.Combine(mem,"plan.jsonl");
+            if(File.Exists(log)) File.Delete(log);
+            string state=Path.Combine(Reader.HistoryFolder,"reminders.json"); if(File.Exists(state)) File.Delete(state);
+            string dir=Path.Combine(output,"plan-"+Guid.NewGuid().ToString("N").Substring(0,6)); Directory.CreateDirectory(dir);
+            DateTime now=DateTime.Now;
+            string tomorrow=now.AddDays(1).ToString("yyyy-MM-dd"), nextYear=(now.Year+1).ToString();
+            var window=TestReader(null); window.Show();
+            try {
+                WaitFor(window,()=>window.OnStartScreen);
+                var view=window.TextView; view.SelectAll();
+                Require(view.Selected.Contains("오늘 일정과 할 일이 없습니다"),"시작 화면의 오늘: 비어 있음");
+                window.FollowLink("urtzi:plan");
+                Require(window.OnPlanScreen && window.Title=="일정 · Urtzi","시작 화면에서 일정 열기");
+                // the person adds an event: confirmed at once, scheduled with Windows
+                window.PlanDialogOverride=item=>new System.Collections.Generic.Dictionary<string,object>{{"kind","event"},{"title","치과"},{"start",tomorrow+"T10:00"},{"remind",new object[]{60}},{"place","역 앞"}};
+                window.FollowLink("urtzi:plan-new?kind=event");
+                string text=File.ReadAllText(log,Encoding.UTF8);
+                Require(text.Contains("\"type\":\"plan.add\"") && text.Contains("\"by\":\"human\"") && text.Contains("치과") && !File.Exists(log+".lock"),"사람이 추가한 일정 기록");
+                Require(sink.Planned.Values.Any(t=>t==DateTime.ParseExact(tomorrow+"T09:00","yyyy-MM-dd'T'HH:mm",System.Globalization.CultureInfo.InvariantCulture)),"Windows 예약 알림 (1시간 전)");
+                view.SelectAll(); Require(view.Selected.Contains("치과") && view.Selected.Contains("내일 10:00 · 역 앞"),"일정 화면에 표시");
+                // an AI proposal (as Claude Desktop writes it): no reminder until the person confirms
+                File.AppendAllText(log,"{\"v\":1,\"seq\":99,\"type\":\"plan.add\",\"id\":\"p99\",\"by\":\"ai\",\"agent\":\"Claude\",\"item\":{\"kind\":\"event\",\"title\":\"약 먹기\",\"start\":\""+now.AddMinutes(5).ToString("yyyy-MM-dd'T'HH:mm")+"\",\"remind\":[10]}}\n",new UTF8Encoding(false));
+                window.SyncReminders(true);
+                Require(sink.Shown.Count==0,"확정 전 제안은 알림 없음");
+                window.ShowPlan(); view.SelectAll(); Require(view.Selected.Contains("확정을 기다리는 제안") && view.Selected.Contains("약 먹기"),"AI 제안 표시");
+                window.Confirm=q=>true;
+                window.FollowLink("urtzi:plan-do?id=p99&act=confirm");
+                Require(sink.Shown.Count==1 && sink.Shown[0].Contains("약 먹기"),"확정하자 지난 알림을 바로 보여 줌");
+                window.SyncReminders(false); window.SyncReminders(false);
+                Require(sink.Shown.Count==1,"알림은 한 번만");
+                Require(File.ReadAllText(log,Encoding.UTF8).Contains("\"type\":\"plan.notified\""),"알림 전달 기록");
+                int planned=sink.Planned.Count;
+                window.FollowLink("urtzi:plan-do?id=p1&act=cancel");
+                Require(sink.Planned.Count==planned-1,"취소하면 Windows 예약도 지움");
+                // dates in a document → candidates → an item with evidence → back to the sentence
+                string doc=Path.Combine(dir,"공지.html");
+                File.WriteAllText(doc,"<h1>공지</h1><p>정기 회의는 "+nextYear+"년 3월 4일 오후 2시에 열립니다.</p><p>끝.</p>",new UTF8Encoding(false));
+                window.FollowLink(doc);
+                WaitFor(window,()=>window.Title=="공지.html · Urtzi");
+                window.GoPlan();
+                view.SelectAll(); Require(view.Selected.Contains("공지.html에서 찾은 날짜") && view.Selected.Contains("정기 회의는"),"문서 속 날짜 찾기");
+                window.PlanDialogOverride=item=>{ Require((string)item["start"]==nextYear+"-03-04T14:00","찾은 날짜와 시각"); return new System.Collections.Generic.Dictionary<string,object>{{"kind","event"},{"title",(string)item["title"]},{"start",(string)item["start"]}}; };
+                window.FollowLink("urtzi:plan-pick?i=0&kind=event");
+                text=File.ReadAllText(log,Encoding.UTF8);
+                Require(text.Contains("\"evidence\"") && text.Contains("공지.html"),"근거와 함께 추가");
+                string id=System.Text.RegularExpressions.Regex.Match(text,"\"type\":\"plan.add\"[^\n]*정기 회의[^\n]*\"id\":\"(p[0-9]+)\"").Groups[1].Value;
+                Require(id.Length>0,"추가한 항목 번호");
+                window.FollowLink("urtzi:plan-evidence?id="+id+"&i=0");
+                WaitFor(window,()=>window.Title=="공지.html · Urtzi");
+                Require(view.Selected.Contains("정기 회의는"),"근거 문장으로 이동");
+                // the start screen's today: the confirmed reminder of today and tomorrow's soon list
+                window.GoHome(); view.SelectAll();
+                Require(view.Selected.Contains("오늘 ·") && view.Selected.Contains("약 먹기"),"시작 화면의 오늘");
+                window.FollowLink("urtzi:plan-do?id=p99&act=done");
+                Require(window.OnStartScreen && File.ReadAllText(log,Encoding.UTF8).Contains("\"type\":\"plan.done\""),"시작 화면에서 바로 처리");
+                // folder search for the chat: HTML, Word, Excel; blocked files left out, cache reused
+                string app=AppDomain.CurrentDomain.BaseDirectory;
+                File.Copy(Path.Combine(app,"examples","reading-layout.docx"),Path.Combine(dir,"걷기.docx"));
+                File.Copy(Path.Combine(app,"examples","budget.xlsx"),Path.Combine(dir,"가계부.xlsx"));
+                Func<string,System.Collections.Generic.Dictionary<string,object>> search=q=>FolderSearch.Search(dir,q,10,f=>f.EndsWith("x.html",StringComparison.OrdinalIgnoreCase) ? "blocked" : "normal",System.Threading.CancellationToken.None);
+                Func<System.Collections.Generic.Dictionary<string,object>,string> names=r=>String.Join(",",((object[])r["files"]).Select(f=>(string)((System.Collections.Generic.Dictionary<string,object>)f)["name"]));
+                Require(names(search("정기 회의"))=="공지.html","폴더 검색: HTML");
+                Require(names(search("오래된 서점"))=="걷기.docx","폴더 검색: Word");
+                Require(names(search("교통비"))=="가계부.xlsx","폴더 검색: Excel");
+                File.WriteAllText(Path.Combine(dir,"x.html"),"<p>교통비 메모</p>",new UTF8Encoding(false));
+                var withBlocked=search("교통비");
+                Require(names(withBlocked)=="가계부.xlsx" && Convert.ToInt32(withBlocked["blocked"])==1,"폴더 검색: 차단 파일 제외");
+                Require(Directory.GetFiles(Path.Combine(Reader.HistoryFolder,"search"),"*.txt").Length>=4,"폴더 검색 캐시");
+                // a document cannot act on the schedule
+                File.WriteAllText(Path.Combine(dir,"x.html"),"<a href=\"urtzi:plan-do?id=p99&act=undone\">x</a>",new UTF8Encoding(false));
+                int lines=File.ReadAllLines(log).Length;
+                window.FollowLink(Path.Combine(dir,"x.html")); WaitFor(window,()=>window.Title=="x.html · Urtzi");
+                window.FollowLink("urtzi:plan-do?id=p99&act=undone");
+                Require(File.ReadAllLines(log).Length==lines,"문서 속 링크는 일정을 못 바꿈");
+            } finally { window.Confirm=null; window.Close(); }
+        }
         // Urtzi.exe --mcp: the MCP server on Windows' own JavaScript runtime, as Claude Desktop starts it.
         static void VerifyMcpExe(string output) {
             string app=AppDomain.CurrentDomain.BaseDirectory;

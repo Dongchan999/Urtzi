@@ -57,6 +57,22 @@ var nativeDocument = (function (engine) {
     var page = engine.loadDocument(p.html, { selectable: true });
     return JSON.stringify({ title: p.title, scope: p.scope, plain: page.plainText, headings: UrtziWeb.headings(engine, page) });
   }
+  // Planner (engine/planner.js): the schedule page, and a few pure functions for the host.
+  function openPlan(logText, optsJson) { return open(UrtziPlan.pageHtml(logText, JSON.parse(optsJson || '{}'))); }
+  var PLAN_CALLS = { select: 1, candidates: 0, replay: 1, eventLine: 1, find: 1, clean: 1, parseWhen: 1, isWhen: 1, reminderTimes: 1, due: 1, upcoming: 1, agenda: 1, describe: 1, whenText: 1 };
+  function planCall(name, argsJson) {
+    if (!PLAN_CALLS[name]) throw new Error('unknown planner call ' + name);
+    var args = JSON.parse(argsJson || '[]');
+    if (name === 'due' || name === 'upcoming' || name === 'agenda') args[0] = UrtziPlan.replay(args[0]).items;   // log text in, items used
+    if (name === 'find' || name === 'select') args[0] = UrtziPlan.replay(args[0]).items;
+    var r = UrtziPlan[name].apply(null, args);
+    return r === undefined ? 'null' : typeof r === 'string' && name === 'eventLine' ? r : JSON.stringify(r);
+  }
+  // Dates in the open document (reader worker), as schedule candidates with their sentences.
+  function planCandidates(today) {
+    var plain = doc ? doc.plainText : '';
+    return JSON.stringify(UrtziPlan.candidates(UrtziReader.report(plain, { dates: 60 }), plain, today));
+  }
   function memorySearch(logText, query, limit) { return JSON.stringify(UrtziMemory.search(logText, query, limit)); }
   function openText(source) {
     const next = engine.loadDocument('<body style="padding:24px;font-family:Malgun Gothic;line-height:1.65"></body>');
@@ -193,5 +209,5 @@ var nativeDocument = (function (engine) {
     }
     return JSON.stringify(tables);
   }
-  return { open, openStart, openSettings, openBoard, memoryNote, memoryEvent, memoryWithout, memorySearch, reportCurrent, reportText, webRead, openSheet, sheetCells, openText, openWord, imageSources, accessibleTables, layout, viewport, nearest, scrollTable, step, locate, linkAt };
+  return { open, openStart, openSettings, openBoard, openPlan, planCall, planCandidates, memoryNote, memoryEvent, memoryWithout, memorySearch, reportCurrent, reportText, webRead, openSheet, sheetCells, openText, openWord, imageSources, accessibleTables, layout, viewport, nearest, scrollTable, step, locate, linkAt };
 })(UrtziEngine);

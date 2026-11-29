@@ -137,6 +137,12 @@
       return { size: s.size, mtimeMs: s.mtimeMs, isFile: function () { return s.file; }, isDirectory: function () { return s.dir; } };
     },
     realpathSync: function (file) { return call('realpath', String(file)); },
+    // Names in a folder; with {withFileTypes:true} entries with isFile/isDirectory (links are neither).
+    readdirSync: function (dir, opts) {
+      var list = JSON.parse(call('listDir', String(dir)));
+      if (!(opts && opts.withFileTypes)) return list.map(function (e) { return e.name; });
+      return list.map(function (e) { return { name: e.name, isFile: function () { return e.file; }, isDirectory: function () { return e.dir; } }; });
+    },
     mkdirSync: function (dir) { call('mkdir', String(dir)); },
     renameSync: function (a, b) { call('rename', String(a), String(b)); },
     unlinkSync: function (file) { call('unlink', String(file)); },

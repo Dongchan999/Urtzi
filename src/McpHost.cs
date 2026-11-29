@@ -186,6 +186,15 @@ namespace Urtzi {
                 return Json.Serialize(new Dictionary<string,object>{{"size",f.Length},{"mtimeMs",Millis(f.LastWriteTimeUtc)},{"file",true},{"dir",false}});
             });
             Register("realpath",a=>RealPath(a[0]));
+            // Entries of a folder; reparse points (links, junctions) are neither file nor folder, so a walk never follows them.
+            Register("listDir",a=>{
+                var list=new List<Dictionary<string,object>>();
+                foreach(var e in new DirectoryInfo(a[0]).EnumerateFileSystemInfos()) {
+                    bool link=(e.Attributes & FileAttributes.ReparsePoint)!=0, dir=(e.Attributes & FileAttributes.Directory)!=0;
+                    list.Add(new Dictionary<string,object>{{"name",e.Name},{"file",!link && !dir},{"dir",!link && dir}});
+                }
+                return Json.Serialize(list);
+            });
             Register("mkdir",a=>{ Directory.CreateDirectory(a[0]); return ""; });
             Register("rename",a=>{ if(!MoveFileExW(a[0],a[1],1|2)) throw new IOException("rename failed: "+a[0],Marshal.GetHRForLastWin32Error()); return ""; });
             Register("unlink",a=>{ if(!File.Exists(a[0])) throw new FileNotFoundException("no such file: "+a[0]); File.Delete(a[0]); return ""; });

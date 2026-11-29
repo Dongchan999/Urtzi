@@ -55,6 +55,9 @@ claude mcp add urtzi -- node /경로/mcp/urtzi-mcp.js --root /경로/문서폴�
 | `urtzi_memory_search` | (`--memory`일 때) 메모를 낱말·주제·상태로 찾습니다. | `query`, `topic`, `status`, `limit` |
 | `urtzi_memory_check` | (`--memory`일 때) 모든 근거를 다시 읽어 바뀐 메모를 알려 줍니다. 아무것도 고치지 않습니다. | 없음 |
 | `urtzi_report` | 읽기 일꾼 보고서(`urtzi.report/1`): 핵심 문장·핵심어·날짜·수치·제목과 주소. 긴 문서는 이것부터. | 문서 인수, `sentences` |
+| `urtzi_search` | 문서 폴더에서 모든 낱말이 들어 있는 파일(HTML·TXT·SVG·Excel)과 발췌, 첫 낱말의 주소. 차단 파일 제외, 민감 파일이 걸리면 세션 표시. | `query`, `limit` |
+| `urtzi_plan_list` | (`--memory`일 때) 사람의 일정·할 일을 시작 순으로, 오늘·기한 지남 표시. | `query`, `from`, `to`, `status`, `limit` |
+| `urtzi_plan_propose` | (`--memory`일 때) 일정이나 할 일을 제안. 사람이 Urtzi에서 확정해야 알림이 옴. `memory.propose` 임대 필요(앱이 만든 규칙은 항상 허용). 근거 주소를 주면 지금 정확히 맞아야 함. | `title`, `kind`, `start`, `end`, `remind`, `place`, `note`, `evidence`, `agent` |
 | `urtzi_sheet` | 엑셀(.xlsx) 시트의 셀을 범위로 읽습니다(`urtzi.sheet/1`). 표시 형식 그대로의 값과 출처. | `path`, `sheet`, `range`(예: `A1:D20`) |
 | `urtzi_web_read` | 웹 페이지 HTML을 받아 `report`(기본)·`outline`·`text`·`find`로 읽습니다. 사람이 준 `web.fetch` 임대(사이트 범위)가 있어야 하고, 민감 자료를 읽은 세션에서는 거절됩니다. 읽으면 세션에 `external` 표시. | `url`, `mode`, `find`, `start`, `length`, `scope`, `sentences` |
 | `urtzi_board` | 카드를 균형 배치합니다(`urtzi.board/1`). 이전 결과와 관성, 핀을 넘길 수 있습니다. | `cards`, `width`, `options`, `explain` |

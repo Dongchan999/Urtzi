@@ -39,6 +39,7 @@ namespace Urtzi {
             home.Click+=delegate { GoHome(); }; DockPanel.SetDock(home,Dock.Right); tools.Children.Add(home);
             cancelPdf.Click+=delegate { CancelExtraction(); }; DockPanel.SetDock(cancelPdf,Dock.Right); tools.Children.Add(cancelPdf);
             DockPanel.SetDock(encodingButton,Dock.Right); tools.Children.Add(encodingButton);
+            var plan=Tool("일정",delegate {GoPlan();}); plan.ToolTip="일정 · 할 일 · 알림 (Ctrl+Shift+D) · 문서를 연 채 누르면 문서 속 날짜를 찾아 줌"; DockPanel.SetDock(plan,Dock.Right); tools.Children.Add(plan);
             var ai=Tool("AI 대화",delegate {ToggleChat();}); ai.ToolTip="AI와 대화 (Ctrl+Shift+A) · 문서나 선택한 글을 붙여 물을 수 있음"; DockPanel.SetDock(ai,Dock.Right); tools.Children.Add(ai);
             InitEditing(tools);
             InitSettings(tools);
@@ -74,7 +75,7 @@ namespace Urtzi {
             var all=new MenuItem {Header="모두 선택",InputGestureText="Ctrl+A"};
             all.Click+=delegate { view.SelectAll(); }; menu.Items.Add(all);
             menu.Opened+=delegate {copy.IsEnabled=view.Selected.Length>0;}; view.ContextMenu=menu;
-            Loaded+=delegate { ShowStart(); if(path!=null) ReadFile(path); };
+            Loaded+=delegate { ShowStart(); if(path!=null) ReadFile(path); InitReminders(); };
             Closed+=delegate {
                 SaveReading();openRequest++; CancelExtraction();
                 if(pdfTask!=null) try {pdfTask.Wait(1500);} catch(AggregateException) {}
@@ -94,6 +95,7 @@ namespace Urtzi {
             };
             PreviewKeyDown+=delegate(object sender,KeyEventArgs e) {
                 if(e.Key==Key.A && Keyboard.Modifiers==(ModifierKeys.Control|ModifierKeys.Shift)) {ToggleChat(); e.Handled=true; return;}
+                if(e.Key==Key.D && Keyboard.Modifiers==(ModifierKeys.Control|ModifierKeys.Shift)) {GoPlan(); e.Handled=true; return;}
                 // Typing in the chat box: reader shortcuts (Ctrl+A, arrows, Alt+←) stay out of the way.
                 if(ChatFocused) return;
                 if(HistoryKey(e)) return;
@@ -197,7 +199,7 @@ namespace Urtzi {
                     view.Restore(saved);
                 }
                 currentPath=path;historyKey=key;position=saved;
-                onStart=false; onSettings=false; shownResource=null; boardLog=ext==".jsonl" ? path : null; Recent.Add(path); UpdateEditButton();
+                onStart=false; onSettings=false; onPlan=false; shownResource=null; boardLog=ext==".jsonl" ? path : null; Recent.Add(path); UpdateEditButton();
                 ShowPendingRange(sheet==null);
                 if(searchAfter) ShowFind();
             }
@@ -222,6 +224,7 @@ namespace Urtzi {
             if(args.Length==3 && args[0]=="--page" && Int32.TryParse(args[1],out page)) return PdfWorker.Execute(()=>Task.Run(()=>PdfSheet.Render(args[2],page)).GetAwaiter().GetResult());
             try {
                 if(args.Length==2 && args[0]=="--self-test") { SelfTest.Run(args[1]); return 0; }
+                Shortcut.UseAppId();   // the same app ID as the Start menu shortcut, for Windows notifications
                 var app=new Application(); app.Run(new Reader(args.Length>0 ? args[0] : null)); return 0;
             } catch(Exception ex) {
                 if(args.Length==2 && args[0]=="--self-test") File.WriteAllText(args[1],ex.ToString());

@@ -9,6 +9,8 @@
 //   node cli/urtzi.js board  <cards.json> [--width 900] [--explain]
 //   node cli/urtzi.js memory <folder> list|propose|accept|reject|edit|forget|check|board ...
 //   node cli/urtzi.js rules <rules.json> init|show|grade|ungrade|grant|revoke|check ...   (docs/RULES.md)
+//   node cli/urtzi.js plan <memory folder> list|add|confirm|reject|done|undone|cancel|edit|due ...   (docs/PLAN.md)
+//   node cli/urtzi.js search <folder> <words...> [--limit 20]
 //   node cli/urtzi.js --version
 //
 // Input: .html .htm .svg (engine HTML path) and .txt (literal text, UTF-8).
@@ -24,7 +26,7 @@ const C = require(path.join(ROOT, 'engine', 'urtzi-chart.js'));
 
 const SCHEMA = 'urtzi.layout/1';
 const BOARD_SCHEMA = 'urtzi.board/1';
-const CLI_VERSION = '0.5.5';
+const CLI_VERSION = '0.6.0';
 const OUTLINE_SCHEMA = 'urtzi.outline/1';
 const RESOLVE_SCHEMA = 'urtzi.resolve/1';
 const MAX_SOLVE_ROUNDS = 400;
@@ -561,11 +563,73 @@ function rulesMain(argv) {
   return { json, pretty: o.pretty };
 }
 
+// Schedule commands: the person's side of the planner (cli/plan.js, docs/PLAN.md).
+function planMain(argv) {
+  const Plan = require('./plan.js');
+  const dir = argv[1], action = argv[2];
+  if (!dir || !action) throw usage('plan <memory folder> list|add|confirm|reject|done|undone|cancel|edit|due');
+  const o = { rest: [], status: [] }, f = {};
+  for (let i = 3; i < argv.length; i++) {
+    const a = argv[i], v = () => { if (i + 1 >= argv.length) throw usage(a + ' needs a value'); return argv[++i]; };
+    if (a === '--title') f.title = v();
+    else if (a === '--start' || a === '--at') f.start = v();
+    else if (a === '--end') f.end = v();
+    else if (a === '--task') f.kind = 'task';
+    else if (a === '--remind') f.remind = v().split(',').filter(Boolean).map(Number);
+    else if (a === '--note') f.note = v();
+    else if (a === '--place') f.place = v();
+    else if (a === '--reason') o.reason = v();
+    else if (a === '--query') o.query = v();
+    else if (a === '--from') o.from = v();
+    else if (a === '--to') o.to = v();
+    else if (a === '--status') o.status.push(v());
+    else if (a === '--all') o.status = require('../engine/planner.js').STATUSES.slice();
+    else if (a === '--now') o.now = v();
+    else if (a === '--since') o.since = v();
+    else if (a === '--pretty') o.pretty = true;
+    else if (a.startsWith('--')) throw usage('unknown option ' + a);
+    else o.rest.push(a);
+  }
+  const id = () => { if (o.rest.length !== 1) throw usage(action + ' needs one item id'); return o.rest[0]; };
+  let json;
+  switch (action) {
+    case 'list': json = Plan.list(dir, { query: o.query, from: o.from, to: o.to, status: o.status.length ? o.status : undefined, now: o.now }); break;
+    case 'add': json = Plan.add(dir, f, { by: 'human', today: o.now }); break;
+    case 'edit': {
+      const ch = Object.assign({}, f);
+      for (const k of ['start', 'end']) if (ch[k] && !require('../engine/planner.js').isWhen(ch[k])) ch[k] = require('../engine/planner.js').parseWhen(ch[k], (o.now || Plan.localNow()).slice(0, 10)) || ch[k];
+      json = Plan.edit(dir, id(), ch); break;
+    }
+    case 'due': {
+      const P = require('../engine/planner.js'), now = o.now || Plan.localNow();
+      json = { now, due: P.due(Plan.load(dir).items, now, o.since || null), upcoming: P.upcoming(Plan.load(dir).items, now, 7) }; break;
+    }
+    case 'confirm': case 'reject': case 'done': case 'undone': case 'cancel': json = Plan.decide(dir, id(), action, o.reason); break;
+    default: throw usage('unknown plan action ' + action);
+  }
+  return { json, pretty: o.pretty };
+}
+function searchMain(argv) {
+  const dir = argv[1];
+  const o = { words: [] };
+  for (let i = 2; i < argv.length; i++) {
+    if (argv[i] === '--limit') o.limit = Number(argv[++i]);
+    else if (argv[i] === '--pretty') o.pretty = true;
+    else o.words.push(argv[i]);
+  }
+  if (!dir || !o.words.length) throw usage('search <folder> <words...>');
+  const out = require('./search.js').search(path.resolve(dir), { query: o.words.join(' '), limit: o.limit });
+  delete out.sensitive;
+  return { json: out, pretty: o.pretty };
+}
+
 function main(argv) {
   if (argv[0] === 'memory') return memoryMain(argv);
+  if (argv[0] === 'plan') return planMain(argv);
+  if (argv[0] === 'search') return searchMain(argv);
   if (argv[0] === 'rules') return rulesMain(argv);
   if (argv[0] === '--version') return { text: 'urtzi-cli ' + CLI_VERSION + ' engine ' + E.version };
-  if (!['render', 'query', 'board', 'outline', 'resolve', 'report'].includes(argv[0])) throw usage('command must be render, query, outline, report, resolve, board, memory or rules');
+  if (!['render', 'query', 'board', 'outline', 'resolve', 'report'].includes(argv[0])) throw usage('command must be render, query, outline, report, resolve, board, memory, rules, plan or search');
   const o = parse(argv);
   if (!o.file) throw usage('missing input file');
   if (o.cmd === 'resolve' && !o.address) throw usage('resolve needs an urtzi:// address after the file');

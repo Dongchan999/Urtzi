@@ -235,4 +235,4 @@ function writeBoard(dir, opts) {
   return { board: path.resolve(out), bytes: Buffer.byteLength(html) };
 }
 
-module.exports = { MEMORY_SCHEMA, LIMITS, load, propose, decide, edit, forget, search, check, boardHtml, writeBoard, ensure, noteOut };
+module.exports = { MEMORY_SCHEMA, LIMITS, load, verifyEvidence, propose, decide, edit, forget, search, check, boardHtml, writeBoard, ensure, noteOut };
