@@ -266,6 +266,7 @@ namespace Urtzi {
             var json=new JavaScriptSerializer {MaxJsonLength=int.MaxValue};
             bool openai=provider=="OpenAI";
             if(String.IsNullOrWhiteSpace(key) || key.Any(c=>c<33 || c>126)) throw new ArgumentException("API 키 형식을 확인하세요.");
+            if(provider=="Gemini") return await RunGemini(client,model,key,turns,system,tool,progress,cancel);
             if(!openai && provider!="Anthropic") throw new ArgumentException("공급자 오류");
             var items=RecentTurns(turns).Select(t=>(object)new Dictionary<string,object>{{"role",t.role},{"content",WithAttachments(t)}}).ToList();
             if(items.Count==0) throw new ArgumentException("보낼 메시지가 없습니다.");
@@ -311,6 +312,81 @@ namespace Urtzi {
                 }
                 if(!openai) items.Add(new Dictionary<string,object>{{"role","user"},{"content",results.ToArray()}});
                 answer.Clear();   // only the final round's text is the answer
+            }
+            if(answer.Count==0) throw new IOException("응답에 표시할 본문이 없습니다.");
+            return String.Join("\n",answer);
+        }
+        // Gemini generateContent: functionCall parts come back in the model's content, which is
+        // sent back as is (with any thought signatures), followed by functionResponse parts.
+        static Dictionary<string,object> GeminiDeclaration(ToolSpec s) {
+            var d=new Dictionary<string,object>{{"name",s.name},{"description",s.description}};
+            var props=s.parameters["properties"] as Dictionary<string,object>;
+            var required=s.parameters["required"] as string[];
+            if(props!=null && props.Count>0) {
+                var p=new Dictionary<string,object>{{"type","object"},{"properties",props}};   // no additionalProperties: Gemini's schema subset
+                if(required!=null && required.Length>0) p["required"]=required;
+                d["parameters"]=p;
+            }
+            return d;
+        }
+        static async Task<string> RunGemini(HttpClient client,string model,string key,List<ChatTurn> turns,string system,
+                Func<string,Dictionary<string,object>,Task<string>> tool,Action<string> progress,CancellationToken cancel) {
+            var json=new JavaScriptSerializer {MaxJsonLength=int.MaxValue};
+            string id=model.StartsWith("models/",StringComparison.Ordinal) ? model.Substring(7) : model;
+            if(!Regex.IsMatch(id,@"^[A-Za-z0-9][A-Za-z0-9._-]*$")) throw new ArgumentException("Gemini 모델 ID를 확인하세요.");
+            string url="https://generativelanguage.googleapis.com/v1beta/models/"+id+":generateContent";
+            var contents=RecentTurns(turns).Select(t=>(object)new Dictionary<string,object>{{"role",t.role=="assistant" ? "model" : "user"},
+                {"parts",new object[]{new Dictionary<string,object>{{"text",WithAttachments(t)}}}}}).ToList();
+            if(contents.Count==0) throw new ArgumentException("보낼 메시지가 없습니다.");
+            object[] tools=tool==null ? null : new object[]{new Dictionary<string,object>{{"functionDeclarations",ChatToolSpecs.Select(s=>(object)GeminiDeclaration(s)).ToArray()}}};
+            var answer=new List<string>();
+            for(int round=0;;round++) {
+                var payload=new Dictionary<string,object>{
+                    {"systemInstruction",new Dictionary<string,object>{{"parts",new object[]{new Dictionary<string,object>{{"text",system}}}}}},
+                    {"contents",contents.ToArray()},{"generationConfig",new Dictionary<string,object>{{"maxOutputTokens",4096}}}};
+                if(tools!=null && round<MaxToolRounds) payload["tools"]=tools;
+                Dictionary<string,object> data;
+                if(System.Net.ServicePointManager.SecurityProtocol!=(System.Net.SecurityProtocolType)0)
+                    System.Net.ServicePointManager.SecurityProtocol|=System.Net.SecurityProtocolType.Tls12;
+                using(var req=new HttpRequestMessage(HttpMethod.Post,url)) {
+                    req.Headers.Add("x-goog-api-key",key);
+                    req.Content=new StringContent(json.Serialize(payload),Encoding.UTF8,"application/json");
+                    using(var response=await client.SendAsync(req,cancel)) {
+                        string body=await response.Content.ReadAsStringAsync();
+                        if(!response.IsSuccessStatusCode) throw new IOException("Gemini HTTP "+(int)response.StatusCode+" · "+ApiError(body));
+                        data=(Dictionary<string,object>)json.DeserializeObject(body);
+                    }
+                }
+                var candidates=data.ContainsKey("candidates") ? data["candidates"] as object[] : null;
+                if(candidates==null || candidates.Length==0) throw new IOException("Gemini가 답변 후보를 반환하지 않았습니다.");
+                var candidate=(Dictionary<string,object>)candidates[0];
+                var content=candidate.ContainsKey("content") ? candidate["content"] as Dictionary<string,object> : null;
+                var parts=content!=null && content.ContainsKey("parts") ? content["parts"] as object[] : null;
+                if(parts==null) throw new IOException("Gemini 응답에 본문이 없습니다. "+(candidate.ContainsKey("finishReason") ? candidate["finishReason"] : ""));
+                var calls=new List<Dictionary<string,object>>();
+                foreach(var part in parts.Cast<Dictionary<string,object>>()) {
+                    object v;
+                    if(part.TryGetValue("functionCall",out v) && v is Dictionary<string,object>) calls.Add((Dictionary<string,object>)v);
+                    else if(part.TryGetValue("text",out v) && v is string && !(part.ContainsKey("thought") && Object.Equals(part["thought"],true))) answer.Add((string)v);
+                }
+                if(calls.Count==0 || tool==null) break;
+                if(round>=MaxToolRounds) { answer.Add("(도구 사용 횟수 한도에 닿아 여기서 멈췄습니다.)"); break; }
+                contents.Add(new Dictionary<string,object>{{"role","model"},{"parts",parts}});
+                var responses=new List<object>();
+                foreach(var call in calls) {
+                    string name=call.ContainsKey("name") ? call["name"] as string : null;
+                    var args=call.ContainsKey("args") ? call["args"] as Dictionary<string,object> : null;
+                    if(progress!=null) progress(name);
+                    string result;
+                    try { result=await tool(name,args ?? new Dictionary<string,object>()); } catch(Exception e) { result=ToolJson(new Dictionary<string,object>{{"error",e.Message}}); }
+                    object parsed=null;
+                    try { parsed=json.DeserializeObject(result); } catch(Exception) {}
+                    var fr=new Dictionary<string,object>{{"name",name},{"response",(parsed as Dictionary<string,object>) ?? new Dictionary<string,object>{{"result",parsed ?? result}}}};
+                    if(call.ContainsKey("id")) fr["id"]=call["id"];
+                    responses.Add(new Dictionary<string,object>{{"functionResponse",fr}});
+                }
+                contents.Add(new Dictionary<string,object>{{"role","user"},{"parts",responses.ToArray()}});
+                answer.Clear();
             }
             if(answer.Count==0) throw new IOException("응답에 표시할 본문이 없습니다.");
             return String.Join("\n",answer);

@@ -707,6 +707,17 @@ namespace Urtzi {
                     window.ChatInput.Text="회사 내부 페이지"; window.SendChat();
                     WaitFor(window,()=>window.ChatTurns.Count==18);
                     Require(site.Requests==2 && fixture.Raw[fixture.Raw.Count-1].Contains("내부 네트워크"),"내부 주소는 읽지 않음");
+                    // Gemini: functionCall, the model's content sent back with its signature, then functionResponse
+                    window.ChatProvider.SelectedIndex=2;
+                    fixture.Next.Enqueue(@"{""candidates"":[{""content"":{""role"":""model"",""parts"":[{""functionCall"":{""name"":""find_in_open_document"",""args"":{""query"":""둘째""}},""thoughtSignature"":""sig-1""}]}}]}");
+                    fixture.Next.Enqueue(@"{""candidates"":[{""content"":{""role"":""model"",""parts"":[{""text"":""생각"",""thought"":true},{""text"":""제미니 답 〔7-9〕""}]}}]}");
+                    int g=fixture.Raw.Count;
+                    window.ChatInput.Text="제미니로 찾아 줘"; window.SendChat();
+                    WaitFor(window,()=>window.ChatTurns.Count==20);
+                    Require(fixture.Urls[g].StartsWith("https://generativelanguage.googleapis.com/v1beta/models/") && fixture.Urls[g].EndsWith(":generateContent"),"Gemini 주소");
+                    Require(fixture.Raw[g].Contains("functionDeclarations") && !fixture.Raw[g].Contains("additionalProperties") && fixture.Raw[g].Contains("systemInstruction"),"Gemini 도구 선언");
+                    Require(fixture.Raw[g+1].Contains("functionResponse") && fixture.Raw[g+1].Contains("sig-1") && fixture.Raw[g+1].Contains("\"role\":\"model\""),"Gemini 도구 결과와 서명");
+                    Require(window.ChatTurns[19].text=="제미니 답 〔7-9〕","Gemini 생각 글은 답에서 뺌");
                     Reader.WebClientOverride=null; Reader.ResolveOverride=null;
                     window.ChatApprove=null;
                     // blocked by the person's rules: never attached (needs the bundled helper)

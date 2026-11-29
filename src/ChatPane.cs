@@ -81,8 +81,8 @@ namespace Urtzi {
 
             var prefs=LoadSettings();
             var pick=new DockPanel {Margin=new Thickness(10,0,10,6)};
-            chatProvider=new ComboBox {ItemsSource=new[]{"OpenAI","Anthropic"},Width=100,Margin=new Thickness(0,0,6,0)};
-            chatProvider.SelectedIndex=prefs.chatProvider=="Anthropic" ? 1 : 0;
+            chatProvider=new ComboBox {ItemsSource=new[]{"OpenAI","Anthropic","Gemini"},Width=100,Margin=new Thickness(0,0,6,0)};
+            chatProvider.SelectedIndex=prefs.chatProvider=="Anthropic" ? 1 : prefs.chatProvider=="Gemini" ? 2 : 0;
             chatModel=new TextBox {Text=ModelFor((string)chatProvider.SelectedItem,prefs),ToolTip="모델 ID",VerticalContentAlignment=VerticalAlignment.Center};
             chatProvider.SelectionChanged+=delegate { chatSensitiveOk.Clear(); chatModel.Text=ModelFor((string)chatProvider.SelectedItem,LoadSettings()); };
             DockPanel.SetDock(chatProvider,Dock.Left); pick.Children.Add(chatProvider); pick.Children.Add(chatModel);
@@ -117,6 +117,7 @@ namespace Urtzi {
         }
         static string ModelFor(string provider,UrtziSettingsData s) {
             if(provider=="Anthropic") return String.IsNullOrEmpty(s.anthropicModel) ? "claude-sonnet-5-5" : s.anthropicModel;
+            if(provider=="Gemini") return String.IsNullOrEmpty(s.geminiModel) ? "gemini-flash-latest" : s.geminiModel;
             return String.IsNullOrEmpty(s.openaiModel) ? "gpt-4.1-mini" : s.openaiModel;
         }
         internal void ToggleChat(bool? open=null) {
@@ -238,7 +239,7 @@ namespace Urtzi {
             Bubble(text,true,turn.attachments.Count>0 ? "첨부: "+String.Join(", ",turn.attachments.Select(a=>a.name)) : null);
             chatInput.Clear(); chatAttach.Clear(); ShowPending();
             var saved=LoadSettings(); saved.chatProvider=provider;
-            if(provider=="OpenAI") saved.openaiModel=model; else saved.anthropicModel=model;
+            if(provider=="OpenAI") saved.openaiModel=model; else if(provider=="Gemini") saved.geminiModel=model; else saved.anthropicModel=model;
             try { SaveSettings(saved); } catch(Exception) {}
             int generation=chatGeneration;
             string openFile=OpenFileOrNull();
