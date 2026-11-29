@@ -68,4 +68,10 @@ for (const href of ['urtzi:connect-claude', 'urtzi:grant?hours=2', 'urtzi:pick-f
 // the start page links to settings
 nd.openStart(JSON.stringify({ version: 'x', now: '2026-11-29T09:00', recent: [] }));
 assert(JSON.parse(nd.layout(900)).commands.some((c) => c.href === 'urtzi:settings'));
-console.log('PASS settings page states, links, escaping, lease times, bridge layout and links, start page link');
+// font section: default, a chosen collection with its faces, a problem escaped
+const fontPage = S.html({ claude: {}, font: { file: 'C:/f/n.ttc', name: 'n.ttc', family: 'Noto Sans CJK KR', subfamily: 'Regular', index: 1, faces: 2, mapped: 44810,
+  problem: '<x>', faceList: [{ index: 0, family: 'Noto Sans CJK JP', subfamily: 'Regular' }, { index: 1, family: 'Noto Sans CJK KR', subfamily: 'Regular' }] } });
+assert(/urtzi:font-face\?i=0/.test(fontPage) && !/urtzi:font-face\?i=1/.test(fontPage) && /<b>Noto Sans CJK KR Regular<\/b>/.test(fontPage) && /44,810/.test(fontPage));
+assert(/urtzi:font-reset/.test(fontPage) && fontPage.includes('&lt;x&gt;') && !fontPage.includes('<x>'));
+assert(/urtzi:font-pick/.test(S.html({ claude: {} })) && !/urtzi:font-reset/.test(S.html({ claude: {} })));
+console.log('PASS settings page states, links, escaping, lease times, bridge layout and links, start page link, font choice');

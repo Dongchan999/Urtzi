@@ -111,3 +111,25 @@ console.log('PASS board replay/helpers, app links and escaping, exported board, 
   assert.equal(JSON.parse(nd3.reportCurrent(3)).schema, 'urtzi.report/1');
   console.log('PASS native bridge: openSheet lays out tables, sheetCells by range, report on a workbook');
 }
+{
+  // A chosen font file: the app measures with its widths (not Windows'), monospace stays native.
+  const ctx4 = { console, measureNative: (font, w) => Array.from(w).length * 8, isLetter: (n) => /\p{L}/u.test(String.fromCodePoint(n)) ? 1 : 0,
+    clusterNative: (w) => JSON.stringify(Array.from(w)), resolveUrlNative: (base, href) => new URL(href, base).href };
+  vm.createContext(ctx4);
+  for (const f of ['urtzi-engine.js', 'urtzi-chart.js', 'word-pages.js', 'start-page.js', 'urtzi-edit.js', 'native-document.js', 'native-edit.js', 'font-metrics.js'])
+    vm.runInContext(fs.readFileSync(path.join(ROOT, 'engine', f), 'utf8'), ctx4, { filename: f });
+  const nd4 = vm.runInContext('nativeDocument', ctx4);
+  const b64 = fs.readFileSync(path.join(ROOT, 'tests', 'fixtures', 'fonts', 'pair.ttc')).toString('base64');
+  assert.deepEqual(JSON.parse(nd4.fontFaces(b64)).map((f) => f.family), ['DejaVu Sans', 'Noto Sans CJK KR']);
+  const metrics = nd4.fontLoad(b64, 1);
+  const html = '<p>한글 테스트 가나다 abc</p><pre style="font-family:monospace">abc</pre>';
+  const widthsOf = () => { nd4.open(html); return JSON.parse(nd4.layout(600)).commands.filter((c) => c.text).map((c) => [c.text, Math.round(c.width * 100) / 100]); };
+  const before = widthsOf();
+  assert.equal(nd4.fontUse(metrics), 'Noto Sans CJK KR');
+  const after = widthsOf();
+  const word = (list, t) => (list.find((c) => c[0] === t) || [null, null])[1];
+  assert.notEqual(word(before, '한글'), word(after, '한글'));
+  assert.equal(word(after, '한글'), Math.round(2 * 920 * 16 / 1000 * 100) / 100, 'the font file\'s advances at 16px');
+  assert.equal(nd4.fontUse(''), ''); assert.deepEqual(widthsOf(), before, 'back to Windows fonts');
+  console.log('PASS native bridge: a chosen font file measures the app\'s text, back to Windows fonts');
+}

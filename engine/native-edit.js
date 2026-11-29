@@ -7,7 +7,7 @@ var nativeEdit = (function (engine) {
     var cache = widths.get(font);
     if (!cache) { cache = new Map(); widths.set(font, cache); }
     var v = cache.get(word);
-    if (v === undefined) { v = measureNative(font, word); cache.set(word, v); }
+    if (v === undefined) { v = typeof UrtziFont !== 'undefined' ? UrtziFont.hostWidth(font, word, measureNative) : measureNative(font, word); cache.set(word, v); }
     return v;
   }
   measure.clusters = function (word) { return JSON.parse(clusterNative(word)); };

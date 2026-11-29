@@ -13,6 +13,24 @@ namespace Urtzi {
         readonly Dictionary<string,double> sizes = new Dictionary<string,double>();
         readonly Dictionary<string,Brush> colors = new Dictionary<string,Brush>(StringComparer.OrdinalIgnoreCase);
         readonly Dictionary<string,FormattedText> runs = new Dictionary<string,FormattedText>();
+        // A font file the person chose: draws everything but monospace text (the engine measures
+        // with the same file's widths, engine/font-metrics.js). null = Windows' fonts.
+        FontFamily custom;
+        internal string CustomFamily {get{return custom==null ? null : custom.Source;}}
+        // Returns false when WPF cannot find that family in the file.
+        public bool UseFile(string file,string family,string altFamily) {
+            faces.Clear(); sizes.Clear(); runs.Clear(); custom=null;
+            if(file==null) return true;
+            var folder=new Uri(System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(file)).TrimEnd('\\')+"\\");
+            foreach(var name in new[]{family,altFamily}) {
+                if(String.IsNullOrEmpty(name)) continue;
+                var ff=new FontFamily(folder,"./"+System.IO.Path.GetFileName(file)+"#"+name);
+                GlyphTypeface glyphs;
+                if(new Typeface(ff,FontStyles.Normal,FontWeights.Normal,FontStretches.Normal).TryGetGlyphTypeface(out glyphs)) { custom=ff; return true; }
+            }
+            return false;
+        }
+        static bool Monospace(string families) { return Regex.IsMatch(families,@"(^|[\s,'""])(monospace|ui-monospace|consolas|courier( new)?|d2coding)(['"",]|\s*$)",RegexOptions.IgnoreCase); }
         static string Family(string raw) {
             string name = raw.Split(',')[0].Trim().Trim('\'','"');
             switch(name.ToLowerInvariant()) {
@@ -41,7 +59,8 @@ namespace Urtzi {
                 var m=FontPattern.Match(font);
                 double size=m.Success ? double.Parse(m.Groups[3].Value,CultureInfo.InvariantCulture) : 16;
                 int w; if(!m.Success || !int.TryParse(m.Groups[2].Value,out w)) w=400;
-                face=new Typeface(new FontFamily(m.Success ? Family(m.Groups[4].Value) : "Malgun Gothic"),
+                var family=custom!=null && !(m.Success && Monospace(m.Groups[4].Value)) ? custom : new FontFamily(m.Success ? Family(m.Groups[4].Value) : "Malgun Gothic");
+                face=new Typeface(family,
                     m.Groups[1].Success ? FontStyles.Italic : FontStyles.Normal,
                     FontWeight.FromOpenTypeWeight(Math.Max(1,Math.Min(999,w))),FontStretches.Normal);
                 faces[font]=face; sizes[font]=Math.Max(0.1,Math.Min(4096,size));

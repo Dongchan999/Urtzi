@@ -137,6 +137,7 @@ namespace Urtzi {
             VerifyChat(output);
             VerifyMcpExe(output);
             VerifyPlan(output);
+            VerifyFont(output);
             string imports="DOCX/PDF fixtures unavailable; import checks skipped.";
             string fixtures=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"tests","fixtures");
             if(Directory.Exists(fixtures)) {
@@ -146,7 +147,7 @@ namespace Urtzi {
                 VerifyPdfWorker(fixtures);
                 imports="PASS: DOCX figures, chart, table scroll, selection and pagination; PDF original pages, page resume, text view, bounded workers and failure handling; search, zoom and reading-position restore.";
             }
-            File.WriteAllText(log,"PASS: native file open; start screen, links, recent list, back/forward; TXT editing and saving in the original encoding; research board decisions and evidence links; settings, Claude Desktop connection, leases and API key; AI chat with attachments, grades, tools, reader worker, static web pages and Excel; schedule, tasks, reminders (once, only confirmed, Windows schedule kept), dates from documents, today on the start screen, folder search; Urtzi.exe --mcp without Node (same line breaks as Node, sheets, report/resolve, root jail); WPF bitmap; centered reading; width round trip; field columns; Korean drag and copy; Unicode; scroll; incremental solve; viewport; empty document; TXT decoding and literal text."+Environment.NewLine+imports,Encoding.UTF8);
+            File.WriteAllText(log,"PASS: native file open; start screen, links, recent list, back/forward; TXT editing and saving in the original encoding; research board decisions and evidence links; settings, Claude Desktop connection, leases and API key; AI chat with attachments, grades, tools, reader worker, static web pages and Excel; schedule, tasks, reminders (once, only confirmed, Windows schedule kept), dates from documents, today on the start screen, folder search; a chosen font file measures and draws (= its own advance widths, also in Urtzi.exe --mcp --font); Urtzi.exe --mcp without Node (same line breaks as Node, sheets, report/resolve, root jail); WPF bitmap; centered reading; width round trip; field columns; Korean drag and copy; Unicode; scroll; incremental solve; viewport; empty document; TXT decoding and literal text."+Environment.NewLine+imports,Encoding.UTF8);
         }
         static void VerifyWrap(DocumentView view,Engine engine,FontBook fonts) {
             const string prefix="가나다라마바", tail="끝", address="host/abcdefghijklmno";
@@ -860,6 +861,50 @@ namespace Urtzi {
                 window.FollowLink("urtzi:plan-do?id=p99&act=undone");
                 Require(File.ReadAllLines(log).Length==lines,"문서 속 링크는 일정을 못 바꿈");
             } finally { window.Confirm=null; window.Close(); }
+        }
+        // A font file chosen in settings: the engine measures with the file's advances (checked
+        // against WPF's own reading of the same file), the window draws with it, the AI connection gets --font.
+        static void VerifyFont(string output) {
+            string malgun=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Fonts),"malgun.ttf");
+            if(!File.Exists(malgun)) throw new Exception("malgun.ttf 없음 — 글꼴 검사 불가");
+            var window=TestReader(null); window.Show();
+            try {
+                WaitFor(window,()=>window.OnStartScreen);
+                const string font="400 16px Malgun Gothic", sample="한글 글꼴 ABC xyz 123";
+                double before=window.EngineWidth(font,sample);
+                window.PickFontFile=()=>malgun;
+                window.FollowLink("urtzi:settings");
+                window.FollowLink("urtzi:font-pick");
+                var s=Reader.LoadSettings();
+                Require(s.font==Path.GetFullPath(malgun) && window.FontProblem==null,"글꼴 파일 고르기 ("+window.FontProblem+")");
+                var gt=new System.Windows.Media.GlyphTypeface(new Uri(malgun));
+                double expect=0;
+                foreach(char ch in sample) { ushort g; expect+=gt.CharacterToGlyphMap.TryGetValue(ch,out g) ? gt.AdvanceWidths[g] : 0; }
+                expect*=16;
+                double got=window.EngineWidth(font,sample);
+                Require(Math.Abs(got-expect)<0.01,"글꼴 파일의 글자 폭으로 측정 ("+got+" vs WPF "+expect+")");
+                Require(Directory.GetFiles(Path.Combine(Reader.HistoryFolder,"fonts"),"*.json").Length==1,"글꼴 측정값 캐시");
+                var view=window.TextView; view.SelectAll();
+                Require(view.Selected.Contains("Malgun Gothic") && view.Selected.Contains("malgun.ttf"),"설정 화면에 고른 글꼴");
+                string args=String.Join(" ",((object[])Reader.DesiredServer(Reader.LoadSettings(),"x")["args"]).Select(a=>(string)a));
+                Require(args.Contains("--font") && args.Contains("malgun.ttf"),"Claude Desktop 연결에 --font");
+                // the AI connection with the same file: font measuring, same file hash
+                string dir=Path.Combine(output,"font-mcp"); Directory.CreateDirectory(dir);
+                File.WriteAllText(Path.Combine(dir,"a.html"),"<p>한글 글꼴 측정 시험 문장입니다.</p>",new UTF8Encoding(false));
+                string exe=System.Reflection.Assembly.GetExecutingAssembly().Location;
+                using(var p=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe,"--mcp --root \""+dir+"\" --font \""+malgun+"\"") {
+                    UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true,RedirectStandardError=true,StandardOutputEncoding=Encoding.UTF8})) {
+                    var errors=p.StandardError.ReadToEndAsync();
+                    var input=new StreamWriter(p.StandardInput.BaseStream,new UTF8Encoding(false)) {AutoFlush=true,NewLine="\n"};
+                    input.WriteLine("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"urtzi_render\",\"arguments\":{\"path\":\"a.html\"}}}");
+                    var line=p.StandardOutput.ReadLineAsync();
+                    if(!line.Wait(30000) || line.Result==null) { try { p.Kill(); } catch(InvalidOperationException) {} throw new Exception("Urtzi.exe --mcp --font 응답 없음: "+errors.Result); }
+                    Require(line.Result.Contains("\"kind\":\"font:Malgun Gothic") && line.Result.Contains("\"exact\":true"),"Urtzi.exe --mcp --font 측정 ("+line.Result.Substring(0,Math.Min(300,line.Result.Length))+")");
+                    p.StandardInput.Close(); p.WaitForExit(10000);
+                }
+                window.FollowLink("urtzi:font-reset");
+                Require(Reader.LoadSettings().font==null && Math.Abs(window.EngineWidth(font,sample)-before)<0.001,"기본 글꼴로 되돌리기");
+            } finally { window.PickFontFile=null; var s=Reader.LoadSettings(); if(s.font!=null) { s.font=null; Reader.SaveSettings(s); } window.Close(); }
         }
         // Urtzi.exe --mcp: the MCP server on Windows' own JavaScript runtime, as Claude Desktop starts it.
         static void VerifyMcpExe(string output) {

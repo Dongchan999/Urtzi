@@ -17,6 +17,8 @@ namespace Urtzi {
         public string documents, memory, openaiModel, anthropicModel, geminiModel, chatProvider;
         // Reminders: "windows" (Windows notifications, also when Urtzi is closed), "app" (only while Urtzi runs), null (not asked yet).
         public string notify;
+        // A font file the person chose (FontChoice.cs) and its face in a collection; null = Windows' fonts.
+        public string font; public int fontIndex;
         // True when memory is the default folder (Documents\Urtzi); not saved, so the default can move.
         [ScriptIgnore] public bool memoryIsDefault;
     }
@@ -59,10 +61,10 @@ namespace Urtzi {
             if(String.IsNullOrEmpty(s.memory)) { s.memory=DefaultMemory; s.memoryIsDefault=true; }
             return s;
         }
-        static void SaveSettings(UrtziSettingsData s) {
+        internal static void SaveSettings(UrtziSettingsData s) {
             Directory.CreateDirectory(HistoryFolder);
             var stored=new UrtziSettingsData {documents=s.documents,memory=s.memoryIsDefault ? null : s.memory,
-                openaiModel=s.openaiModel,anthropicModel=s.anthropicModel,geminiModel=s.geminiModel,chatProvider=s.chatProvider,notify=s.notify};
+                openaiModel=s.openaiModel,anthropicModel=s.anthropicModel,geminiModel=s.geminiModel,chatProvider=s.chatProvider,notify=s.notify,font=s.font,fontIndex=s.fontIndex};
             File.WriteAllText(SettingsFile,new JavaScriptSerializer().Serialize(stored),new UTF8Encoding(false));
         }
         // The rules file, created on first need with requireLease:false: proposals are always
@@ -120,7 +122,7 @@ namespace Urtzi {
             } catch(Exception e) { claude["error"]=e.Message; }
             var data=new Dictionary<string,object> {
                 {"version",Version},{"now",DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'",CultureInfo.InvariantCulture)},
-                {"documents",s.documents},{"memory",s.memory},{"memoryDefault",s.memoryIsDefault},{"notify",s.notify},
+                {"documents",s.documents},{"memory",s.memory},{"memoryDefault",s.memoryIsDefault},{"notify",s.notify},{"font",FontInfo(s)},
                 {"mcp",new Dictionary<string,object>{{"script",McpScript},{"exists",File.Exists(McpScript)}}},
                 {"serverReady",File.Exists(McpExecutable)},
                 {"claude",claude},
@@ -143,12 +145,13 @@ namespace Urtzi {
             } catch(IOException) {} catch(UnauthorizedAccessException) {}
             found=false; return Path.Combine(roaming,"claude_desktop_config.json");
         }
-        static Dictionary<string,object> DesiredServer(UrtziSettingsData s,string node) {
+        internal static Dictionary<string,object> DesiredServer(UrtziSettingsData s,string node) {
             if((NodeOverride==null && !File.Exists(node)) || String.IsNullOrEmpty(s.documents)) return null;
             var args=new List<object>();
             if(NodeOverride==null) args.Add("--mcp");
             args.Add("--root"); args.Add(s.documents);
             if(!String.IsNullOrEmpty(s.memory)) { args.Add("--memory"); args.Add(s.memory); }
+            if(!String.IsNullOrEmpty(s.font)) { args.Add("--font"); args.Add(s.font+(s.fontIndex>0 ? "#"+s.fontIndex : "")); }
             return new Dictionary<string,object> {{"command",node},{"args",args.ToArray()}};
         }
 
@@ -355,6 +358,12 @@ namespace Urtzi {
                         break;
                     }
                     case "plan": Record(); planCands=null; planCandFile=null; ShowPlan(); return;
+                    case "font-pick": case "font-face": case "font-reset": {
+                        string said=FontAction(action,args,s);
+                        if(said==null) return;
+                        status.Text=said;
+                        ShowSettings(); status.Text=said; return;
+                    }
                     case "notify": {
                         string mode; args.TryGetValue("mode",out mode);
                         if(mode=="windows") {

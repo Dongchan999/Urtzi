@@ -7,7 +7,7 @@ var nativeDocument = (function (engine) {
   function measure(font, word) {
     let cache = widths.get(font);
     if (!cache) { cache = new Map(); widths.set(font, cache); }
-    if (!cache.has(word)) cache.set(word, measureNative(font, word));
+    if (!cache.has(word)) cache.set(word, typeof UrtziFont !== 'undefined' ? UrtziFont.hostWidth(font, word, measureNative) : measureNative(font, word));
     return cache.get(word);
   }
   measure.clusters = function (word) { return JSON.parse(clusterNative(word)); };
@@ -58,6 +58,12 @@ var nativeDocument = (function (engine) {
     return JSON.stringify({ title: p.title, scope: p.scope, embedded: p.embedded, shell: p.shell.shell ? p.shell : null, plain: page.plainText, headings: UrtziWeb.headings(engine, page) });
   }
   // Planner (engine/planner.js): the schedule page, and a few pure functions for the host.
+  // A font file the person chose (engine/font-metrics.js): parse once (the host caches the
+  // metrics JSON), then measure with it. fontUse('') goes back to Windows' fonts.
+  function fontLoad(base64, index) { return JSON.stringify(UrtziFont.parse(UrtziFont.base64(base64), index)); }
+  function fontFaces(base64) { return JSON.stringify(UrtziFont.faces(UrtziFont.base64(base64))); }
+  function fontWidth(font, text) { return String(measure(font, text)); }
+  function fontUse(metricsJson) { widths = new Map(); return UrtziFont.use(metricsJson ? JSON.parse(metricsJson) : null); }
   function openPlan(logText, optsJson) { return open(UrtziPlan.pageHtml(logText, JSON.parse(optsJson || '{}'))); }
   var PLAN_CALLS = { select: 1, candidates: 0, replay: 1, eventLine: 1, find: 1, clean: 1, parseWhen: 1, isWhen: 1, reminderTimes: 1, due: 1, upcoming: 1, agenda: 1, describe: 1, whenText: 1 };
   function planCall(name, argsJson) {
@@ -209,5 +215,5 @@ var nativeDocument = (function (engine) {
     }
     return JSON.stringify(tables);
   }
-  return { open, openStart, openSettings, openBoard, openPlan, planCall, planCandidates, memoryNote, memoryEvent, memoryWithout, memorySearch, reportCurrent, reportText, webRead, openSheet, sheetCells, openText, openWord, imageSources, accessibleTables, layout, viewport, nearest, scrollTable, step, locate, linkAt };
+  return { open, openStart, openSettings, openBoard, openPlan, fontLoad, fontFaces, fontUse, fontWidth, planCall, planCandidates, memoryNote, memoryEvent, memoryWithout, memorySearch, reportCurrent, reportText, webRead, openSheet, sheetCells, openText, openWord, imageSources, accessibleTables, layout, viewport, nearest, scrollTable, step, locate, linkAt };
 })(UrtziEngine);

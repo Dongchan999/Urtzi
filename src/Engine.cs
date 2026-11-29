@@ -65,7 +65,7 @@ namespace Urtzi {
                     while(e.MoveNext()) words.Add((string)e.Current);
                     return JsString(json.Serialize(words));
                 });
-                Run("urtzi-engine.js", 1); Run("urtzi-chart.js",4); Run("word-pages.js", 2); Run("start-page.js",5); Run("urtzi-edit.js",6); Run("native-document.js", 3); Run("native-edit.js",7); Run("memory-board.js",8); Run("settings-page.js",9); Run("web-page.js",10); Run("reader-worker.js",11); Run("sheet-reader.js",12); Run("planner.js",13);
+                Run("urtzi-engine.js", 1); Run("urtzi-chart.js",4); Run("word-pages.js", 2); Run("start-page.js",5); Run("urtzi-edit.js",6); Run("native-document.js", 3); Run("native-edit.js",7); Run("memory-board.js",8); Run("settings-page.js",9); Run("web-page.js",10); Run("reader-worker.js",11); Run("sheet-reader.js",12); Run("planner.js",13); Run("font-metrics.js",14);
                 api = Property(global, "nativeDocument");
             } catch(EntryPointNotFoundException e) { Dispose(); throw MissingRuntime(e); }
               catch { Dispose(); throw; }
@@ -162,6 +162,12 @@ namespace Urtzi {
         public string SheetCells(string sheet,string range) { return Str(Call("sheetCells",JsString(sheet ?? ""),JsString(range ?? ""))); }
         public string ReportCurrent(int sentences) { return Str(Call("reportCurrent",Num(sentences))); }
         public string ReportText(string plain,string headingsJson,int sentences) { return Str(Call("reportText",JsString(plain),JsString(headingsJson),Num(sentences))); }
+        // A font file the person chose (engine/font-metrics.js): metrics JSON from the file's bytes,
+        // the faces of a collection, and switching the measuring to it ("" = Windows' fonts).
+        public string FontLoad(string base64,int index) { return Str(Call("fontLoad",JsString(base64),Num(index))); }
+        public string FontFaces(string base64) { return Str(Call("fontFaces",JsString(base64))); }
+        public string FontUse(string metricsJson) { return Str(Call("fontUse",JsString(metricsJson ?? ""))); }
+        public double FontWidth(string font,string text) { return double.Parse(Str(Call("fontWidth",JsString(font),JsString(text))),System.Globalization.CultureInfo.InvariantCulture); }
         public string WebRead(string html,string url,string scope) { return Str(Call("webRead",JsString(html),JsString(url),JsString(scope))); }
         public string MemorySearch(string log,string query,int limit) { return Str(Call("memorySearch",JsString(log),JsString(query),Num(limit))); }
         public string MemoryWithout(string log,string id) { return Str(Call("memoryWithout",JsString(log),JsString(id))); }

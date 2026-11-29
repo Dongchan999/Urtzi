@@ -25,6 +25,7 @@ function fakeHost(opts) {
     exists: (f) => fs.existsSync(f) ? '1' : '0',
     stat: wrap((f) => { const s = fs.statSync(f); return JSON.stringify({ size: s.size, mtimeMs: s.mtimeMs, file: s.isFile(), dir: s.isDirectory() }); }),
     realpath: wrap((f) => fs.realpathSync(f)),
+    readBase64: wrap((f) => fs.readFileSync(f).toString('base64')),
     listDir: wrap((d) => JSON.stringify(fs.readdirSync(d, { withFileTypes: true }).map((e) => ({ name: e.name, file: e.isFile(), dir: e.isDirectory() })))),
     mkdir: wrap((d) => { fs.mkdirSync(d, { recursive: true }); return ''; }),
     rename: wrap((a, b) => { fs.renameSync(a, b); return ''; }),
@@ -101,6 +102,17 @@ const tick = () => new Promise((r) => setImmediate(r));
   delete r.session;
   const cliOut = JSON.parse(require('child_process').execFileSync(process.execPath, [path.join(ROOT, 'cli', 'urtzi.js'), 'render', path.join(docs, 'first-light.html'), '--width', '760'], { encoding: 'utf8' }));
   assert.deepEqual(r, cliOut);
+  // the same with a font file (--font): bytes read through the host, same line breaks as Node
+  {
+    const font = path.join(ROOT, 'tests', 'fixtures', 'fonts', 'pair.ttc') + '#1';
+    const hf = fakeHost({ argv: [path.join(ROOT, 'Urtzi.exe'), path.join(ROOT, 'Urtzi.exe'), '--root', docs, '--font', font], web: {}, env: {} });
+    vm.runInContext('__urtziMain()', hf.ctx);
+    vm.runInContext('__urtziLine(' + JSON.stringify(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'urtzi_render', arguments: { path: 'first-light.html', width: 300, includeText: true, maxLines: 10000 } } })) + ')', hf.ctx);
+    for (let i = 0; i < 20 && !hf.out[1]; i++) await tick();
+    const fr = JSON.parse(hf.out[1].split('\n')[0]).result.structuredContent; delete fr.session;
+    const fc = JSON.parse(require('child_process').execFileSync(process.execPath, [path.join(ROOT, 'cli', 'urtzi.js'), 'render', path.join(docs, 'first-light.html'), '--width', '300', '--font', font], { encoding: 'utf8' }));
+    assert.equal(fr.measure.font.family, 'Noto Sans CJK KR'); assert.deepEqual(fr, fc);
+  }
   // the fingerprint the Windows self-test checks on Urtzi.exe --mcp (line breaks only)
   assert.equal(require('crypto').createHash('sha256').update(r.lines.map((l) => l.start + ',' + l.end).join(';')).digest('hex').slice(0, 16), '5a5e14fda7e0818f');
   // outline/report/resolve, a workbook, memory with its lock, and the root jail

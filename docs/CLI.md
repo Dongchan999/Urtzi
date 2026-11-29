@@ -116,3 +116,12 @@ AI 없이 이 PC에서 도는 읽기 일꾼(`engine/reader-worker.js`)의 보고
 node cli/urtzi.js query examples/first-light.html --find 쉼표
 → {"find":"쉼표","count":1,"hits":[{"start":157,"end":159,"rects":[{"x":80.8,"y":299.1,"w":32,"h":26.4}]}], …}
 ```
+
+
+## 글꼴 파일로 재기 (`--font`)
+
+`render`·`query`·`report` 등은 기본으로 근사 폭 표(`measure.kind: approx`)를 씁니다. `--font <파일>`을 주면 그 글꼴 파일(.ttf, .otf, .ttc; 모음 파일은 `파일.ttc#1`처럼 번호)의 글자 폭으로 잽니다(`measure.kind: font:<글꼴 이름>@<파일 SHA-256 앞 16자>`, `measure.exact: true`). 파일에 없는 글자는 근사 폭으로 재고 `measure.missing`에 개수와 예를 적습니다. WOFF는 압축된 웹 글꼴이라 받지 않습니다.
+
+```
+node cli/urtzi.js render 문서.html --width 600 --font C:\\Windows\\Fonts\\malgun.ttf
+```

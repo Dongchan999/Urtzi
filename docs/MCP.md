@@ -3,7 +3,7 @@
 Windows x64 배포본에서는 설정 화면으로 `Urtzi.exe --mcp`를 등록합니다. Node.js 없이 Windows에 들어 있는 Chakra로 같은 서버 파일을 실행합니다(`mcp/chakra-host.js`). 표준 입출력과 --root, --memory, --rules 인수는 아래 JS 서버와 같습니다. 0.5.4 이전 설정(Urtzi.Mcp.exe 또는 node)을 쓰고 있으면 다시 등록하세요.
 
 ```
-Urtzi.exe --mcp --root <문서 폴더> [--memory <메모리 폴더>]
+Urtzi.exe --mcp --root <문서 폴더> [--memory <메모리 폴더>] [--font <글꼴 파일>]
 ```
 
 

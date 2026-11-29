@@ -186,6 +186,7 @@ namespace Urtzi {
                 return Json.Serialize(new Dictionary<string,object>{{"size",f.Length},{"mtimeMs",Millis(f.LastWriteTimeUtc)},{"file",true},{"dir",false}});
             });
             Register("realpath",a=>RealPath(a[0]));
+            Register("readBase64",a=>Convert.ToBase64String(File.ReadAllBytes(a[0])));
             // Entries of a folder; reparse points (links, junctions) are neither file nor folder, so a walk never follows them.
             Register("listDir",a=>{
                 var list=new List<Dictionary<string,object>>();

@@ -26,6 +26,9 @@ const ROOT = fs.realpathSync(path.resolve(opt('--root', process.cwd())));
 const MAX_BYTES = Number(opt('--max-bytes', 2000000));
 const MAX_WIDTH = 20000;
 const MEMORY = opt('--memory', null) ? path.resolve(opt('--memory', null)) : null;
+// --font <file.ttf|otf|ttc[#face]>: measure with that font file's own widths (the same file
+// the person chose in Urtzi, so the AI sees the same line breaks as the app).
+const FONT = opt('--font', null);
 const M = MEMORY ? require('../cli/memory.js') : null;
 const Rl = require('../cli/rules.js');
 const RULES = opt('--rules', null) ? path.resolve(opt('--rules', null)) : MEMORY ? path.join(MEMORY, 'rules.json') : null;
@@ -91,7 +94,7 @@ function layoutOpts(a) {
   if (!(width > 0 && width <= MAX_WIDTH)) throw fail('width must be in 1..' + MAX_WIDTH);
   const readingWidth = a.readingWidth == null ? 760 : Number(a.readingWidth);
   if (!(readingWidth >= 0)) throw fail('readingWidth must be >= 0');
-  return { width, readingWidth };
+  return FONT ? { width, readingWidth, font: FONT } : { width, readingWidth };
 }
 function fail(message) { const e = new Error(message); e.toolError = true; return e; }
 
@@ -230,7 +233,7 @@ const TOOLS = [
           urtzi: 'layout: field | references | interactive-field ; kin ; want ; gap ; kin-pull ; order-pull ; height-pull ; flow-order ; text-wrap: balance ; table-layout: balance ; table-narrow: cards ; data-chart on <table> ; data-for on blocks inside layout:references',
         },
         svg: 'path (M L H V Q C Z, relative too), rect, circle, line, polyline, text, viewBox; no gradients, filters, masks, transforms, groups, CSS',
-        measure: 'approximate, host-independent character-class widths; measure.exact=false',
+        measure: FONT ? 'the widths of the font file ' + path.basename(FONT.replace(/#\d+$/, '')) + ' (engine/font-metrics.js); code points it lacks use approximate widths, listed in measure.missing' : 'approximate, host-independent character-class widths; measure.exact=false',
         memory: MEMORY ? { on: true, folder: MEMORY, agentMay: ['propose', 'search', 'check'], personOnly: ['accept', 'reject', 'edit', 'forget'] } : { on: false },
         rules: Object.assign({ file: RULES }, Rl.summary(rulesNow()), rulesNow() ? {} : { note: MEMORY ? 'no rules file: --memory alone allows memory.propose' : 'no rules file' }),
         session: sessionInfo(),

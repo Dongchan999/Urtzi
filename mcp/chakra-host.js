@@ -109,6 +109,19 @@
   // ------------------------------------------------------------ Buffer-like values
   // Only what the Urtzi code does with bytes: length, toString('utf8'), and hashing.
   function HostBuffer(text, length, sha, file) { this.__text = text; this.length = length; this.__sha = sha; this.__path = file; }
+  // The raw bytes (font files): read again from the file as base64 and decoded here.
+  HostBuffer.prototype.toBytes = function () {
+    if (!this.__path) throw new Error('these bytes have no file');
+    var s = call('readBase64', this.__path), map = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+    var out = new Uint8Array(Math.floor(s.replace(/=+$/, '').length * 3 / 4)), o = 0, acc = 0, bits = 0;
+    for (var i = 0; i < s.length; i++) {
+      var v = map.indexOf(s.charAt(i));
+      if (v < 0) continue;
+      acc = ((acc << 6) | v) & 0xFFFFFF; bits += 6;
+      if (bits >= 8) { bits -= 8; out[o++] = (acc >> bits) & 0xFF; }
+    }
+    return out;
+  };
   HostBuffer.prototype.toString = function (enc, start, end) {
     if (start != null || end != null) throw new Error('partial buffers are not supported in Urtzi.exe --mcp');
     return this.__text;

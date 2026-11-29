@@ -48,7 +48,7 @@
       '.label{font-size:12px;color:#6a7672}',
       '.path{font-size:13px;color:#1f2b2a}',
       '.act{font-size:14px;margin-top:8px}',
-      '.note{font-size:12px;color:#6a7672;margin-top:6px}',
+      '.note{font-size:12px;color:#6a7672;margin-top:6px}', '.warn{font-size:13px;color:#9b3d2e;margin-top:6px}',
       '.ok{color:#2f6b4f;font-weight:700}',
       '.no{color:#9b3d2e;font-weight:700}',
       '.code{font-family:Consolas;font-size:12px;color:#3d4a47;background:#f1f4f2;padding:8px 10px;border-radius:5px;margin-top:6px}',
@@ -70,6 +70,22 @@
     out.push('</section>');
 
     // 2. AI connection (outside AI uses Urtzi as a tool)
+    // Font: Windows' fonts, or a font file the person chose (engine/font-metrics.js measures with it).
+    var f = d.font;
+    out.push('<section class="box"><h2>글꼴</h2>');
+    if (!f) out.push('<p class="row">' + state(true, '기본 — Windows 글꼴(맑은 고딕 등)으로 측정하고 그립니다') + '</p>');
+    else {
+      out.push('<p class="row">' + state(!f.problem, (f.family ? f.family + (f.subfamily ? ' ' + f.subfamily : '') : f.name) + ' — ' + f.name) + '</p>');
+      if (f.mapped) out.push('<p class="note">글자 ' + Number(f.mapped).toLocaleString('en-US') + '개가 들어 있습니다. 없는 글자는 기본 근사 폭으로 잽니다.</p>');
+      if (f.problem) out.push('<p class="warn">' + esc(f.problem) + '</p>');
+      if (f.faceList && f.faceList.length > 1) out.push('<p class="act">' + f.faceList.map(function (x) {
+        return x.index === f.index ? '<b>' + esc(x.family + ' ' + x.subfamily) + '</b>' : a('font-face', { i: x.index }, x.family + ' ' + x.subfamily);
+      }).join('　·　') + '</p>');
+    }
+    out.push('<p class="note">내려받은 글꼴 파일(.ttf, .otf, .ttc)을 고르면 그 파일의 글자 폭으로 잽니다. 같은 파일이면 명령줄과 Claude Desktop에서도 줄바꿈이 똑같습니다.</p>');
+    out.push('<p class="act">' + a('font-pick', {}, f ? '다른 글꼴 파일 고르기' : '글꼴 파일 고르기') + (f ? '　·　' + a('font-reset', {}, '기본으로') : '') + '</p>');
+    out.push('</section>');
+
     // Reminders of the schedule (engine/planner.js): how they reach the person.
     var NOTIFY = { windows: 'Windows 알림 — Urtzi를 닫아도 정한 시각에 옵니다', app: 'Urtzi가 켜져 있을 때만 (작업 표시줄 알림)' };
     out.push('<section class="box"><h2>일정 알림</h2>');

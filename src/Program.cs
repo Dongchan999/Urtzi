@@ -29,6 +29,7 @@ namespace Urtzi {
             Title="Urtzi · 문서 읽기"; Width=850; Height=760; MinWidth=290; MinHeight=240;
             FontFamily=new FontFamily("Malgun Gothic"); WindowStartupLocation=WindowStartupLocation.CenterScreen;
             engine=new Engine(fonts); view=new DocumentView(engine,fonts);
+            ApplyFont();   // a font file chosen in settings (FontChoice.cs); otherwise Windows' fonts
             var frame=new DockPanel(); Content=frame;
             KeyboardNavigation.SetTabNavigation(frame,KeyboardNavigationMode.Cycle);
             var tools=new DockPanel {Background=fonts.Color("#204b4a"),LastChildFill=true};
