@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -86,6 +86,7 @@ namespace Urtzi {
                 case "open_document_info": {
                     if(file==null) return ToolJson(new Dictionary<string,object>{{"open",false},{"note",currentPath!=null && originalPage ? "PDF original pages are shown; text view is needed" : "nothing open"}});
                     string problem; string grade=GradeFor(file,out problem);
+                    if(grade==null || grade=="blocked") return ToolJson(new {open=true,grade=grade ?? "unknown"});
                     var info=new Dictionary<string,object>{{"open",true},{"name",Path.GetFileName(file)},{"kind",Path.GetExtension(file).TrimStart('.').ToLowerInvariant()},
                         {"characters",text.Length},{"grade",grade ?? "unknown"}};
                     string sel=view.Selected;
@@ -146,6 +147,10 @@ namespace Urtzi {
                 bool yes=await Approve("AI가 메모를 남기려 합니다",detail,"메모로 남기기",v=>again=v);
                 if(!yes) return ToolJson(new Dictionary<string,object>{{"saved",false},{"note","the person declined"}});
                 if(again) chatNotesNoAsk=true;
+            }
+            if(evidence!=null) {
+                string problem; string currentGrade=GradeFor(evidence.path,out problem);
+                if(currentGrade==null || currentGrade!=grade) return ToolJson(new Dictionary<string,object>{{"error","Document grade changed; request approval again."}});
             }
             var ev=new List<object>();
             if(evidence!=null) ev.Add(new Dictionary<string,object>{{"file",evidence.path},{"name",evidence.name},{"start",start},{"end",end},{"quote",evidence.text},{"grade",evidence.grade}});

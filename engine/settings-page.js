@@ -120,8 +120,8 @@
 
     out.push('<section class="box"><h2>AI 대화 · API 키</h2>');
     out.push('<p class="note">위쪽 막대의 "AI 대화"(Ctrl+Shift+A)에서 쓰는 키입니다. 키는 Windows 사용자 계정으로 암호화해 이 PC에만 두고, 질문을 보낼 때 고른 회사의 API에만 씁니다. 대화창 AI가 열린 문서를 읽으면 그 글이 그 회사로 갑니다. 차단한 문서는 읽지 못하고, 민감한 문서는 읽기 전에 묻습니다.</p>');
-    ['OpenAI','Anthropic'].forEach(function (provider) {
-      var saved = provider === 'OpenAI' ? d.openaiKey : d.anthropicKey;
+    ['OpenAI','Anthropic','Gemini'].forEach(function (provider) {
+      var saved = provider === 'OpenAI' ? d.openaiKey : provider === "Gemini" ? d.geminiKey : d.anthropicKey;
       var args = {provider:provider};
       out.push('<p>' + provider + ' · ' + a('provider-key', args, saved ? '키 바꾸기' : '키 넣기') +
         (saved ? ' · ' + a('provider-clear',args,'키 지우기') : '') +

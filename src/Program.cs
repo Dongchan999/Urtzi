@@ -42,6 +42,7 @@ namespace Urtzi {
             var ai=Tool("AI 대화",delegate {ToggleChat();}); ai.ToolTip="AI와 대화 (Ctrl+Shift+A) · 문서나 선택한 글을 붙여 물을 수 있음"; DockPanel.SetDock(ai,Dock.Right); tools.Children.Add(ai);
             InitEditing(tools);
             InitSettings(tools);
+            var ask=Tool("선택 질문",delegate {AskSelection();}); DockPanel.SetDock(ask,Dock.Right); tools.Children.Add(ask);
             InitGrade(tools);
             var encodings=new ContextMenu();
             foreach(int code in new[]{0,65001,949}) {

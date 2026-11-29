@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -92,14 +92,25 @@ namespace Urtzi {
             string input=json.Serialize(new {quote=excerpt,question=question});
             bool openai=provider=="OpenAI";
             if(String.IsNullOrWhiteSpace(key) || key.Any(c=>c<33 || c>126)) throw new ArgumentException("API 키 형식을 확인하세요.");
-            if(!openai && provider!="Anthropic") throw new ArgumentException("공급자 오류");
+            bool gemini=provider=="Gemini";
+            if(!gemini && !openai && provider!="Anthropic") throw new ArgumentException("공급자 오류");
             object payload=openai ? (object)new {model=model,instructions=instruction,input=input,store=false,max_output_tokens=2048} :
                 new {model=model,system=instruction,messages=new[]{new {role="user",content=input}},max_tokens=2048};
             string url=openai ? "https://api.openai.com/v1/responses" : "https://api.anthropic.com/v1/messages";
+            if(gemini) {
+                string id=model.StartsWith("models/",StringComparison.Ordinal) ? model.Substring(7) : model;
+                if(!System.Text.RegularExpressions.Regex.IsMatch(id,@"^[A-Za-z0-9][A-Za-z0-9._-]*$"))
+                    throw new ArgumentException("Gemini 모델 ID를 확인하세요.");
+                url="https://generativelanguage.googleapis.com/v1beta/models/"+id+":generateContent";
+                payload=new {systemInstruction=new {parts=new[]{new {text=instruction}}},
+                    contents=new[]{new {role="user",parts=new[]{new {text=input}}}},
+                    generationConfig=new {maxOutputTokens=2048}};
+            }
             if(System.Net.ServicePointManager.SecurityProtocol!=(System.Net.SecurityProtocolType)0)
                 System.Net.ServicePointManager.SecurityProtocol|=System.Net.SecurityProtocolType.Tls12;
             using(var req=new HttpRequestMessage(HttpMethod.Post,url)) {
                 if(openai) req.Headers.Authorization=new AuthenticationHeaderValue("Bearer",key);
+                else if(gemini) req.Headers.Add("x-goog-api-key",key);
                 else {req.Headers.Add("x-api-key",key); req.Headers.Add("anthropic-version","2023-06-01");}
                 req.Content=new StringContent(json.Serialize(payload),Encoding.UTF8,"application/json");
                 using(var response=await client.SendAsync(req,cancel)) {
@@ -109,6 +120,17 @@ namespace Urtzi {
                     if(openai) {
                         foreach(var item in ((object[])data["output"]).Cast<Dictionary<string,object>>())
                             if((string)item["type"]=="message") AddText(parts,(object[])item["content"],"output_text");
+                    } else if(gemini) {
+                        var candidates=Get(data,"candidates") as object[];
+                        if(candidates==null || candidates.Length==0) throw new IOException("Gemini가 답변 후보를 반환하지 않았습니다.");
+                        var candidate=(Dictionary<string,object>)candidates[0];
+                        var content=Get(candidate,"content") as Dictionary<string,object>;
+                        var blocks=content==null ? null : Get(content,"parts") as object[];
+                        if(blocks==null) throw new IOException("Gemini 응답에 본문이 없습니다. "+Get(candidate,"finishReason"));
+                        foreach(var block in blocks.Cast<Dictionary<string,object>>()) {
+                            var text=Get(block,"text") as string;
+                            if(!String.IsNullOrEmpty(text) && !Object.Equals(Get(block,"thought"),true)) parts.Add(text);
+                        }
                     } else AddText(parts,(object[])data["content"],"text");
                     if(parts.Count==0) throw new IOException("응답에 표시할 본문이 없습니다.");
                     return String.Join("\n",parts);
@@ -132,10 +154,10 @@ namespace Urtzi {
             var dialog=new Window {Title="선택한 글에 질문",Owner=this,Width=580,Height=650,WindowStartupLocation=WindowStartupLocation.CenterOwner};
             var panel=new StackPanel {Margin=new Thickness(12)};
             dialog.Content=new ScrollViewer {Content=panel,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
-            var provider=new ComboBox {ItemsSource=new[]{"OpenAI","Anthropic"},SelectedIndex=0};
+            var provider=new ComboBox {ItemsSource=new[]{"OpenAI","Anthropic","Gemini"},SelectedIndex=0};
             var prefs=LoadSettings();
             var model=new TextBox {Text=prefs.openaiModel ?? "gpt-4.1-mini"};
-            provider.SelectionChanged+=delegate {model.Text=provider.SelectedIndex==0 ? prefs.openaiModel ?? "gpt-4.1-mini" : prefs.anthropicModel ?? "";};
+            provider.SelectionChanged+=delegate {model.Text=provider.SelectedIndex==0 ? prefs.openaiModel ?? "gpt-4.1-mini" : provider.SelectedIndex==2 ? prefs.geminiModel ?? "gemini-flash-latest" : prefs.anthropicModel ?? "";};
             var prompt=AiText("",58,false); var answer=AiText("",150,true);
             var msg=new TextBlock {TextWrapping=TextWrapping.Wrap};
             var send=new Button {Content="선택한 글과 질문 전송"};
@@ -156,7 +178,7 @@ namespace Urtzi {
                         if(grade=="sensitive" && MessageBox.Show(dialog,"민감 문서의 선택 영역을 "+selected+"에 보낼까요?","민감 자료 전송",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)!=MessageBoxResult.Yes) return;
                         if(!File.Exists(ProviderKey(selected))) {msg.Text="설정에서 "+selected+" 키를 등록하거나 기존 키를 지정하세요."; return;}
                         var saved=LoadSettings();
-                        if(selected=="OpenAI") saved.openaiModel=id; else saved.anthropicModel=id;
+                        if(selected=="OpenAI") saved.openaiModel=id; else if(selected=="Gemini") saved.geminiModel=id; else saved.anthropicModel=id;
                         SaveSettings(saved);
                         msg.Text=selected+" 응답 대기 중 · 창을 닫으면 요청을 취소합니다.";
                         answer.Text=await RequestAnswer(ApiClient,selected,id,ReadSecret(ProviderKey(selected)),quote,q,cancel.Token);

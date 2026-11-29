@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -29,9 +29,9 @@ namespace Urtzi {
             var menu=new ContextMenu();
             foreach(bool folder in new[]{false,true}) {
                 var head=new MenuItem {Header=folder ? "이 폴더 전체" : "이 파일"};
-                foreach(var g in new[]{"normal","sensitive","blocked"}) {
+                foreach(var g in new[]{"public","normal","sensitive","blocked"}) {
                     string grade=g; bool whole=folder;
-                    var item=new MenuItem {Header=GradeNames[g]+(g=="normal" ? " — AI가 읽을 수 있음" : g=="sensitive" ? " — 읽기 전에 물음" : " — AI가 읽지 못함")};
+                    var item=new MenuItem {Header=GradeNames[g]+(g=="normal" || g=="public" ? " — AI가 읽을 수 있음" : g=="sensitive" ? " — 읽기 전에 물음" : " — AI가 읽지 못함")};
                     item.Click+=delegate { SetGrade(grade,whole); };
                     head.Items.Add(item);
                 }

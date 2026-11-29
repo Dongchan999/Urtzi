@@ -14,7 +14,7 @@ using System.Windows.Controls;
 namespace Urtzi {
     // Stored on this PC next to the reading history.
     public sealed class UrtziSettingsData {
-        public string documents, memory, openaiModel, anthropicModel, chatProvider;
+        public string documents, memory, openaiModel, anthropicModel, geminiModel, chatProvider;
         // True when memory is the default folder (Documents\Urtzi); not saved, so the default can move.
         [ScriptIgnore] public bool memoryIsDefault;
     }
@@ -58,7 +58,7 @@ namespace Urtzi {
         static void SaveSettings(UrtziSettingsData s) {
             Directory.CreateDirectory(HistoryFolder);
             var stored=new UrtziSettingsData {documents=s.documents,memory=s.memoryIsDefault ? null : s.memory,
-                openaiModel=s.openaiModel,anthropicModel=s.anthropicModel,chatProvider=s.chatProvider};
+                openaiModel=s.openaiModel,anthropicModel=s.anthropicModel,geminiModel=s.geminiModel,chatProvider=s.chatProvider};
             File.WriteAllText(SettingsFile,new JavaScriptSerializer().Serialize(stored),new UTF8Encoding(false));
         }
         // The rules file, created on first need with requireLease:false: proposals are always
@@ -121,7 +121,7 @@ namespace Urtzi {
                 {"serverReady",File.Exists(McpExecutable)},
                 {"claude",claude},
                 {"rules",RulesSummary(s)},
-                {"key",KeySummary()},{"openaiKey",File.Exists(ProviderKey("OpenAI"))},{"anthropicKey",File.Exists(ProviderKey("Anthropic"))},
+                {"key",KeySummary()},{"geminiKey",File.Exists(ProviderKey("Gemini"))},{"openaiKey",File.Exists(ProviderKey("OpenAI"))},{"anthropicKey",File.Exists(ProviderKey("Anthropic"))},
                 {"board",new Dictionary<string,object>{{"exists",s.memory!=null && File.Exists(Path.Combine(s.memory,"log.jsonl"))}}}};
             return new JavaScriptSerializer().Serialize(data);
         }
@@ -403,7 +403,7 @@ namespace Urtzi {
                     case "provider-clear":
                     case "assign-key": {
                         string provider;
-                        if(!args.TryGetValue("provider",out provider) || (provider!="OpenAI" && provider!="Anthropic")) return;
+                        if(!args.TryGetValue("provider",out provider) || (provider!="OpenAI" && provider!="Anthropic" && provider!="Gemini")) return;
                         string dest=ProviderKey(provider);
                         if(action=="provider-clear") {
                             if(Ask(provider+" 키를 지울까요?")) File.Delete(dest);

@@ -1,5 +1,10 @@
 # Urtzi 0.5.3 · Windows Native Preview
 
+도구 대화는 OpenAI·Anthropic, 선택 질문은 OpenAI·Anthropic·Gemini를 지원합니다. 채팅 첨부는 대화 기록에서 다시 전송될 때도 현재 등급을 확인합니다. 민감 첨부는 전송할 공급자를 확인한 뒤 보냅니다.
+
+배포본은 압축 전체를 새 폴더에 풉니다. build.ps1은 mcp/desktop.cjs, mcp/sea.json 및 MCP 실행 파일의 SHA-256을 Urtzi.Mcp.exe.buildhash와 비교합니다. 누락되거나 달라지면 임시 실행 파일을 빌드한 뒤 교체합니다.
+
+
 ## 명령줄 도구 (창 없이 JSON)
 
 `node cli/urtzi.js render 문서.html --width 760`은 창 없이 공통 엔진으로 배치해 줄 위치·원문 위치·넘침·경고를 JSON(`urtzi.layout/1`)으로 출력합니다. `query`로 원문 위치의 글자 상자(`--at`), 찾은 글자의 화면 상자(`--find`), 영역의 글(`--region`), 넘친 곳(`--overflow`)을 묻고, `board`로 카드 JSON의 보드 배치와 설명을 받습니다. Node.js 18 이상이면 Windows·macOS·Linux에서 같은 결과가 나옵니다. HTML·SVG·TXT를 읽으며 DOCX·PDF는 Windows 호스트 전용입니다. 기본 글자 폭은 어느 호스트에서나 같은 근사 측정기이므로 실제 서체의 줄바꿈과 다를 수 있습니다. 자세한 형식은 `docs/CLI.md`와 `schema/urtzi.layout-1.schema.json`에 있습니다.
@@ -34,8 +39,8 @@ Urtzi.exe를 파일 없이 실행하면 시작 화면이 열립니다. 문서 �
 Windows x64 배포본은 압축을 모두 푼 뒤 Urtzi.exe로 시작합니다. Claude Desktop 등록과 문서 질문에는 별도의 Node.js 설치가 필요 없습니다. Urtzi.Mcp.exe가 Node 런타임을 포함하고 같은 폴더의 mcp, cli, engine 모듈을 사용합니다. 라이선스는 NODE-LICENSE.txt에 있습니다. 개발용 JS CLI와 테스트는 계속 Node.js를 사용합니다.
 
 1. 설정에서 문서 폴더를 정합니다. 메모리 폴더를 지정하면 그 안의 rules.json이 선택 발췌 전송과 MCP에 적용됩니다.
-2. OpenAI 또는 Anthropic 키를 저장합니다. 이전 버전에서 저장한 키는 공급자 옆 ‘기존 키 지정’으로 옮깁니다. 키는 Windows 사용자 계정으로 암호화합니다.
-3. 파일의 본문을 선택한 뒤 ‘AI 질문’에서 공급자, 모델 ID, 발췌문을 확인하고 질문을 보냅니다. API 사용료는 해당 계정에 부과될 수 있습니다. 답변 아래 ‘근거 문단으로 돌아가기’는 이 질문에서 보낸 원문을 다시 선택합니다. 문서 폴더 밖과 차단 문서는 전송을 거부하고, 민감 문서는 전송별 확인을 받습니다.
+2. OpenAI, Anthropic 또는 Gemini 키를 저장합니다. 이전 버전에서 저장한 키는 공급자 옆 ‘기존 키 지정’으로 옮깁니다. 키는 Windows 사용자 계정으로 암호화합니다.
+3. 파일의 본문을 선택한 뒤 ‘선택 질문’에서 공급자, 모델 ID, 발췌문을 확인하고 질문을 보냅니다. API 사용료는 해당 계정에 부과될 수 있습니다. 답변 아래 ‘근거 문단으로 돌아가기’는 이 질문에서 보낸 원문을 다시 선택합니다. 문서 폴더 밖과 차단 문서는 전송을 거부하고, 민감 문서는 전송별 확인을 받습니다.
 4. ‘Claude Desktop에 연결’로 실행 파일과 인수를 등록하고 Desktop을 다시 시작합니다. ‘로컬 MCP 응답 확인’은 별도 프로세스로 초기화 및 도구 목록을 점검합니다.
 
 소스에서 MCP 실행 파일을 다시 만들려면 프로젝트 폴더에서 Windows x64 Node 26.13.1로 `node --build-sea=mcp/sea.json`을 실행합니다. 이어서 build.ps1로 Windows 앱을 빌드합니다.

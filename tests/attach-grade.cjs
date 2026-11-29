@@ -8,13 +8,10 @@ const { spawnSync } = require('child_process');
 const ROOT = path.join(__dirname, '..');
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'urtzi-attach-'));
 try {
-  // desktop.cjs resolves the bundled files next to Urtzi.Mcp.exe; here, next to the repo.
-  const shim = path.join(dir, 'desktop-shim.cjs');
-  fs.writeFileSync(shim, fs.readFileSync(path.join(ROOT, 'mcp', 'desktop.cjs'), 'utf8')
-    .replace('createRequire(process.execPath)', 'createRequire(' + JSON.stringify(path.join(ROOT, 'x.js')) + ')'));
+  const exe = process.env.URTZI_MCP_EXE || path.join(ROOT, 'Urtzi.Mcp.exe');
   const file = path.join(dir, '일기', '오늘.txt');
   fs.mkdirSync(path.dirname(file)); fs.writeFileSync(file, '병원');
-  const grade = (memory) => spawnSync(process.execPath, [shim, '--attach-grade'], { input: JSON.stringify({ file, memory }), encoding: 'utf8' });
+  const grade = (memory) => spawnSync(exe, ['--attach-grade'], { input: JSON.stringify({ file, memory }), encoding: 'utf8' });
   const rules = (r) => fs.writeFileSync(path.join(dir, 'rules.json'), typeof r === 'string' ? r : JSON.stringify(Object.assign({ schema: 'urtzi.rules/1', root: dir, leases: [] }, r)));
   assert.equal(grade(null).stdout, 'normal', 'no memory folder: normal');
   assert.equal(grade(dir).stdout, 'normal', 'no rules file: normal');

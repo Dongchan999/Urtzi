@@ -5,12 +5,27 @@ if (!(Test-Path (Join-Path $framework 'csc.exe'))) {
 }
 Push-Location $PSScriptRoot
 try {
-    # Urtzi.Mcp.exe embeds only mcp/desktop.cjs (the rest is read from cli/, engine/, mcp/ next to it),
-    # so it is rebuilt when that file is newer than the exe.
-    $sea = 'Urtzi.Mcp.exe'
-    if (!(Test-Path $sea) -or ((Get-Item 'mcp/desktop.cjs').LastWriteTime -gt (Get-Item $sea).LastWriteTime)) {
-        if (Test-Path $sea) { Remove-Item $sea }
-        node --build-sea=mcp/sea.json; if ($LASTEXITCODE) { throw "MCP build failed" }
+    $sea = Join-Path $PSScriptRoot 'Urtzi.Mcp.exe'
+    $stamp = "$sea.buildhash"
+    $inputs = (Get-FileHash mcp/desktop.cjs).Hash + (Get-FileHash mcp/sea.json).Hash
+    $current = (Test-Path $sea) -and (Test-Path $stamp) -and
+        ((Get-Content -Raw $stamp).Trim() -eq ($inputs + (Get-FileHash $sea).Hash))
+    if (!$current) {
+        $tmp = Join-Path $PSScriptRoot ([guid]::NewGuid().ToString('N'))
+        $config = "$tmp.json"
+        $binary = "$tmp.exe"
+        try {
+            $options = Get-Content -Raw mcp/sea.json | ConvertFrom-Json
+            $options.output = $binary
+            [IO.File]::WriteAllText($config, ($options | ConvertTo-Json))
+            node --build-sea=$config
+            if ($LASTEXITCODE -ne 0 -or !(Test-Path $binary)) { throw 'MCP build failed' }
+            if (Test-Path $sea) { [IO.File]::Replace($binary,$sea,"$tmp.old") }
+            else { [IO.File]::Move($binary,$sea) }
+            [IO.File]::WriteAllText($stamp, $inputs + (Get-FileHash $sea).Hash)
+        } finally {
+            foreach ($file in @($config,$binary,"$tmp.old")) { if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file } }
+        }
     }
     $refs = @('PresentationCore','PresentationFramework','WindowsBase','UIAutomationTypes','UIAutomationProvider') | ForEach-Object {
         '/reference:' + (Join-Path $framework "WPF\$_.dll")

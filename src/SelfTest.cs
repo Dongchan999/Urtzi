@@ -457,16 +457,22 @@ namespace Urtzi {
         // Settings: folders, Claude Desktop connection that keeps other entries and backs up,
         // rules and leases in the cli/rules.js format, the API key encrypted, links honoured only here.
         sealed class ApiFixture : System.Net.Http.HttpMessageHandler {
-            public bool OpenAI;
+            public string Provider;
+            bool OpenAI {get{return Provider=="OpenAI";}}
             protected override async System.Threading.Tasks.Task<System.Net.Http.HttpResponseMessage> SendAsync(
                 System.Net.Http.HttpRequestMessage req,System.Threading.CancellationToken token) {
                 var body=(System.Collections.Generic.Dictionary<string,object>)new JavaScriptSerializer().DeserializeObject(await req.Content.ReadAsStringAsync());
-                Require((string)body["model"]=="fixture","model routing");
-                Require(req.RequestUri.AbsoluteUri==(OpenAI ? "https://api.openai.com/v1/responses" : "https://api.anthropic.com/v1/messages"),"provider endpoint");
+                if(Provider!="Gemini") Require((string)body["model"]=="fixture","model routing");
+                Require(req.RequestUri.AbsoluteUri==(OpenAI ? "https://api.openai.com/v1/responses" : Provider=="Gemini" ? "https://generativelanguage.googleapis.com/v1beta/models/fixture:generateContent" : "https://api.anthropic.com/v1/messages"),"provider endpoint");
                 string input;
                 if(OpenAI) {
                     Require(req.Headers.Authorization.Parameter=="fixture-key" && !(bool)body["store"],"OpenAI auth and storage");
                     input=(string)body["input"];
+                } else if(Provider=="Gemini") {
+                    Require(req.Headers.GetValues("x-goog-api-key").Single()=="fixture-key","Gemini auth");
+                    var message=(System.Collections.Generic.Dictionary<string,object>)((object[])body["contents"])[0];
+                    var part=(System.Collections.Generic.Dictionary<string,object>)((object[])message["parts"])[0];
+                    input=(string)part["text"];
                 } else {
                     Require(req.Headers.GetValues("x-api-key").Single()=="fixture-key" && req.Headers.Contains("anthropic-version"),"Anthropic auth");
                     var message=(System.Collections.Generic.Dictionary<string,object>)((object[])body["messages"])[0];
@@ -475,13 +481,14 @@ namespace Urtzi {
                 var selected=new JavaScriptSerializer().Deserialize<System.Collections.Generic.Dictionary<string,string>>(input);
                 Require(selected.Count==2 && selected["quote"]=="선택한 글" && selected["question"]=="무슨 뜻?","only quote and question");
                 string response=OpenAI ? @"{""output"":[{""type"":""message"",""content"":[{""type"":""output_text"",""text"":""답변""}]}]}" :
+                    Provider=="Gemini" ? @"{""candidates"":[{""content"":{""parts"":[{""thought"":true,""text"":""내부""},{""text"":""답변""}]}}]}" :
                     @"{""content"":[{""type"":""text"",""text"":""답변""}]}";
                 return new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK) {Content=new System.Net.Http.StringContent(response)};
             }
         }
         static void VerifyProviderRequests() {
-            foreach(bool openai in new[]{true,false}) using(var client=new System.Net.Http.HttpClient(new ApiFixture{OpenAI=openai})) {
-                var task=Reader.RequestAnswer(client,openai ? "OpenAI" : "Anthropic","fixture","fixture-key","선택한 글","무슨 뜻?",System.Threading.CancellationToken.None);
+            foreach(string provider in new[]{"OpenAI","Anthropic","Gemini"}) using(var client=new System.Net.Http.HttpClient(new ApiFixture{Provider=provider})) {
+                var task=Reader.RequestAnswer(client,provider,"fixture","fixture-key","선택한 글","무슨 뜻?",System.Threading.CancellationToken.None);
                 Require(task.GetAwaiter().GetResult()=="답변","provider answer text");
             }
         }
@@ -668,6 +675,16 @@ namespace Urtzi {
                         File.WriteAllText(Path.Combine(Reader.HistoryFolder,"settings.json"),"{\"memory\":"+new JavaScriptSerializer().Serialize(mem)+"}",new UTF8Encoding(false));
                         window.AttachCurrent(false);
                         Require(window.ChatPendingCount==0,"차단 파일은 붙이지 않음");
+                        window.Confirm=q=>true;
+                        foreach(string level in new[]{"sensitive","public","normal","blocked"}) {
+                            window.SetGrade(level,false);
+                            string expected=level=="blocked" ? "차단" : level=="normal" ? "보통" : level=="public" ? "공개" : "민감";
+                            WaitFor(window,()=>window.GradeText=="AI: "+expected);
+                            if(level=="normal") window.AttachCurrent(false);
+                        }
+                        int calls=fixture.Bodies.Count;
+                        window.ChatInput.Text="등급 변경 후 전송"; window.SendChat();
+                        Require(window.ChatPendingCount==1 && fixture.Bodies.Count==calls,"차단으로 변경한 첨부 전송 중단");
                     }
                 } finally {window.Close();}
             } finally {

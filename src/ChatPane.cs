@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
@@ -48,6 +48,7 @@ namespace Urtzi {
         readonly List<ChatAttachment> chatAttach=new List<ChatAttachment>();
         string chatFile;
         CancellationTokenSource chatCancel;
+        int chatGeneration;
         // Self-test hooks: a fake HTTP client and a fixed key.
         internal static HttpClient ChatClientOverride;
         internal static string ChatKeyOverride;
@@ -82,7 +83,7 @@ namespace Urtzi {
             chatProvider=new ComboBox {ItemsSource=new[]{"OpenAI","Anthropic"},Width=100,Margin=new Thickness(0,0,6,0)};
             chatProvider.SelectedIndex=prefs.chatProvider=="Anthropic" ? 1 : 0;
             chatModel=new TextBox {Text=ModelFor((string)chatProvider.SelectedItem,prefs),ToolTip="모델 ID",VerticalContentAlignment=VerticalAlignment.Center};
-            chatProvider.SelectionChanged+=delegate { chatModel.Text=ModelFor((string)chatProvider.SelectedItem,LoadSettings()); };
+            chatProvider.SelectionChanged+=delegate { chatSensitiveOk.Clear(); chatModel.Text=ModelFor((string)chatProvider.SelectedItem,LoadSettings()); };
             DockPanel.SetDock(chatProvider,Dock.Left); pick.Children.Add(chatProvider); pick.Children.Add(chatModel);
             DockPanel.SetDock(pick,Dock.Top); chatPane.Children.Add(pick);
 
@@ -160,11 +161,10 @@ namespace Urtzi {
             string grade=AttachGrade(currentPath);
             if(grade==null) return;
             if(grade=="blocked") { Note("규칙에서 차단한 파일이라 붙일 수 없습니다: "+Path.GetFileName(currentPath)); return; }
-            if(grade=="sensitive" && !Ask("민감 등급 문서입니다. 이 글을 "+(string)chatProvider.SelectedItem+"에 보낼까요?\n\n"+Path.GetFileName(currentPath))) return;
             int max=selectionOnly ? MaxSelectionChars : MaxDocumentChars;
             var a=new ChatAttachment {name=Path.GetFileName(currentPath)+(selectionOnly ? " · 선택한 글" : ""),path=currentPath,grade=grade,
                 text=text.Length>max ? text.Substring(0,max) : text,truncated=text.Length>max};
-            chatAttach.RemoveAll(x=>x.name==a.name);
+            chatAttach.RemoveAll(x=>String.Equals(x.path,a.path,StringComparison.OrdinalIgnoreCase) && x.name==a.name);
             chatAttach.Add(a); ShowPending();
             if(!ChatOpen) ToggleChat(true);
         }
@@ -222,37 +222,54 @@ namespace Urtzi {
             }
             var turn=new ChatTurn {role="user",text=text,at=DateTime.Now.ToString("yyyy-MM-dd'T'HH:mm:ss",CultureInfo.InvariantCulture)};
             turn.attachments.AddRange(chatAttach);
+            var outgoing=RecentTurns(chat.Concat(new[]{turn}).ToList());
+            foreach(var file in outgoing.SelectMany(t=>t.attachments).Select(a=>a.path).Distinct(StringComparer.OrdinalIgnoreCase)) {
+                string reason; string grade=GradeFor(file,out reason);
+                if(grade==null || grade=="blocked") {
+                    Note("첨부 전송 중단 · "+Path.GetFileName(file)+" · "+(reason ?? "차단 등급입니다. 첨부를 비우거나 새 대화를 시작하세요.")); return;
+                }
+                if(grade=="sensitive") {
+                    if(!Ask("민감 첨부를 "+provider+"에 전송할까요?\n"+Path.GetFileName(file))) return;
+                    chatSawSensitive=true;
+                }
+            }
             chat.Add(turn);
             Bubble(text,true,turn.attachments.Count>0 ? "첨부: "+String.Join(", ",turn.attachments.Select(a=>a.name)) : null);
             chatInput.Clear(); chatAttach.Clear(); ShowPending();
             var saved=LoadSettings(); saved.chatProvider=provider;
             if(provider=="OpenAI") saved.openaiModel=model; else saved.anthropicModel=model;
             try { SaveSettings(saved); } catch(Exception) {}
+            int generation=chatGeneration;
             string openFile=OpenFileOrNull();
-            string system=ChatInstruction+(openFile!=null ? "\n\nOpen in the reader now: "+Path.GetFileName(openFile)+" ("+(engine.Plain ?? "").Length+" characters). Use the tools to read it." : "\n\nNo document is open in the reader now.");
+            string citedText=openFile==null ? "" : engine.Plain ?? "";
+            string system=ChatInstruction+(openFile!=null ? "\n\nA document is open. Use the tools to inspect it." : "\n\nNo document is open.");
             var waiting=new TextBlock {Text=provider+" 응답을 기다리는 중…",FontSize=12,Foreground=Hex("#5a6661"),Margin=new Thickness(2,6,2,6)};
             chatList.Children.Add(waiting); chatScroll.ScrollToEnd();
-            chatSend.Content="취소"; chatSend.Click-=SendClick; chatSend.Click+=CancelClick;
+            chatProvider.IsEnabled=false; chatSend.Content="취소"; chatSend.Click-=SendClick; chatSend.Click+=CancelClick;
             chatCancel=new CancellationTokenSource();
             try {
-                string answer=await RunChat(ChatClientOverride ?? ApiClient,provider,model,key,chat,system,RunTool,
+                string answer=await RunChat(ChatClientOverride ?? ApiClient,provider,model,key,chat,system,(name,args)=>
+                    String.Equals(openFile,OpenFileOrNull(),StringComparison.OrdinalIgnoreCase) ? RunTool(name,args) :
+                    Task.FromResult("{\"error\":\"The open document changed. Ask the person to start another request.\"}"),
                     name=>waiting.Text=ToolLabel(name)+" · "+provider,chatCancel.Token);
+                if(generation!=chatGeneration) return;
                 chat.Add(new ChatTurn {role="assistant",text=answer,at=DateTime.Now.ToString("yyyy-MM-dd'T'HH:mm:ss",CultureInfo.InvariantCulture)});
                 chatList.Children.Remove(waiting);
                 Bubble(answer,false,provider+" · "+model);
                 // Citations point into the document that is open now (the tools read this one).
-                string citedFile=OpenFileOrNull();
-                EvidenceButtons(answer,citedFile,citedFile!=null ? (engine.Plain ?? "") : "");
+                EvidenceButtons(answer,openFile,citedText);
                 SaveChat(provider,model);
             } catch(OperationCanceledException) {
+                if(generation!=chatGeneration) return;
                 chatList.Children.Remove(waiting); Note("요청을 취소했거나 응답 시간이 지났습니다. 같은 질문을 다시 보낼 수 있습니다.");
-                chat.Remove(turn); chatInput.Text=text;
+                chat.Remove(turn); chatInput.Text=text; chatAttach.InsertRange(0,turn.attachments); ShowPending();
             } catch(Exception e) {
+                if(generation!=chatGeneration) return;
                 chatList.Children.Remove(waiting); Note("보내지 못했습니다 · "+e.Message);
-                chat.Remove(turn); chatInput.Text=text;
+                chat.Remove(turn); chatInput.Text=text; chatAttach.InsertRange(0,turn.attachments); ShowPending();
             } finally {
                 chatCancel.Dispose(); chatCancel=null;
-                chatSend.Content="보내기 (Enter)"; chatSend.Click-=CancelClick; chatSend.Click+=SendClick;
+                chatProvider.IsEnabled=true; chatSend.Content="보내기 (Enter)"; chatSend.Click-=CancelClick; chatSend.Click+=SendClick;
             }
         }
         void SendClick(object sender,RoutedEventArgs e) { SendChat(); }
@@ -263,7 +280,7 @@ namespace Urtzi {
             try {
                 string folder=Path.Combine(HistoryFolder,"chats");
                 Directory.CreateDirectory(folder);
-                if(chatFile==null) chatFile=Path.Combine(folder,DateTime.Now.ToString("yyyyMMdd-HHmmss",CultureInfo.InvariantCulture)+".json");
+                if(chatFile==null) chatFile=Path.Combine(folder,DateTime.Now.ToString("yyyyMMdd-HHmmss",CultureInfo.InvariantCulture)+"-"+Guid.NewGuid().ToString("N")+".json");
                 var data=new Dictionary<string,object>{{"schema","urtzi.chat/1"},{"provider",provider},{"model",model},{"turns",chat}};
                 File.WriteAllText(chatFile,new JavaScriptSerializer {MaxJsonLength=int.MaxValue}.Serialize(data),new UTF8Encoding(false));
             } catch(Exception e) { Note("대화를 저장하지 못했습니다: "+e.Message); }
@@ -280,6 +297,7 @@ namespace Urtzi {
             }
         }
         void NewChat() {
+            chatGeneration++;
             if(chatCancel!=null) chatCancel.Cancel();
             chat.Clear(); chatAttach.Clear(); chatFile=null; chatList.Children.Clear();
             chatSensitiveOk.Clear(); chatNotesNoAsk=false; chatSawSensitive=false;
