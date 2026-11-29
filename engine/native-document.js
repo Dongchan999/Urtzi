@@ -55,7 +55,7 @@ var nativeDocument = (function (engine) {
   function webRead(html, url, scope) {
     var p = UrtziWeb.prepare(html, scope, function (href) { return resolveUrlNative(url, href); });
     var page = engine.loadDocument(p.html, { selectable: true });
-    return JSON.stringify({ title: p.title, scope: p.scope, plain: page.plainText, headings: UrtziWeb.headings(engine, page) });
+    return JSON.stringify({ title: p.title, scope: p.scope, embedded: p.embedded, shell: p.shell.shell ? p.shell : null, plain: page.plainText, headings: UrtziWeb.headings(engine, page) });
   }
   // Planner (engine/planner.js): the schedule page, and a few pure functions for the host.
   function openPlan(logText, optsJson) { return open(UrtziPlan.pageHtml(logText, JSON.parse(optsJson || '{}'))); }

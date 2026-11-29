@@ -239,11 +239,13 @@
       });
     },
     sourceFromPage: function (page, scope) {
-      var p = page.type === 'txt' ? { html: null, scope: 'page', title: null } :
+      var p = page.type === 'txt' ? { html: null, scope: 'page', title: null, embedded: [] } :
         load(modulePath('../engine/web-page.js', dirOfHost)).exports.prepare(page.text, scope || 'auto', function (href) { return new URLish(href, page.url).href; });
       return { file: page.url, name: page.url, type: p.html != null ? 'html' : 'txt', bytes: page.bytes.length, sha256: page.bytes.__sha,
-        text: p.html != null ? p.html : page.text, origin: 'web', web: { url: page.url, fetched: page.fetched, charset: page.charset, scope: p.scope, title: p.title } };
+        text: p.html != null ? p.html : page.text, origin: 'web', web: { url: page.url, fetched: page.fetched, charset: page.charset, scope: p.scope, title: p.title,
+          embedded: p.embedded || [], shell: p.shell && p.shell.shell ? p.shell : undefined } };
     },
+    notice: function (web) { return load(modulePath('../engine/web-page.js', dirOfHost)).exports.notice(web); },
   };
   // Workbooks: the host unzips (replaces cli/zip.js).
   var zip = { parts: function (file, prefix) {

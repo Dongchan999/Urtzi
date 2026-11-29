@@ -397,7 +397,7 @@ TOOLS.splice(TOOLS.findIndex((t) => t.name === 'urtzi_board'), 0,
       mode: { enum: ['report', 'outline', 'text', 'find'] },
       find: { type: 'string', minLength: 1, maxLength: 200 },
       start: { type: 'integer', minimum: 0 }, length: { type: 'integer', minimum: 1, maximum: 12000 },
-      scope: { enum: ['auto', 'page'], description: 'auto keeps only <main>/<article> when the page has one (default); page keeps everything.' },
+      scope: { enum: ['auto', 'page', 'data'], description: 'auto keeps only <main>/<article> when the page has one, and reads a script-drawn page from its embedded data (JSON-LD, Next.js data, meta, noscript) (default); page keeps everything; data always reads the embedded data.' },
       sentences: { type: 'integer', minimum: 1, maximum: 30 },
     }, additionalProperties: false },
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
@@ -425,16 +425,19 @@ TOOLS.splice(TOOLS.findIndex((t) => t.name === 'urtzi_board'), 0,
       }
       if (SESSION.taint.includes('sensitive') || !allowed(new URL(page.url).hostname).ok) throw fail('web reading is no longer allowed');
       mark('external');
-      const r = cli.render(Web.sourceFromPage(page, a.scope), layoutOpts({}));
+      const src = Web.sourceFromPage(page, a.scope);
+      const r = cli.render(src, layoutOpts({}));
       const mode = a.mode || 'report';
-      if (mode === 'outline') return cli.outline(r);
-      if (mode === 'find') { if (!a.find) throw fail('find needs text'); return cli.query(r, { find: a.find }); }
+      const note = Web.notice(src.web);
+      const withNote = (o) => Object.assign(o, { web: { scope: src.web.scope, embedded: src.web.embedded, shell: src.web.shell || null } }, note ? { notice: note } : {});
+      if (mode === 'outline') return withNote(cli.outline(r));
+      if (mode === 'find') { if (!a.find) throw fail('find needs text'); return withNote(cli.query(r, { find: a.find })); }
       if (mode === 'text') {
         const start = Math.min(a.start || 0, r.plain.length), end = Math.min(r.plain.length, start + (a.length || 6000));
-        return { schema: 'urtzi.web-text/1', source: r.out.source, provenance: r.out.provenance, start, end, total: r.plain.length,
-          text: r.plain.slice(start, end), address: cli.addressOf(r.out.source.sha256, r.plain, start, end) };
+        return withNote({ schema: 'urtzi.web-text/1', source: r.out.source, provenance: r.out.provenance, start, end, total: r.plain.length,
+          text: r.plain.slice(start, end), address: cli.addressOf(r.out.source.sha256, r.plain, start, end) });
       }
-      return cli.report(r, { sentences: a.sentences });
+      return withNote(cli.report(r, { sentences: a.sentences }));
     },
   });
 

@@ -16,6 +16,8 @@ const server = http.createServer((req, res) => {
   const send = (status, type, body, headers) => { res.writeHead(status, Object.assign({ 'content-type': type }, headers || {})); res.end(body); };
   if (req.url === '/page') send(200, 'text/html; charset=utf-8', PAGE);
   else if (req.url === '/euckr') send(200, 'text/html', Buffer.concat([Buffer.from('<html><head><meta charset="euc-kr"></head><body><p>'), Buffer.from([0xC7, 0xD1, 0xB1, 0xDB]), Buffer.from('</p></body></html>')]));
+  else if (req.url === '/shell') send(200, 'text/html; charset=utf-8', '<html><head><title>앱</title><script type="application/ld+json">{"@type":"Article","headline":"데이터 속 제목","articleBody":"스크립트가 그리는 페이지의 본문은 데이터 안에 있습니다."}</script></head><body><div id="root"></div><script src="a.js"></script></body></html>');
+  else if (req.url === '/empty') send(200, 'text/html; charset=utf-8', '<html><body><div id="app"></div><script src="a.js"></script></body></html>');
   else if (req.url === '/plain') send(200, 'text/plain; charset=utf-8', '그냥 글\n둘째 줄');
   else if (req.url === '/redirect') send(302, 'text/html', '', { location: '/page' });
   else if (req.url === '/loop') send(302, 'text/html', '', { location: '/loop' });
@@ -110,6 +112,11 @@ server.listen(0, '127.0.0.1', async () => {
     assert.equal(r.isError, false, r.content[0].text);
     assert.equal(r.structuredContent.schema, 'urtzi.report/1'); assert.equal(r.structuredContent.provenance.origin, 'web');
     assert.deepEqual(r.structuredContent.session.taint, ['external']); assert(/the web page/.test(r.content[1].text));
+    assert.equal(r.structuredContent.notice, undefined, 'an ordinary page has no notice');
+    const sh = (await tool('urtzi_web_read', { url: base + '/shell', mode: 'text' })).structuredContent;
+    assert.equal(sh.web.scope, 'data'); assert(sh.text.includes('데이터 속 제목') && sh.text.includes('본문은 데이터 안에'), sh.text); assert(/embedded in the page \(json-ld\)/.test(sh.notice));
+    const em = (await tool('urtzi_web_read', { url: base + '/empty' })).structuredContent;
+    assert(/static reading sees almost none/.test(em.notice)); assert.equal(em.web.shell.shell, true);
     const text = (await tool('urtzi_web_read', { url: base + '/page', mode: 'text', start: 0, length: 20 })).structuredContent;
     assert.equal(text.end, 20); assert(text.address.startsWith('urtzi://'));
     assert((await tool('urtzi_web_read', { url: base + '/page', mode: 'find', find: '예산' })).structuredContent.hits.length >= 1);

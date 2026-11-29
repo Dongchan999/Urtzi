@@ -111,7 +111,7 @@ async function fetchPage(address, opts) {
 // Prepare fetched HTML for the engine (engine/web-page.js, shared with the app).
 const shared = require('../engine/web-page.js');
 function prepare(page, scope) {
-  if (page.type === 'txt') return { html: null, text: page.text, scope: 'page', title: null };
+  if (page.type === 'txt') return { html: null, text: page.text, scope: 'page', title: null, embedded: [] };
   return shared.prepare(page.text, scope, (href) => new URL(href, page.url).href);
 }
 
@@ -122,7 +122,9 @@ function sourceFromPage(page, scope) {
   const text = p.html != null ? p.html : p.text;
   return { file: page.url, name: page.url, type: p.html != null ? 'html' : 'txt', bytes: page.bytes.length,
     sha256: crypto.createHash('sha256').update(page.bytes).digest('hex'), text, origin: 'web',
-    web: { url: page.url, fetched: page.fetched, charset: page.charset, scope: p.scope, title: p.title } };
+    web: { url: page.url, fetched: page.fetched, charset: page.charset, scope: p.scope, title: p.title, embedded: p.embedded, shell: p.shell && p.shell.shell ? p.shell : undefined } };
 }
+// What a reader (and an AI) should be told about a script-drawn page.
+function notice(web) { return require('../engine/web-page.js').notice(web); }
 
-module.exports = { fetchPage, sourceFromPage, prepare, privateAddress, checkUrl, LIMITS };
+module.exports = { fetchPage, sourceFromPage, notice, prepare, privateAddress, checkUrl, LIMITS };
