@@ -28,4 +28,38 @@ for (const width of [320,760]) {
   const sized=paint('<div style="display:flex;width:300px;padding:0 20px">label <b>bold</b></div>',width).filter(c=>c.t==='text');
   assert.equal(sized.length,2);assert.equal(sized[0].y,sized[1].y);assert.equal(sized[0].x,20);assert(sized[1].x<200);
 }
-console.log('PASS inline image, left/right float and single flex row at two widths');
+// Flex items shrink but never below their longest word (no one-letter columns).
+const squeezed=paint('<div style="display:flex"><div style="width:300px">menu</div><div style="width:900px">search box here</div><div style="width:200px">create account</div></div>',760).filter(c=>c.t==='text'&&c.text.trim());
+assert.equal(new Set(['menu','search','create'].map(w=>squeezed.find(c=>c.text===w).y)).size,1);
+assert.deepEqual(squeezed.map(c=>c.text),['menu','search','box','here','create','account']);
+// When even the narrowest widths do not fit, the items stack at full width.
+const stacked=paint('<div style="display:flex"><div style="width:300px">'+'x'.repeat(40)+'</div><div style="width:300px">'+'y'.repeat(40)+'</div></div>',400).filter(c=>c.t==='text');
+assert(stacked[1].y>stacked[0].y && stacked[1].x===0);
+// Too little room beside a float: the text continues below it instead of a word per line.
+const tight=paint('<img data-ref="p" width="310" height="200" style="float:right"><p style="margin:0">'+'word '.repeat(30)+'</p>',450).filter(c=>c.text==='word');
+assert(tight.every(c=>c.y>200));
+const roomy=paint('<img data-ref="p" width="200" height="200" style="float:right"><p style="margin:0">'+'word '.repeat(30)+'</p>',450).filter(c=>c.text==='word');
+assert(roomy[0].y<200);
+console.log('PASS inline image, left/right float, single flex row, flex minimum widths and float side minimum');
+
+// Pages sent from Chrome are laid out at the width Chrome used (urtzi-width), not the 760px column.
+{
+  const fs = require('fs'), path = require('path'), vm = require('vm');
+  const ctx = { console, measureNative: (font, w) => Array.from(w).length * 8, isLetter: (n) => /\p{L}/u.test(String.fromCodePoint(n)) ? 1 : 0,
+    clusterNative: (w) => JSON.stringify(Array.from(w)) };
+  vm.createContext(ctx);
+  for (const f of ['urtzi-engine.js', 'urtzi-chart.js', 'word-pages.js', 'native-document.js'])
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'engine', f), 'utf8'), ctx, { filename: f });
+  const nd = vm.runInContext('nativeDocument', ctx);
+  const widest = (head) => {
+    nd.open('<html><head>' + head + '</head><body style="margin:0"><p style="margin:0">' + 'word '.repeat(400) + '</p></body></html>');
+    const frame = JSON.parse(nd.layout(1600));
+    const words = frame.commands.filter((c) => c.text === 'word');
+    return Math.max(...words.map((c) => c.x + c.width)) - Math.min(...words.map((c) => c.x));
+  };
+  assert(widest('') <= 760, 'ordinary documents keep the reading column');
+  assert(widest('<meta name="urtzi-captured" content="x"><meta name="urtzi-width" content="1400">') > 1300, 'captured width');
+  const old = widest('<meta name="urtzi-captured" content="x">');
+  assert(old > 1200 && old <= 1280, 'older captures: 1280');
+  console.log('PASS pages from Chrome use the width Chrome laid them out at');
+}

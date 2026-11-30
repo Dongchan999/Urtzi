@@ -93,6 +93,9 @@ function urtziCapture(maxChars) {
   doc.querySelectorAll('*').forEach((el) => {
     for (const at of Array.from(el.attributes)) if (/^on/i.test(at.name) || (/^(href|src|action)$/i.test(at.name) && /^\s*javascript:/i.test(at.value))) el.removeAttribute(at.name);
   });
+  // The width Chrome laid the page out at: the inline pixel values above belong to it.
+  const head = doc.querySelector('head');
+  if (head) { const m = document.createElement('meta'); m.setAttribute('name', 'urtzi-width'); m.setAttribute('content', String(document.documentElement.clientWidth)); head.prepend(m); }
   const html = '<!doctype html>\n' + doc.outerHTML;
   if (html.length > maxChars) return { error: '페이지가 너무 큽니다 (' + Math.round(html.length / 1048576) + 'MB, 20MB까지)' };
   const sel = String(getSelection() || '').slice(0, 20000);

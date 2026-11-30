@@ -3,7 +3,7 @@
 var performance = { now: function () { return Date.now(); } };
 var nativeDocument = (function (engine) {
   'use strict';
-  let doc, widths, commands, pages, shifts;
+  let doc, widths, commands, pages, shifts, readingWidth = 760;
   function measure(font, word) {
     let cache = widths.get(font);
     if (!cache) { cache = new Map(); widths.set(font, cache); }
@@ -13,8 +13,26 @@ var nativeDocument = (function (engine) {
   measure.clusters = function (word) { return JSON.parse(clusterNative(word)); };
   measure.isLetter = function (ch) { return isLetter(ch.codePointAt(0)); };
 
+  // Pages sent from Chrome carry the page width Chrome laid them out at (urtzi-width). Their
+  // margins and paddings are Chrome's pixel values for that width, so squeezing them into the
+  // 760px reading column leaves a thin strip of text. Such pages get their own width instead
+  // (older captures without it: 1280). Ordinary documents keep the 760px column.
+  function pageWidth(d) {
+    let captured = false, width = 0;
+    (function walk(n) {
+      if (!n || width) return;
+      if (n.tag === 'meta' && n.attrs) {
+        if (n.attrs.name === 'urtzi-captured') captured = true;
+        if (n.attrs.name === 'urtzi-width') width = parseFloat(n.attrs.content) || 0;
+      }
+      for (const c of n.children || []) walk(c);
+    })(d && d.dom);
+    if (width) return Math.max(760, Math.min(2400, width));
+    return captured ? 1280 : 760;
+  }
   function useDocument(next) {
     doc = next;
+    readingWidth = pageWidth(next);
     widths = new Map(); commands = []; pages = []; shifts={};
     return doc.plainText;
   }
@@ -119,7 +137,7 @@ var nativeDocument = (function (engine) {
   function layout(width, top, height) {
     if (doc.sections) commands = wordPages.layout(doc, Number(width), measure);
     else {
-      engine.layoutDocument(doc, Number(width), measure, { budget: 0, readingWidth: 760 });
+      engine.layoutDocument(doc, Number(width), measure, { budget: 0, readingWidth: readingWidth });
       commands = engine.paintDocument(doc, { selectable: true });
     }
     pages = [];

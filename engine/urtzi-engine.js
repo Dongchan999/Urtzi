@@ -788,6 +788,7 @@
 
   function layoutText(box, fullWidth, measure, floats, originX, originY) {
     let W=fullWidth, inset=0, usedHeight=0;
+    const sideMinimum=Math.min(10*box.cs.fontSize,fullWidth*0.4);
     function lineSpace() {
       if (!floats) return;
       let left=originX, right=originX+fullWidth, next=Infinity;
@@ -795,7 +796,8 @@
         if (f.side==='left') left=Math.max(left,f.edge); else right=Math.min(right,f.edge);
         next=Math.min(next,f.bottom);
       }
-      if (right<=left && next<Infinity) { usedHeight=next-originY; lineSpace(); return; }
+      // Too little room beside a float (a word or two per line): continue below it instead.
+      if ((right<=left || (right-left<sideMinimum && right-left<fullWidth)) && next<Infinity) { usedHeight=next-originY; lineSpace(); return; }
       inset=left-originX; W=Math.max(0,right-left);
     }
     lineSpace();
@@ -960,29 +962,47 @@
       y += box.replaced.dh;
     } else if (cs.flexRow && box.children.length) {
       const items=box.children, gap=cs.rowGap;
-      const sizes=items.map(k=>{
-        // Anonymous text items carry the container's style: its width and padding are not theirs.
-        const own=k.kind!=='text';
-        if (own && k.cs.width!=null) return resolve(k.cs.width,cw);
-        if (k.replaced) return k.replaced.w || k.cs.fontSize;
-        if (k._preferredMeasure===measure) return k._preferredWidth;
-        let width=0;
-        for (const child of walkBoxes(k)) if (child.inlines) {
-          let preferred=0;
-          for (const r of child.inlines) preferred+=r.picture ? r.picture.replaced.w || r.cs.fontSize : measure(fontOf(r.cs),r.text || '');
-          width=Math.max(width,preferred);
-        }
-        k._preferredMeasure=measure;
-        k._preferredWidth=width+(own ? k.cs.padding[1]+k.cs.padding[3]+2*k.cs.borderWidth : 0);
-        return k._preferredWidth;
-      });
+      // Each item's preferred width and its narrowest width (longest word or picture). Items
+      // shrink in proportion to their preferred width but never below the narrowest one, as in
+      // CSS (min-width:auto). Anonymous text items carry the container's style: its width and
+      // padding are not theirs.
+      const bases=[], mins=[];
+      for (const k of items) {
+        const own=k.kind!=='text', inset=own ? k.cs.padding[1]+k.cs.padding[3]+2*k.cs.borderWidth : 0;
+        const c=intrinsicWidths(k,measure);
+        let base=own && k.cs.width!=null ? resolve(k.cs.width,cw) : k.replaced ? (k.replaced.w || k.cs.fontSize) : c.wide+inset;
+        let least=k.replaced ? base : Math.min(base,c.narrow+inset);
+        bases.push(base); mins.push(least);
+      }
       const margin=k=>k.kind==='text' ? [0,0,0,0] : k.cs.margin;
       const margins=items.reduce((sum,k)=>sum+margin(k)[1]+margin(k)[3],0);
-      const space=Math.max(0,cw-margins-gap*(items.length-1)), total=sizes.reduce((a,b)=>a+b,0);
-      const scale=total>space ? space/total : 1, spare=Math.max(0,space-total);
+      const space=Math.max(0,cw-margins-gap*(items.length-1));
+      const sum=a=>a.reduce((s,v)=>s+v,0);
+      if (items.length>1 && sum(mins)>space) {
+        // Even the narrowest widths do not fit side by side: stack the items, each at full width.
+        for (const k of items) {
+          const m=margin(k);
+          if (k.kind==='text') layoutText(k,cw,measure); else layoutBlock(k,cw,measure);
+          k.x=innerX+(k.kind==='text' ? 0 : blockLeft(k,cw,false)); k.y=y+m[0]; y=k.y+k.h+m[2];
+        }
+      } else {
+      const sizes=bases.slice(), frozen=items.map(()=>false);
+      for (let round=0; round<items.length && sum(sizes)>space+1e-6; round++) {
+        let over=sum(sizes)-space, weight=0;
+        items.forEach((_,i)=>{ if (!frozen[i]) weight+=bases[i]; });
+        if (weight<=0) break;
+        let clamped=false;
+        items.forEach((_,i)=>{
+          if (frozen[i]) return;
+          const want=sizes[i]-over*bases[i]/weight;
+          if (want<=mins[i]) { sizes[i]=mins[i]; frozen[i]=true; clamped=true; } else sizes[i]=want;
+        });
+        if (!clamped) break;
+      }
+      const total=sum(sizes), spare=Math.max(0,space-total);
       let x=innerX+(cs.justify==='center'?spare/2:cs.justify==='flex-end'?spare:0), height=0;
       for (let i=0;i<items.length;i++) {
-        const k=items[i], width=sizes[i]*scale;
+        const k=items[i], width=sizes[i];
         if (k.kind==='text') layoutText(k,width,measure); else layoutBlock(k,width,measure,width);
         const m=margin(k); k.x=x+m[3]; height=Math.max(height,k.h+m[0]+m[2]);
         x+=width+m[1]+m[3]+gap+(cs.justify==='space-between' && items.length>1 ? spare/(items.length-1) : 0);
@@ -992,6 +1012,7 @@
         k.y=y+m[0]+(cs.alignItems==='center'?free/2:cs.alignItems==='flex-end'?free:0);
       }
       y+=height;
+      }
     } else if (cs.layout === 'references') {
       y = layoutReferences(box, cw, innerX, y, measure);
     } else if (cs.layout === 'field' || cs.layout === 'interactive-field') {
@@ -1038,6 +1059,29 @@
     const flex=preferred.reduce((a,b)=>a+b,0)-total;
     const fraction=Math.max(0,Math.min(1,(W-total)/(flex||1)));
     return min.map((v,i)=>v+(preferred[i]-v)*fraction);
+  }
+  // Narrowest (longest word or picture) and widest (no wrapping) content width of a box.
+  function intrinsicWidths(box,measure) {
+    if (box._iw && box._iw.m===measure) return box._iw;
+    let narrow=0, wide=0;
+    for (const b of walkBoxes(box)) {
+      if (!b.inlines) continue;
+      let line=0, word=0;
+      for (const r of b.inlines) {
+        if (r.br) { line=word=0; continue; }
+        if (r.picture) {
+          const width=px(r.cs.width,r.picture.replaced.w || r.cs.fontSize);
+          line+=width; narrow=Math.max(narrow,width); wide=Math.max(wide,line); word=0;
+          continue;
+        }
+        for (const t of (r.text || '').replace(/\s+/g,' ').split(/( )/)) {
+          const w=measure(fontOf(r.cs),t); line+=w; word=t===' '?0:word+w;
+          narrow=Math.max(narrow,word); wide=Math.max(wide,line);
+        }
+      }
+    }
+    box._iw={m:measure,narrow,wide};
+    return box._iw;
   }
   function layoutGrid(box,W,x0,y0,measure) {
     const g=box.grid,rows=g.rows,n=g.count;
