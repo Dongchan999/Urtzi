@@ -1,5 +1,7 @@
 # Urtzi 0.6.7 · Windows Native Preview
 
+원작자: **Dongchan Shin** · 개발 시작: 2026년 11월 25일 · Apache License 2.0
+
 > **한계와 부족한 점을 먼저 적습니다.** 아래 [한계와 부족한 점](#한계와-부족한-점)은 판마다 고쳐 씁니다. 되는 것보다 안 되는 것을 먼저 확인하세요.
 
 도구 대화와 선택 질문 모두 OpenAI·Anthropic·Gemini를 지원합니다. 채팅 첨부는 대화 기록에서 다시 전송될 때도 현재 등급을 확인합니다. 민감 첨부는 전송할 공급자를 확인한 뒤 보냅니다.
@@ -245,7 +247,7 @@ Windows PowerShell에서 이 폴더의 `build.ps1`을 실행하면 Windows .NET 
 
 `Urtzi.exe --self-test 검사결과.txt`는 현재 소스의 회귀 검사를 실행합니다. 결과 파일과 네이티브 렌더링 이미지 `native-preview.png`가 결과 파일과 같은 폴더에 생깁니다. 복사 검사는 실제 클립보드 대신 기록용 함수에 동일한 복사 문자열을 전달합니다.
 
-Apache License 2.0. 전체 문구는 `LICENSE`, 저작권과 제3자 자료는 `NOTICE`를 참조하세요. 라이선스는 "Urtzi"라는 이름의 사용까지 허락하지 않습니다. 고친 판은 다른 이름을 써 주세요.
+원작자 Dongchan Shin, 2026년 11월 25일 개발 시작. Apache License 2.0. 전체 문구는 `LICENSE`, 저작권과 제3자 자료는 `NOTICE`를 참조하세요. 라이선스는 "Urtzi"라는 이름의 사용까지 허락하지 않습니다. 고친 판은 다른 이름을 써 주세요.
 
 세 런타임을 비교하는 입력과 실행기는 `tests` 폴더에 있습니다. Python 3, Node.js, Firefox가 설치된 Windows에서 `python tests/compare_engines.py`로 실행합니다. 이 세 도구는 검사용입니다. 호환성 및 실측 범위는 `검증.md`에 기록했습니다.
 
