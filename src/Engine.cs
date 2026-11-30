@@ -98,6 +98,12 @@ namespace Urtzi {
             IntPtr value; Check(JsCreateFunction(fn,IntPtr.Zero,out value));
             Check(JsSetProperty(global,Key(name),value,true));
         }
+        // A binary resource (the icon, the mascot pictures).
+        public static Stream ResourceStream(string name) {
+            var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream(name);
+            if(stream==null) throw new FileNotFoundException("resource "+name);
+            return stream;
+        }
         public static string Resource(string name) {
             using(var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(name))
             using(var reader = new StreamReader(stream)) return reader.ReadToEnd();
@@ -133,6 +139,10 @@ namespace Urtzi {
         public void Open(string html) {
             Plain=Str(Call("open",JsString(html)));Images.Clear();
             CaptureTables(html.IndexOf("<table",StringComparison.OrdinalIgnoreCase)>=0);
+            LoadImages();
+        }
+        // Pictures embedded as data: URLs in the open page, decoded once (24 megapixels at most).
+        void LoadImages() {
             var sources=json.Deserialize<Dictionary<string,string>>(Str(Call("imageSources")));
             long pixels=0;
             foreach(var pair in sources) {
@@ -148,7 +158,7 @@ namespace Urtzi {
             }
         }
         // Start screen from host data (recent files, current time); links use the urtzi: scheme.
-        public void OpenStart(string json) { Plain=Str(Call("openStart",JsString(json))); Images.Clear(); CaptureTables(false); }
+        public void OpenStart(string json) { Plain=Str(Call("openStart",JsString(json))); Images.Clear(); CaptureTables(false); LoadImages(); }
         public void OpenSettings(string json) { Plain=Str(Call("openSettings",JsString(json))); Images.Clear(); CaptureTables(false); }
         // Research board from a memory log (engine/memory-board.js); helpers read and write log lines.
         public void OpenBoard(string log) { Plain=Str(Call("openBoard",JsString(log))); Images.Clear(); CaptureTables(false); }

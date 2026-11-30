@@ -27,6 +27,8 @@ namespace Urtzi {
         readonly Button cancelPdf=new Button { Content="취소",Visibility=Visibility.Collapsed,Margin=new Thickness(4) };
         public Reader(string path) {
             Title="Urtzi · 문서 읽기"; Width=850; Height=760; MinWidth=290; MinHeight=240;
+            // The mascot (the author's cat) as the window icon; Urtzi.exe carries the same icon (build.ps1 /win32icon).
+            try { Icon=System.Windows.Media.Imaging.BitmapFrame.Create(Engine.ResourceStream("urtzi.ico"),System.Windows.Media.Imaging.BitmapCreateOptions.None,System.Windows.Media.Imaging.BitmapCacheOption.OnLoad); } catch(Exception) {}
             FontFamily=new FontFamily("Malgun Gothic"); WindowStartupLocation=WindowStartupLocation.CenterScreen;
             engine=new Engine(fonts); view=new DocumentView(engine,fonts);
             ApplyFont();   // a font file chosen in settings (FontChoice.cs); otherwise Windows' fonts
@@ -54,7 +56,15 @@ namespace Urtzi {
                 encodings.Items.Add(item);
             }
             encodingButton.Click+=delegate { encodings.PlacementTarget=encodingButton; encodings.Placement=PlacementMode.Bottom; encodings.IsOpen=true; };
-            var brand=new TextBlock {Text="Urtzi",FontFamily=new FontFamily("Georgia"),FontSize=23,Foreground=Brushes.White,Margin=new Thickness(12,5,14,5)};
+            var face=new Image {Width=28,Height=28,Margin=new Thickness(10,3,0,3),VerticalAlignment=VerticalAlignment.Center,ToolTip="Urtzi"};
+            try {
+                var picture=new System.Windows.Media.Imaging.BitmapImage();
+                picture.BeginInit(); picture.StreamSource=Engine.ResourceStream("mascot-head-64.png"); picture.CacheOption=System.Windows.Media.Imaging.BitmapCacheOption.OnLoad; picture.EndInit();
+                face.Source=picture;
+            } catch(Exception) {}
+            RenderOptions.SetBitmapScalingMode(face,BitmapScalingMode.HighQuality);
+            DockPanel.SetDock(face,Dock.Left); tools.Children.Add(face);
+            var brand=new TextBlock {Text="Urtzi",FontFamily=new FontFamily("Georgia"),FontSize=23,Foreground=Brushes.White,Margin=new Thickness(7,5,14,5)};
             DockPanel.SetDock(brand,Dock.Left); tools.Children.Add(brand);
             label.Foreground=fonts.Color("#d0e3dd"); label.VerticalAlignment=VerticalAlignment.Center;label.TextTrimming=TextTrimming.CharacterEllipsis; tools.Children.Add(label);
             AddReadingTools(frame);

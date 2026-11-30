@@ -14,5 +14,7 @@ Third-party material:
   and DejaVu Sans (Bitstream Vera / DejaVu license), used only as test fixtures.
   Their license texts are in tests/fixtures/fonts/LICENSES.txt.
 
+The mascot (assets/, chrome/icons/) is the author's cat, drawn for this project.
+
 "Urtzi" is the name of this project. The license does not grant permission to use
-the name for modified versions (Apache License 2.0, section 6).
+the name or the mascot for modified versions (Apache License 2.0, section 6).

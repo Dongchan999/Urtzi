@@ -119,3 +119,12 @@ console.log('PASS links (inline, block, topmost, table clip), start page (escape
   assert.equal(S.partWay({ progress: 0.99 }), false);
   console.log('PASS start page with the recent list beside it');
 }
+
+// The mascot: drawn only from a PNG data: URL the host passes.
+{
+  const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  assert(S.html({ version: 'x', mascot: png }).includes('<img src="' + png + '"'));
+  assert(!S.html({ version: 'x', mascot: 'javascript:alert(1)' }).includes('<img'));
+  assert(!S.html({ version: 'x', mascot: 'data:image/png;base64,AA" onerror="x' }).includes('<img'));
+  console.log('PASS start page mascot');
+}

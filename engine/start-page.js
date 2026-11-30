@@ -132,6 +132,9 @@
       '.manage{font-size:12px;margin-top:8px}',
       today ? today.style : '',
       '</style></head><body>');
+    // The mascot, when the host passes its picture (a PNG data: URL; nothing else is drawn).
+    if (typeof data.mascot === 'string' && /^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(data.mascot))
+      out.push('<img src="' + data.mascot + '" width="120" height="111" alt="Urtzi 고양이" style="float:right;margin:0 0 6px 16px">');
     out.push('<h1>Urtzi</h1>');
     out.push('<p class="lead">가볍게 읽는 문서 창　·　HTML · TXT · Word · PDF · SVG　·　<a href="' + link('settings') + '">설정 · AI 연결</a></p>');
     out.push('<a class="open" href="' + link('open-dialog') + '"><p class="big">문서 열기</p>' +
