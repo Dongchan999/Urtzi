@@ -110,3 +110,20 @@ console.log('PASS inline image, left/right float, single flex row, flex minimum 
   assert(at('after').y > at('card4').y, 'the block that contains them grows to hold them');
   console.log('PASS float rows');
 }
+
+// flex-wrap: as many items per line as fit, then the next line, with row-gap between lines.
+{
+  const buttons = paint('<div style="display:flex;flex-wrap:wrap;column-gap:8px;row-gap:6px">' +
+    ['Fishing', 'Add', 'Remove', 'New', 'Grid', 'Feed', 'Sound'].map((t) => '<span style="display:block;width:90px">' + t + '</span>').join('') + '</div><p style="margin:0">after</p>', 400);
+  const at = (t) => buttons.find((c) => c.text === t);
+  assert.equal(at('Fishing').y, at('Remove').y, 'four per line: 4*90+3*8 = 384');
+  assert.equal(at('Remove').x, at('Fishing').x + 196);
+  assert(at('Grid').y > at('Fishing').y && at('Grid').x === at('Fishing').x, 'the fifth starts the next line');
+  assert(at('after').y > at('Grid').y);
+  // gap shorthand: row then column
+  const gapped = paint('<div style="display:flex;flex-wrap:wrap;gap:20px 4px"><span style="display:block;width:100px">a1</span><span style="display:block;width:100px">b1</span><span style="display:block;width:100px">c1</span></div>', 210);
+  const g = (t) => gapped.find((c) => c.text === t);
+  assert.equal(g('b1').x, g('a1').x + 104);
+  assert.equal(g('c1').y - g('a1').y, 24 + 20, 'line height 24 + row gap 20');
+  console.log('PASS flex-wrap');
+}

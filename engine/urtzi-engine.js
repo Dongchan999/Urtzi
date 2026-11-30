@@ -351,8 +351,12 @@
 
     cs.display = props.display || 'inline';
     cs.floatSide = /^(left|right)$/.test(props.float) ? props.float : null;
-    cs.flexRow = /^(inline-)?flex$/.test(cs.display) && (!props['flex-direction'] || props['flex-direction']==='row') && (!props['flex-wrap'] || props['flex-wrap']==='nowrap');
-    cs.rowGap = Math.max(0, px(len(props['column-gap'] || props.gap || '0', em), 0));
+    cs.flexRow = /^(inline-)?flex$/.test(cs.display) && (!props['flex-direction'] || props['flex-direction']==='row') && (!props['flex-wrap'] || props['flex-wrap']==='nowrap' || props['flex-wrap']==='wrap');
+    cs.flexWrap = cs.flexRow && props['flex-wrap']==='wrap';
+    // rowGap: the gap between items in a row (CSS column-gap); lineGap: between wrapped lines (CSS row-gap).
+    const gaps = String(props.gap || '').trim().split(/\s+/);
+    cs.rowGap = Math.max(0, px(len(props['column-gap'] || gaps[1] || gaps[0] || '0', em), 0));
+    cs.lineGap = Math.max(0, px(len(props['row-gap'] || gaps[0] || '0', em), 0));
     cs.justify = props['justify-content'];
     cs.alignItems = props['align-items'];
     if (!props.display && node.attrs['data-for'] && (node.tag === 'table' || node.tag === 'figure')) cs.display = 'block';
@@ -979,44 +983,58 @@
         bases.push(base); mins.push(least);
       }
       const margin=k=>k.kind==='text' ? [0,0,0,0] : k.cs.margin;
-      const margins=items.reduce((sum,k)=>sum+margin(k)[1]+margin(k)[3],0);
-      const space=Math.max(0,cw-margins-gap*(items.length-1));
+      const side=i=>margin(items[i])[1]+margin(items[i])[3];
       const sum=a=>a.reduce((s,v)=>s+v,0);
-      if (items.length>1 && sum(mins)>space) {
+      // One line of items (indices), shrunk in proportion to their preferred widths down to their
+      // narrowest, then placed with the container's justify-content and align-items.
+      const placeLine=(line)=>{
+        const space=Math.max(0,cw-sum(line.map(side))-gap*(line.length-1));
+        const sizes=line.map(i=>bases[i]), frozen=line.map(()=>false);
+        for (let round=0; round<line.length && sum(sizes)>space+1e-6; round++) {
+          let over=sum(sizes)-space, weight=0;
+          line.forEach((i,j)=>{ if (!frozen[j]) weight+=bases[i]; });
+          if (weight<=0) break;
+          let clamped=false;
+          line.forEach((i,j)=>{
+            if (frozen[j]) return;
+            const want=sizes[j]-over*bases[i]/weight;
+            if (want<=mins[i]) { sizes[j]=mins[i]; frozen[j]=true; clamped=true; } else sizes[j]=want;
+          });
+          if (!clamped) break;
+        }
+        const spare=Math.max(0,space-sum(sizes));
+        let x=innerX+(cs.justify==='center'?spare/2:cs.justify==='flex-end'?spare:0), height=0;
+        line.forEach((i,j)=>{
+          const k=items[i], width=sizes[j];
+          if (k.kind==='text') layoutText(k,width,measure); else layoutBlock(k,width,measure,width);
+          const m=margin(k); k.x=x+m[3]; height=Math.max(height,k.h+m[0]+m[2]);
+          x+=width+m[1]+m[3]+gap+(cs.justify==='space-between' && line.length>1 ? spare/(line.length-1) : 0);
+        });
+        for (const i of line) {
+          const k=items[i], m=margin(k), free=height-k.h-m[0]-m[2];
+          k.y=y+m[0]+(cs.alignItems==='center'?free/2:cs.alignItems==='flex-end'?free:0);
+        }
+        return height;
+      };
+      const all=items.map((_,i)=>i);
+      if (cs.flexWrap) {
+        // flex-wrap: as many items per line as fit at their preferred widths, then the next line.
+        const lines=[]; let line=[], used=0;
+        for (const i of all) {
+          const outer=bases[i]+side(i);
+          if (line.length && used+gap+outer>cw+0.5) { lines.push(line); line=[]; used=0; }
+          used+=(line.length ? gap : 0)+outer; line.push(i);
+        }
+        if (line.length) lines.push(line);
+        lines.forEach((l,n)=>{ y+=placeLine(l)+(n<lines.length-1 ? cs.lineGap : 0); });
+      } else if (items.length>1 && sum(mins)>Math.max(0,cw-sum(all.map(side))-gap*(items.length-1))) {
         // Even the narrowest widths do not fit side by side: stack the items, each at full width.
         for (const k of items) {
           const m=margin(k);
           if (k.kind==='text') layoutText(k,cw,measure); else layoutBlock(k,cw,measure);
           k.x=innerX+(k.kind==='text' ? 0 : blockLeft(k,cw,false)); k.y=y+m[0]; y=k.y+k.h+m[2];
         }
-      } else {
-      const sizes=bases.slice(), frozen=items.map(()=>false);
-      for (let round=0; round<items.length && sum(sizes)>space+1e-6; round++) {
-        let over=sum(sizes)-space, weight=0;
-        items.forEach((_,i)=>{ if (!frozen[i]) weight+=bases[i]; });
-        if (weight<=0) break;
-        let clamped=false;
-        items.forEach((_,i)=>{
-          if (frozen[i]) return;
-          const want=sizes[i]-over*bases[i]/weight;
-          if (want<=mins[i]) { sizes[i]=mins[i]; frozen[i]=true; clamped=true; } else sizes[i]=want;
-        });
-        if (!clamped) break;
-      }
-      const total=sum(sizes), spare=Math.max(0,space-total);
-      let x=innerX+(cs.justify==='center'?spare/2:cs.justify==='flex-end'?spare:0), height=0;
-      for (let i=0;i<items.length;i++) {
-        const k=items[i], width=sizes[i];
-        if (k.kind==='text') layoutText(k,width,measure); else layoutBlock(k,width,measure,width);
-        const m=margin(k); k.x=x+m[3]; height=Math.max(height,k.h+m[0]+m[2]);
-        x+=width+m[1]+m[3]+gap+(cs.justify==='space-between' && items.length>1 ? spare/(items.length-1) : 0);
-      }
-      for (const k of items) {
-        const m=margin(k), free=height-k.h-m[0]-m[2];
-        k.y=y+m[0]+(cs.alignItems==='center'?free/2:cs.alignItems==='flex-end'?free:0);
-      }
-      y+=height;
-      }
+      } else y+=placeLine(all);
     } else if (cs.layout === 'references') {
       y = layoutReferences(box, cw, innerX, y, measure);
     } else if (cs.layout === 'field' || cs.layout === 'interactive-field') {

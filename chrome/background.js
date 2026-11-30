@@ -20,7 +20,7 @@ async function send(tab) {
     let page;
     try {
       await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['capture.js'] });
-      const [res] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: (max) => urtziCapture(max), args: [MAX_CHARS] });
+      const [res] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: (max) => urtziCapture(max, false), args: [MAX_CHARS] });
       page = res && res.result;
       if (page) delete page.images;   // the menu sends without pictures (the popup can take them)
     } catch (e) { throw new Error('이 페이지는 보낼 수 없습니다 (브라우저 내부 페이지나 웹 스토어 등)'); }

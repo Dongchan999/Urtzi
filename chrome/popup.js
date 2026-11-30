@@ -24,7 +24,7 @@ async function send() {
   let page;
   try {
     const [res] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['capture.js'] });
-    const [out] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: (max) => urtziCapture(max), args: [MAX_PAGE] });
+    const [out] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: (max, pics) => urtziCapture(max, pics), args: [MAX_PAGE, $('pictures').checked] });
     page = out && out.result;
   } catch (e) { return say('이 페이지는 보낼 수 없습니다 (브라우저 내부 페이지나 웹 스토어 등)', true); }
   if (!page) return say('페이지를 읽지 못했습니다', true);

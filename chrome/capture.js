@@ -9,7 +9,24 @@
 // Pictures: each visible <img> gets its drawn size (width/height in px) and an absolute
 // address; images[] lists the addresses so the popup can turn them into PNG/JPEG inside
 // the file. Hidden images and empty sizing spacers go.
-function urtziCapture(maxChars) {
+function urtziCapture(maxChars, pictures) {
+  // A canvas (a game, a chart drawn by script) is kept as a picture of the moment it was sent,
+  // unless pictures are off. Up to 12 canvases and about 12 MB of them; a canvas the page may
+  // not read back (drawn from another site) stays a placeholder.
+  let canvasBudget = 12e6, canvasCount = 0;
+  const canvasShot = (c) => {
+    if (pictures === false || canvasCount >= 12 || !c.width || !c.height) return null;
+    try {
+      let src = c;
+      const scale = Math.min(1, 1600 / Math.max(c.width, c.height));
+      if (scale < 1) { src = document.createElement('canvas'); src.width = Math.round(c.width * scale); src.height = Math.round(c.height * scale); src.getContext('2d').drawImage(c, 0, 0, src.width, src.height); }
+      let url = src.toDataURL('image/png');
+      if (url.length > 3e6) url = src.toDataURL('image/jpeg', 0.85);
+      if (url === 'data:,' || url.length > canvasBudget) return null;
+      canvasBudget -= url.length; canvasCount++;
+      return url;
+    } catch (e) { return null; }
+  };
   const ENGINE_BLOCK = new Set(['HTML', 'BODY', 'DIV', 'SECTION', 'ARTICLE', 'HEADER', 'FOOTER', 'MAIN', 'NAV', 'ASIDE', 'P', 'UL', 'OL',
     'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BLOCKQUOTE', 'PRE', 'LI', 'TABLE', 'DETAILS', 'SUMMARY', 'FIGURE', 'FIGCAPTION',
     'DL', 'DT', 'DD', 'FORM', 'FIELDSET', 'LEGEND', 'ADDRESS', 'CENTER', 'HGROUP', 'MENU', 'SEARCH', 'THEAD', 'TBODY', 'TFOOT', 'TR', 'TD', 'TH', 'CAPTION']);
@@ -25,12 +42,12 @@ function urtziCapture(maxChars) {
     const d = cs.display;
     const want = /^inline/.test(d) || d === 'contents' || d === 'ruby' ? 'inline' : d === 'list-item' ? 'list-item' : 'block';
     const engine = a.tagName === 'LI' ? 'list-item' : ENGINE_BLOCK.has(a.tagName) ? 'block' : 'inline';
-    const row = (d === 'flex' || d === 'inline-flex') && cs.flexDirection === 'row' && cs.flexWrap === 'nowrap';
-    if (row) out.push('display:flex', 'column-gap:' + cs.columnGap, 'justify-content:' + cs.justifyContent, 'align-items:' + cs.alignItems);
+    const row = (d === 'flex' || d === 'inline-flex') && cs.flexDirection === 'row' && (cs.flexWrap === 'nowrap' || cs.flexWrap === 'wrap');
+    if (row) out.push('display:flex', 'flex-wrap:' + cs.flexWrap, 'column-gap:' + cs.columnGap, 'row-gap:' + cs.rowGap, 'justify-content:' + cs.justifyContent, 'align-items:' + cs.alignItems);
     else if (want !== engine && !/^TABLE|^T[RDHB]|^THEAD|^TFOOT|^CAPTION/.test(a.tagName)) out.push('display:' + want);
     const floated = cs.cssFloat === 'left' || cs.cssFloat === 'right';
     if (floated) out.push('float:' + cs.cssFloat);
-    const inRow = parent && /^(inline-)?flex$/.test(parent.display) && parent.flexDirection === 'row' && parent.flexWrap === 'nowrap';
+    const inRow = parent && /^(inline-)?flex$/.test(parent.display) && parent.flexDirection === 'row' && (parent.flexWrap === 'nowrap' || parent.flexWrap === 'wrap');
     if ((floated || inRow) && !a.style.width) out.push('width:' + a.getBoundingClientRect().width + 'px');
     const box = (p) => [cs[p + 'Top'], cs[p + 'Right'], cs[p + 'Bottom'], cs[p + 'Left']].map((v) => Math.round(px(v) * 10) / 10 + 'px');
     const m = box('margin'), pd = box('padding');
@@ -88,7 +105,15 @@ function urtziCapture(maxChars) {
     b.removeAttribute('class');
     for (const at of Array.from(b.attributes)) if (/^data-v-/.test(at.name)) b.removeAttribute(at.name);
     if (b.tagName === 'DETAILS') b.setAttribute('open', '');
-    if (b.tagName === 'CANVAS') { const s = document.createElement('span'); s.textContent = '[그림 영역]'; b.replaceWith(s); }
+    if (b.tagName === 'CANVAS') {
+      const shot = canvasShot(a);
+      if (shot) {
+        const r = a.getBoundingClientRect(), img = document.createElement('img');
+        img.setAttribute('src', shot); img.setAttribute('width', String(Math.round(r.width))); img.setAttribute('height', String(Math.round(r.height)));
+        img.setAttribute('alt', '보낸 순간의 캔버스 장면'); img.setAttribute('style', b.getAttribute('style') || '');
+        b.replaceWith(img);
+      } else { const s = document.createElement('span'); s.textContent = '[그림 영역]'; b.replaceWith(s); }
+    }
     else if (b.tagName === 'TEXTAREA') b.textContent = a.value;
     else if (b.tagName === 'SELECT') { Array.from(b.options).forEach((o, k) => { if (a.options[k] && a.options[k].selected) o.setAttribute('selected', ''); else o.removeAttribute('selected'); }); }
     else if (b.tagName === 'IMG') {
