@@ -67,6 +67,8 @@ var nativeDocument = (function (engine) {
   function openWord(json) { return useDocument(wordPages.open(JSON.parse(json))); }
   // Start screen: the page is generated from host data (recent files, now) by start-page.js.
   function openStart(json) { return open(UrtziStart.html(JSON.parse(json))); }
+  // The examples (start-page.js) for the top bar's 예제 menu.
+  function examples() { return JSON.stringify(UrtziStart.examples); }
   // Research board: drawn from a memory log by memory-board.js, with the person's
   // decision links. The host honours those urtzi: links only while this board is shown.
   // Settings page: generated from host data by settings-page.js, like the start screen.
@@ -315,5 +317,5 @@ var nativeDocument = (function (engine) {
     }
     return JSON.stringify(tables);
   }
-  return { sidePanes, tops, memoryFor, summaryRequest, readSummary, open, openStart, openSettings, openBoard, openPlan, fontLoad, fontFaces, fontUse, fontWidth, fileKind, openHwpx, hwpxSkipped: hwpxSkippedJson, planCall, planCandidates, memoryNote, memoryEvent, memoryWithout, memorySearch, reportCurrent, reportText, webRead, openSheet, sheetCells, openText, openWord, imageSources, accessibleTables, layout, viewport, nearest, scrollTable, step, locate, linkAt };
+  return { examples, sidePanes, tops, memoryFor, summaryRequest, readSummary, open, openStart, openSettings, openBoard, openPlan, fontLoad, fontFaces, fontUse, fontWidth, fileKind, openHwpx, hwpxSkipped: hwpxSkippedJson, planCall, planCandidates, memoryNote, memoryEvent, memoryWithout, memorySearch, reportCurrent, reportText, webRead, openSheet, sheetCells, openText, openWord, imageSources, accessibleTables, layout, viewport, nearest, scrollTable, step, locate, linkAt };
 })(UrtziEngine);

@@ -179,6 +179,7 @@ namespace Urtzi {
         public void OpenHwpx(string partsJson,string title) { Plain=Str(Call("openHwpx",JsString(partsJson),JsString(title))); Images.Clear(); CaptureTables(true); }
         // Side panes (engine/side-panes.js): outline, topics, local cards; Tops: y of source offsets.
         public string SidePanes(string today) { return Str(Call("sidePanes",JsString(today))); }
+        public string Examples() { return Str(Call("examples")); }
         public string SummaryRequest(int budget) { return Str(Call("summaryRequest",Num(budget))); }
         public string ReadSummary(string answer) { return Str(Call("readSummary",JsString(answer))); }
         public string MemoryFor(string log,string file) { return Str(Call("memoryFor",JsString(log),JsString(file))); }

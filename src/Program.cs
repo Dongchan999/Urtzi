@@ -38,6 +38,7 @@ namespace Urtzi {
             DockPanel.SetDock(tools,Dock.Top); frame.Children.Add(tools);
             var open=new Button {Content="열기…",ToolTip="문서 열기 (Ctrl+O)",Margin=new Thickness(6),Padding=new Thickness(10,2,10,2)};
             open.Click+=delegate { Choose(); }; DockPanel.SetDock(open,Dock.Right); tools.Children.Add(open);
+            AddExamplesButton(tools);
             var home=new Button {Content="시작",ToolTip="시작 화면 (Alt+Home)",Margin=new Thickness(6,6,0,6),Padding=new Thickness(10,2,10,2)};
             home.Click+=delegate { GoHome(); }; DockPanel.SetDock(home,Dock.Right); tools.Children.Add(home);
             cancelPdf.Click+=delegate { CancelExtraction(); }; DockPanel.SetDock(cancelPdf,Dock.Right); tools.Children.Add(cancelPdf);

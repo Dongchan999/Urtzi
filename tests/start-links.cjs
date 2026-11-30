@@ -109,11 +109,11 @@ console.log('PASS links (inline, block, topmost, table clip), start page (escape
   const many = Array.from({ length: 40 }, (_, i) => ({ path: 'C:\\d\\f' + i + '.html', name: 'f' + i + '.html', kind: 'html', opened: '2026-12-01T07:' + String(10 + i).padStart(2, '0'),
     progress: i % 4 === 0 ? 0.5 : i % 4 === 1 ? 1 : 0 }));
   const side = S.html({ version: 'x', now: '2026-12-01T08:00', recent: many, sideList: true });
-  assert.equal((side.match(/urtzi:open\?/g) || []).length, 3, 'three to continue');
+  assert.equal((side.match(/urtzi:open\?/g) || []).length, 9, 'up to nine to continue');
   assert(side.includes('이어 읽기') && side.includes('왼쪽 목록'));
-  assert(!side.includes('class="ex"'), 'examples shrink to one line after five documents');
+  assert(!side.includes('urtzi:example'), 'examples live in the top bar when the list is beside the page');
   const fresh = S.html({ version: 'x', now: '2026-12-01T08:00', recent: [], sideList: true });
-  assert(fresh.includes('class="ex"') && fresh.includes('왼쪽 목록'));
+  assert(fresh.includes('예제</b> 버튼') && fresh.includes('왼쪽 목록'));
   assert.equal(S.partWay({ pages: 10, page: 0 }), false);
   assert.equal(S.partWay({ pages: 10, page: 4 }), true);
   assert.equal(S.partWay({ progress: 0.99 }), false);

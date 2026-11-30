@@ -27,6 +27,30 @@ namespace Urtzi {
             new[]{"Esc","찾기 닫기 · 자동 스크롤 멈춤 · 읽기 작업 취소"},
             new[]{"F1","이 목록"},
         };
+        Button examplesButton;
+        // 예제: the examples as a menu under the button (titles and what each shows).
+        void AddExamplesButton(DockPanel tools) {
+            examplesButton=Tool("예제",delegate { ShowExamples(); });
+            examplesButton.ToolTip="예제 문서: 기사, 표와 차트, Word, Excel, 한글, 연구 보드";
+            DockPanel.SetDock(examplesButton,Dock.Right); tools.Children.Add(examplesButton);
+        }
+        internal int ShowExamples(bool open=true) {
+            var menu=new ContextMenu {PlacementTarget=examplesButton,Placement=PlacementMode.Bottom};
+            try {
+                var list=(object[])new System.Web.Script.Serialization.JavaScriptSerializer().DeserializeObject(engine.Examples());
+                foreach(var e in list.OfType<System.Collections.Generic.Dictionary<string,object>>()) {
+                    string file=Convert.ToString(e["file"]);
+                    var head=new StackPanel();
+                    head.Children.Add(new TextBlock {Text=Convert.ToString(e["title"]),FontWeight=FontWeights.SemiBold});
+                    head.Children.Add(new TextBlock {Text=Convert.ToString(e["note"]),FontSize=11.5,Foreground=Hex("#5c6a66")});
+                    var item=new MenuItem {Header=head};
+                    item.Click+=delegate { OpenExample(file); };
+                    menu.Items.Add(item);
+                }
+            } catch(Exception x) { status.Text="예제 목록을 읽지 못했습니다: "+x.Message; return 0; }
+            if(open && examplesButton!=null && PresentationSource.FromVisual(examplesButton)!=null) menu.IsOpen=true;
+            return menu.Items.Count;
+        }
         void AddKeysButton(DockPanel tools) {
             keysButton=Tool("단축키",delegate { ToggleKeys(); });
             keysButton.ToolTip="단축키 목록 (F1)";

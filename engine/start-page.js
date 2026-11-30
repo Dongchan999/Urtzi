@@ -102,7 +102,9 @@
 
   function html(data) {
     data = data || {};
-    const recent = (Array.isArray(data.recent) ? data.recent : []).filter((r) => r && r.path).slice(0, MAX_RECENT);
+    // Cards: at most 24. With the list beside the page, all the host passes (up to 40) are searched
+    // for documents read part-way.
+    const recent = (Array.isArray(data.recent) ? data.recent : []).filter((r) => r && r.path).slice(0, data.sideList ? 40 : MAX_RECENT);
     const now = data.now || '';
     const out = [];
     const Plan = data.plan == null ? null : (root && root.UrtziPlan) || (typeof require === 'function' ? require('./planner.js') : null);
@@ -143,7 +145,7 @@
 
     const present = recent.filter((r) => !r.missing);
     if (data.sideList) {
-      const going = present.filter(partWay).slice(0, 3);
+      const going = present.filter(partWay).slice(0, 9);
       if (going.length) {
         out.push('<h2>이어 읽기</h2><section class="grid">' + going.map((r) => recentCard(r, now)).join('') + '</section>');
         out.push('<p class="manage">최근 문서 전체는 왼쪽 목록에 있습니다. 찾기 칸에 이름 일부를 치면 걸러집니다.</p>');
@@ -158,8 +160,11 @@
     }
     }
 
-    // Examples: cards for someone starting out; one line of links once five documents have been read.
-    if (present.length >= 5) {
+    // Examples: with the list beside it, the top bar's 예제 button holds them; a newcomer gets one line
+    // pointing there. Otherwise cards for someone starting out, one line of links after five documents.
+    if (data.sideList) {
+      if (present.length < 5) out.push('<p class="keys">처음이라면 위쪽 막대의 <b>예제</b> 버튼에서 기사, 표와 차트, Word, Excel, 한글 문서를 열어 보세요.</p>');
+    } else if (present.length >= 5) {
       out.push('<h2>예제</h2><p class="keys">' + EXAMPLES.map((e) => '<a href="' + esc(link('example', { file: e.file })) + '">' + esc(e.title) + '</a>').join('　·　') + '</p>');
     } else {
       out.push('<h2>예제</h2><section class="grid">');
