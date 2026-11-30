@@ -70,6 +70,20 @@
     out.push('</section>');
 
     // 2. AI connection (outside AI uses Urtzi as a tool)
+    // Chrome/Edge: the "Urtzi 보내기" extension (chrome/) and Urtzi registered as its native host.
+    var c = d.chrome;
+    if (c) {
+      var on = c.browsers && c.browsers.length;
+      out.push('<section class="box"><h2>크롬 연결</h2>');
+      out.push('<p class="row">' + state(!!on, on ? '켜짐 — ' + c.browsers.join(', ') + '에서 ‘Urtzi 보내기’ 확장이 Urtzi를 부를 수 있음' : '꺼짐') + '</p>');
+      out.push('<p class="note">확장 버튼을 누른 탭 하나만, 스크립트가 다 그린 모습 그대로(스크립트는 빼고) ' +
+        (c.saveTo ? esc(c.saveTo) + '에 저장하고 엽니다.' : '문서 폴더에 저장하고 엽니다. 먼저 문서 폴더를 정하세요.') +
+        ' 열린 포트는 없고, Urtzi는 이 확장(ID ' + esc(c.id) + ')에만 답합니다.</p>');
+      out.push('<p class="act">' + (on ? a('chrome-off', {}, '끄기') : a('chrome-on', {}, '켜기')) + '　·　' + a('chrome-folder', {}, '확장 폴더 열기') + '</p>');
+      out.push('<p class="note">확장 설치: chrome://extensions(엣지는 edge://extensions) → 개발자 모드 → ‘압축해제된 확장 프로그램을 로드합니다’ → Urtzi 폴더의 chrome 폴더.</p>');
+      out.push('</section>');
+    }
+
     // Font: Windows' fonts, or a font file the person chose (engine/font-metrics.js measures with it).
     var f = d.font;
     out.push('<section class="box"><h2>글꼴</h2>');

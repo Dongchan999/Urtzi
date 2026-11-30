@@ -125,3 +125,10 @@ node cli/urtzi.js query examples/first-light.html --find 쉼표
 ```
 node cli/urtzi.js render 문서.html --width 600 --font C:\\Windows\\Fonts\\malgun.ttf
 ```
+
+
+## 파일 종류와 한글 HWPX
+
+파일 종류는 이름이 아니라 내용(앞부분 바이트, 압축 안의 파일 이름)으로 정합니다(`engine/file-kind.js`). 이름이 다르면 결과의 `source.detected`에 적습니다. 명령줄이 읽는 것: HTML, SVG, 텍스트(.txt, .md 등), Excel(.xlsx), 한글(.hwpx). Word와 PDF는 Windows 앱이 읽습니다. 옛 .hwp/.doc/.xls, 암호 걸린 문서, PowerPoint, 압축 파일, 그림 파일은 이유와 함께 거절합니다(종료 코드 2).
+
+한글 HWPX는 `engine/hwpx-reader.js`가 HTML로 바꿔 배치합니다. 읽지 못한 부분은 `source.skipped`에 `[{what, count}]`로 적습니다(그림, 도형, 차트, 머리말·꼬리말, 메모, 양식 개체 등).

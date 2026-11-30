@@ -122,7 +122,7 @@ namespace Urtzi {
             } catch(Exception e) { claude["error"]=e.Message; }
             var data=new Dictionary<string,object> {
                 {"version",Version},{"now",DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'",CultureInfo.InvariantCulture)},
-                {"documents",s.documents},{"memory",s.memory},{"memoryDefault",s.memoryIsDefault},{"notify",s.notify},{"font",FontInfo(s)},
+                {"documents",s.documents},{"memory",s.memory},{"memoryDefault",s.memoryIsDefault},{"notify",s.notify},{"font",FontInfo(s)},{"chrome",ChromeInfo()},
                 {"mcp",new Dictionary<string,object>{{"script",McpScript},{"exists",File.Exists(McpScript)}}},
                 {"serverReady",File.Exists(McpExecutable)},
                 {"claude",claude},
@@ -358,6 +358,11 @@ namespace Urtzi {
                         break;
                     }
                     case "plan": Record(); planCands=null; planCandFile=null; ShowPlan(); return;
+                    case "chrome-on": case "chrome-off": case "chrome-folder": {
+                        string said=ChromeAction(action);
+                        if(said==null) return;
+                        ShowSettings(); status.Text=said; return;
+                    }
                     case "font-pick": case "font-face": case "font-reset": {
                         string said=FontAction(action,args,s);
                         if(said==null) return;

@@ -230,6 +230,8 @@ namespace Urtzi {
     }
     static class Program {
         [STAThread] static int Main(string[] args) {
+            // Chrome/Edge starting Urtzi for the "Urtzi 보내기" extension (src/ChromeHost.cs): stdio only, no window.
+            if(args.Length>0 && args[0].StartsWith("chrome-extension://",StringComparison.Ordinal)) return ChromeHost.Run(args[0]);
             // The AI connection on Windows' own JavaScript runtime, without Node.js (src/McpHost.cs).
             if(args.Length==3 && args[0]=="--notification-test") return WindowsToasts.Probe(args[1],args[2]);
             if(args.Length>0 && args[0]=="--mcp") return McpHost.Run(args.Skip(1).ToArray());

@@ -139,6 +139,7 @@ namespace Urtzi {
             VerifyPlan(output);
             VerifyFont(output);
             VerifyFormats(output);
+            VerifyChrome(output);
             string imports="DOCX/PDF fixtures unavailable; import checks skipped.";
             string fixtures=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"tests","fixtures");
             if(Directory.Exists(fixtures)) {
@@ -148,7 +149,7 @@ namespace Urtzi {
                 VerifyPdfWorker(fixtures);
                 imports="PASS: DOCX figures, chart, table scroll, selection and pagination; PDF original pages, page resume, text view, bounded workers and failure handling; search, zoom and reading-position restore.";
             }
-            File.WriteAllText(log,"PASS: native file open; start screen, links, recent list, back/forward; TXT editing and saving in the original encoding; research board decisions and evidence links; settings, Claude Desktop connection, leases and API key; AI chat with attachments, grades, tools, reader worker, static web pages and Excel; schedule, tasks, reminders (once, only confirmed, Windows schedule kept), dates from documents, today on the start screen, folder search; a chosen font file measures and draws (= its own advance widths, also in Urtzi.exe --mcp --font); file kinds from bytes (renamed files, old .hwp refused with a reason), Hangul HWPX with the parts not read listed; Urtzi.exe --mcp without Node (same line breaks as Node, sheets, report/resolve, root jail); WPF bitmap; centered reading; width round trip; field columns; Korean drag and copy; Unicode; scroll; incremental solve; viewport; empty document; TXT decoding and literal text."+Environment.NewLine+imports,Encoding.UTF8);
+            File.WriteAllText(log,"PASS: native file open; start screen, links, recent list, back/forward; TXT editing and saving in the original encoding; research board decisions and evidence links; settings, Claude Desktop connection, leases and API key; AI chat with attachments, grades, tools, reader worker, static web pages and Excel; schedule, tasks, reminders (once, only confirmed, Windows schedule kept), dates from documents, today on the start screen, folder search; a chosen font file measures and draws (= its own advance widths, also in Urtzi.exe --mcp --font); file kinds from bytes (renamed files, old .hwp refused with a reason), Hangul HWPX with the parts not read listed; Chrome/Edge connection (native messaging only for Urtzi's extension, pages saved without scripts); Urtzi.exe --mcp without Node (same line breaks as Node, sheets, report/resolve, root jail); WPF bitmap; centered reading; width round trip; field columns; Korean drag and copy; Unicode; scroll; incremental solve; viewport; empty document; TXT decoding and literal text."+Environment.NewLine+imports,Encoding.UTF8);
         }
         static void VerifyWrap(DocumentView view,Engine engine,FontBook fonts) {
             const string prefix="가나다라마바", tail="끝", address="host/abcdefghijklmno";
@@ -917,6 +918,75 @@ namespace Urtzi {
                 window.FollowLink("urtzi:font-reset");
                 Require(Reader.LoadSettings().font==null && Math.Abs(window.EngineWidth(font,sample)-before)<0.001,"기본 글꼴로 되돌리기");
             } finally { window.PickFontFile=null; var s=Reader.LoadSettings(); if(s.font!=null) { s.font=null; Reader.SaveSettings(s); } window.Close(); }
+        }
+        // The Chrome/Edge connection: registration (under a test registry key), and Urtzi.exe as the
+        // native messaging host: framed stdio, only for Urtzi's extension, pages saved without scripts.
+        static void VerifyChrome(string output) {
+            string testKey=@"Software\UrtziSelfTest"+Guid.NewGuid().ToString("N").Substring(0,8);
+            ChromeHost.RegistryBase=testKey; Reader.ChromeManifestOverride=Path.Combine(output,"chrome-host.json");
+            string exe=System.Reflection.Assembly.GetExecutingAssembly().Location, docs=Path.Combine(output,"chrome-docs"); Directory.CreateDirectory(docs);
+            var settings=Reader.LoadSettings(); string oldDocs=settings.documents; settings.documents=docs; Reader.SaveSettings(settings);
+            var window=TestReader(null); window.Show(); window.Confirm=q=>true;
+            try {
+                WaitFor(window,()=>window.OnStartScreen);
+                window.FollowLink("urtzi:settings");
+                window.FollowLink("urtzi:chrome-on");
+                var on=ChromeHost.RegisteredFor(exe);
+                Require(on.Contains("Chrome") && on.Contains("Edge"),"크롬·엣지 등록 ("+String.Join(",",on)+")");
+                string manifest=File.ReadAllText(Reader.ChromeManifestOverride,Encoding.UTF8);
+                Require(manifest.Contains("\"allowed_origins\":[\"chrome-extension://"+ChromeHost.ExtensionId+"/\"]") && manifest.Contains("\"type\":\"stdio\""),"호스트 매니페스트");
+                var view=window.TextView; view.SelectAll();
+                Require(view.Selected.Contains("크롬 연결") && view.Selected.Contains("켜짐"),"설정 화면의 크롬 연결");
+                Func<string,string[],System.Collections.Generic.List<string>> talk=(origin,messages)=>{
+                    var replies=new System.Collections.Generic.List<string>();
+                    using(var p=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe,"\""+origin+"\" --parent-window=0") {
+                        UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true})) {
+                        var stdin=p.StandardInput.BaseStream; var stdout=p.StandardOutput.BaseStream;
+                        try {
+                            foreach(var m in messages) {
+                                var body=Encoding.UTF8.GetBytes(m);
+                                stdin.Write(BitConverter.GetBytes(body.Length),0,4); stdin.Write(body,0,body.Length); stdin.Flush();
+                            }
+                            stdin.Close();
+                        } catch(IOException) {}   // a host that refused at once has closed its end
+                        while(true) {
+                            var len=new byte[4]; int got=0, k;
+                            while(got<4 && (k=stdout.Read(len,got,4-got))>0) got+=k;
+                            if(got<4) break;
+                            var body=new byte[BitConverter.ToInt32(len,0)]; got=0;
+                            while(got<body.Length && (k=stdout.Read(body,got,body.Length-got))>0) got+=k;
+                            replies.Add(Encoding.UTF8.GetString(body,0,got));
+                        }
+                        Require(p.WaitForExit(15000),"네이티브 호스트 종료");
+                        replies.Add("exit:"+p.ExitCode);
+                    }
+                    return replies;
+                };
+                var json=new JavaScriptSerializer();
+                string page=json.Serialize(new System.Collections.Generic.Dictionary<string,object>{{"type","page"},{"url","https://example.com/글/a?b=1"},{"title","예제: 제목/슬래시"},{"open",false},
+                    {"html","<!doctype html><html><head><title>t</title><script src=\"x.js\"></script></head><body><p onclick=\"steal()\">그려진 본문</p><script>alert(1)</script><iframe src=\"https://ad.example\"></iframe></body></html>"}});
+                var r=talk(ChromeHost.Origin,new[]{"{\"type\":\"ping\"}",page,"{\"type\":\"page\",\"url\":\"javascript:alert(1)\",\"html\":\"<p>x</p>\"}"});
+                Require(r.Count==4 && r[0].Contains("\"ok\":true") && r[3]=="exit:0","네이티브 메시징 응답 ("+String.Join(" | ",r)+")");
+                var saved=(System.Collections.Generic.Dictionary<string,object>)json.DeserializeObject(r[1]);
+                Require((bool)saved["ok"],"페이지 저장 ("+r[1]+")");
+                string file=(string)saved["file"];
+                Require(Path.GetDirectoryName(file)==Path.Combine(docs,ChromeHost.Folder) && Path.GetFileName(file).EndsWith("예제 제목 슬래시.html"),"저장 위치와 이름 ("+file+")");
+                string html=File.ReadAllText(file,Encoding.UTF8);
+                Require(!html.Contains("<script") && !html.Contains("onclick") && !html.Contains("<iframe") && html.Contains("그려진 본문"),"스크립트 없이 저장");
+                Require(html.Contains("<base href=\"https://example.com/") && html.Contains("name=\"urtzi-source\""),"원래 주소 보존");
+                Require(r[2].Contains("\"ok\":false"),"웹 주소가 아니면 거절");
+                var other=talk("chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/",new[]{"{\"type\":\"ping\"}"});
+                Require(other.Count==1 && other[0]=="exit:3","다른 확장에는 답하지 않음 ("+String.Join(" | ",other)+")");
+                window.FollowLink(file); WaitFor(window,()=>window.Title==Path.GetFileName(file)+" · Urtzi");
+                view.SelectAll(); Require(view.Selected.Contains("그려진 본문"),"저장한 페이지 열기");
+                window.FollowLink("urtzi:settings"); window.FollowLink("urtzi:chrome-off");
+                Require(ChromeHost.RegisteredFor(exe).Count==0 && !File.Exists(Reader.ChromeManifestOverride),"크롬 연결 끄기");
+            } finally {
+                window.Confirm=null; window.Close();
+                try { Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(testKey,false); } catch(Exception) {}
+                ChromeHost.RegistryBase="Software"; Reader.ChromeManifestOverride=null;
+                var s=Reader.LoadSettings(); s.documents=oldDocs; Reader.SaveSettings(s);
+            }
         }
         // Kinds from bytes and Hangul HWPX documents.
         static void VerifyFormats(string output) {

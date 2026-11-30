@@ -74,4 +74,9 @@ const fontPage = S.html({ claude: {}, font: { file: 'C:/f/n.ttc', name: 'n.ttc',
 assert(/urtzi:font-face\?i=0/.test(fontPage) && !/urtzi:font-face\?i=1/.test(fontPage) && /<b>Noto Sans CJK KR Regular<\/b>/.test(fontPage) && /44,810/.test(fontPage));
 assert(/urtzi:font-reset/.test(fontPage) && fontPage.includes('&lt;x&gt;') && !fontPage.includes('<x>'));
 assert(/urtzi:font-pick/.test(S.html({ claude: {} })) && !/urtzi:font-reset/.test(S.html({ claude: {} })));
-console.log('PASS settings page states, links, escaping, lease times, bridge layout and links, start page link, font choice');
+// chrome connection: on/off links, where pages go, the extension's ID
+const chromeOn = S.html({ claude: {}, chrome: { browsers: ['Chrome', 'Edge'], id: 'idimg', saveTo: 'C:/d/웹에서 보낸 페이지' } });
+assert(/urtzi:chrome-off/.test(chromeOn) && !/urtzi:chrome-on/.test(chromeOn) && /Chrome, Edge/.test(chromeOn) && /urtzi:chrome-folder/.test(chromeOn));
+const chromeOff = S.html({ claude: {}, chrome: { browsers: [], id: 'x' } });
+assert(/urtzi:chrome-on/.test(chromeOff) && /먼저 문서 폴더를 정하세요/.test(chromeOff));
+console.log('PASS settings page states, links, escaping, lease times, bridge layout and links, start page link, font choice, chrome connection');

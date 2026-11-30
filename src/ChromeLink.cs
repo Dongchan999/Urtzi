@@ -1,0 +1,35 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+
+namespace Urtzi {
+    // Settings → 크롬 연결: register Urtzi as the native messaging host of the "Urtzi 보내기"
+    // extension for Chrome and Edge (current user only), or remove it.
+    sealed partial class Reader {
+        // Self-test hook: where the host manifest goes (the registry place is ChromeHost.RegistryBase).
+        internal static string ChromeManifestOverride;
+        static string ChromeManifest {get{return ChromeManifestOverride ?? ChromeHost.ManifestPath;}}
+        static string ExePath {get{return System.Reflection.Assembly.GetExecutingAssembly().Location;}}
+        Dictionary<string,object> ChromeInfo() {
+            var on=ChromeHost.RegisteredFor(ExePath);
+            return new Dictionary<string,object>{{"browsers",on.ToArray()},{"id",ChromeHost.ExtensionId},{"folder",Path.Combine(AppFolder,"chrome")},
+                {"saveTo",String.IsNullOrEmpty(LoadSettings().documents) ? null : Path.Combine(LoadSettings().documents,ChromeHost.Folder)}};
+        }
+        string ChromeAction(string action) {
+            if(action=="chrome-folder") {
+                string folder=Path.Combine(AppFolder,"chrome");
+                if(!Directory.Exists(folder)) return "확장 폴더가 없습니다: "+folder;
+                if(Confirm==null) Process.Start(new ProcessStartInfo("explorer.exe","\""+folder+"\"") {UseShellExecute=false});
+                return "확장 폴더를 열었습니다. chrome://extensions → 개발자 모드 → ‘압축해제된 확장 프로그램을 로드합니다’로 이 폴더를 고르세요.";
+            }
+            if(action=="chrome-off") {
+                try { ChromeHost.Unregister(ChromeManifest); } catch(Exception e) { return "끄지 못했습니다: "+e.Message; }
+                return "크롬 연결을 껐습니다. 확장은 크롬에서 직접 지우세요.";
+            }
+            if(!Ask("크롬과 엣지가 ‘Urtzi 보내기’ 확장을 통해 Urtzi를 실행할 수 있게 등록할까요?\n\n현재 사용자 레지스트리에 연결 정보 하나를 씁니다. 열린 포트는 없고, Urtzi는 그 확장에만 답합니다. 확장 버튼을 누른 탭만 문서 폴더에 저장됩니다.")) return null;
+            try { ChromeHost.Register(ExePath,ChromeManifest); } catch(Exception e) { return "등록하지 못했습니다: "+e.Message; }
+            return String.IsNullOrEmpty(LoadSettings().documents) ? "등록했습니다. 보낸 페이지를 저장할 문서 폴더도 정해 주세요." : "등록했습니다. 이제 크롬에 확장을 로드하세요(‘확장 폴더 열기’).";
+        }
+    }
+}
