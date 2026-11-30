@@ -26,7 +26,7 @@ const C = require(path.join(ROOT, 'engine', 'urtzi-chart.js'));
 
 const SCHEMA = 'urtzi.layout/1';
 const BOARD_SCHEMA = 'urtzi.board/1';
-const CLI_VERSION = '0.6.3';
+const CLI_VERSION = '0.6.4';
 const OUTLINE_SCHEMA = 'urtzi.outline/1';
 const RESOLVE_SCHEMA = 'urtzi.resolve/1';
 const MAX_SOLVE_ROUNDS = 400;

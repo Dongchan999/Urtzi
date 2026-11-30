@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><title>Urtzi로 보내기</title>
+<style>
+body{width:300px;margin:0;padding:14px 16px;font:14px/1.5 "Malgun Gothic",sans-serif;color:#1f2b2a;background:#fbfaf6}
+h1{font-size:16px;margin:0 0 8px;color:#204b4a}
+label{display:block;margin:6px 0}
+.note{font-size:12px;color:#5c6a66;margin:4px 0 10px}
+button{width:100%;padding:7px;font:inherit;font-weight:700;color:#fff;background:#2f6b3a;border:0;border-radius:6px;cursor:pointer}
+button:disabled{background:#9aa9a4;cursor:default}
+#status{margin:10px 0 0;font-size:13px;word-break:break-all}
+.bad{color:#9b3d2e}
+</style></head>
+<body>
+<h1>Urtzi로 보내기</h1>
+<label><input type="checkbox" id="pictures" checked> 그림도 담기</label>
+<p class="note">그림은 이 창이 받아 PNG·JPEG로 바꿔 파일 안에 넣습니다. 그림이 다른 주소(예: i.namu.wiki)에 있으면 처음 한 번 그 사이트를 허락해야 합니다. 끝날 때까지 이 창을 닫지 마세요.</p>
+<button id="send">이 페이지 보내기</button>
+<p id="status"></p>
+<script src="capture.js"></script>
+<script src="popup.js"></script>
+</body></html>

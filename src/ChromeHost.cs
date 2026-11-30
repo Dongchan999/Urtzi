@@ -23,7 +23,7 @@ namespace Urtzi {
         internal const string ExtensionId="idimgjicimebjkhegfjkoehindmbcomm";   // from the "key" in chrome/manifest.json
         internal static string Origin {get{return "chrome-extension://"+ExtensionId+"/";}}
         internal const string Folder="웹에서 보낸 페이지";
-        const int MaxMessage=64*1024*1024, MaxHtml=20*1024*1024;
+        const int MaxMessage=64*1024*1024, MaxHtml=60*1024*1024;   // with pictures inside (data: PNG/JPEG)
         // Self-test hooks: where the registry keys go, and whether to start Urtzi on the saved page.
         internal static string RegistryBase="Software";
         internal static bool OpenOverride=true;
@@ -67,7 +67,7 @@ namespace Urtzi {
             Uri u;
             if(url==null || !Uri.TryCreate(url,UriKind.Absolute,out u) || (u.Scheme!="http" && u.Scheme!="https" && u.Scheme!="file")) return Error("웹 페이지(http, https)만 보낼 수 있습니다.");
             if(html==null || html.Length==0) return Error("페이지 내용이 비어 있습니다.");
-            if(html.Length>MaxHtml) return Error("페이지가 20MB보다 큽니다.");
+            if(html.Length>MaxHtml) return Error("페이지가 60MB보다 큽니다(그림 포함).");
             var settings=Reader.LoadSettings();
             if(String.IsNullOrEmpty(settings.documents) || !Directory.Exists(settings.documents)) return Error("Urtzi 설정에서 문서 폴더를 먼저 정하세요. 보낸 페이지는 그 폴더에 저장됩니다.");
             string dir=Path.Combine(settings.documents,Folder);
