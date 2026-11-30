@@ -46,25 +46,34 @@ async function pictures(page) {
     say('그림이 있는 사이트를 허락해 주세요: ' + origins.map((o) => o.replace(/\/\*$/, '')).join(', '));
     let ok = false;
     try { ok = await chrome.permissions.request({ origins }); } catch (e) {}
-    if (!ok) { say('허락하지 않아 그림 없이 보냅니다'); return { done: 0, skipped: list.length }; }
+    if (!ok) { say('허락하지 않아 그림 없이 보냅니다'); return { done: 0, skipped: page.images.length }; }
   }
   const made = new Map();
-  let total = page.html.length, done = 0, skipped = 0, next = 0;
+  const doc = new DOMParser().parseFromString(page.html, 'text/html');
+  const slots = Array.from(doc.querySelectorAll('img[data-urtzi-img]'));
+  const copies = new Map();
+  for (const img of slots) {
+    const key = Number(img.getAttribute('data-urtzi-img'));
+    copies.set(key, (copies.get(key) || 0) + 1);
+  }
+  // Budget the serialized page and every place a data URL will be embedded.
+  let total = new TextEncoder().encode(JSON.stringify(page.html)).length;
+  let done = 0, skipped = 0, next = 0;
   async function worker() {
     while (next < list.length) {
       const k = next++, item = list[k];
       say('그림 담는 중… ' + (done + skipped + 1) + ' / ' + list.length);
       try {
         const data = await toData(item);
-        if (data && total + data.length < MAX_TOTAL) { made.set(k, data); total += data.length; done++; } else skipped++;
+        const bytes = data ? data.length * (copies.get(k) || 0) : 0;
+        if (bytes && total + bytes <= MAX_TOTAL) { made.set(k, data); total += bytes; done++; } else skipped++;
       } catch (e) { skipped++; }
     }
   }
   await Promise.all([worker(), worker(), worker(), worker(), worker(), worker()]);
   skipped += page.images.length - list.length;
   // put them into the page
-  const doc = new DOMParser().parseFromString(page.html, 'text/html');
-  doc.querySelectorAll('img[data-urtzi-img]').forEach((img) => {
+  slots.forEach((img) => {
     const data = made.get(Number(img.getAttribute('data-urtzi-img')));
     if (data) img.setAttribute('src', data);
     img.removeAttribute('data-urtzi-img');

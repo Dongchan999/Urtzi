@@ -130,14 +130,17 @@ namespace Urtzi {
         internal static List<string> RegisteredFor(string exe) {
             var on=new List<string>();
             foreach(var b in Browsers) {
-                using(var key=Registry.CurrentUser.OpenSubKey(KeyFor(b))) {
-                    var path=key==null ? null : key.GetValue("") as string;
-                    if(path==null || !File.Exists(path)) continue;
-                    try {
-                        var m=new JavaScriptSerializer().DeserializeObject(File.ReadAllText(path,Encoding.UTF8)) as Dictionary<string,object>;
-                        if(m!=null && String.Equals(m["path"] as string,exe,StringComparison.OrdinalIgnoreCase)) on.Add(b.Substring(b.IndexOf('\\')+1));
-                    } catch(Exception) {}
-                }
+                string path;
+                try {
+                    using(var key=Registry.CurrentUser.OpenSubKey(KeyFor(b)))
+                        path=key==null ? null : key.GetValue("") as string;
+                } catch(System.Security.SecurityException) { continue; }
+                  catch(UnauthorizedAccessException) { continue; }
+                if(path==null || !File.Exists(path)) continue;
+                try {
+                    var m=new JavaScriptSerializer().DeserializeObject(File.ReadAllText(path,Encoding.UTF8)) as Dictionary<string,object>;
+                    if(m!=null && String.Equals(m["path"] as string,exe,StringComparison.OrdinalIgnoreCase)) on.Add(b.Substring(b.IndexOf('\\')+1));
+                } catch(Exception) {}
             }
             return on;
         }

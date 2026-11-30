@@ -16,7 +16,7 @@ function urtziCapture(maxChars) {
     else if (b.tagName === 'IMG') {
       const r = a.getBoundingClientRect(), w = Math.round(r.width), h = Math.round(r.height);
       let src = a.currentSrc || a.getAttribute('data-src') || a.src || '';
-      const spacer = /^data:image\/svg\+xml/i.test(src) && (a.getAttribute('aria-hidden') === 'true' || !a.alt);
+      const spacer = /^data:image\/svg\+xml/i.test(src) && a.getAttribute('aria-hidden') === 'true';
       if (w < 2 || h < 2 || spacer || getComputedStyle(a).visibility === 'hidden') { drop.push(b); continue; }
       try { src = new URL(src, location.href).href; } catch (e) { drop.push(b); continue; }
       ['srcset', 'sizes', 'loading', 'decoding', 'style', 'class'].forEach((n) => b.removeAttribute(n));
