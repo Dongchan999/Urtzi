@@ -51,6 +51,14 @@ namespace Urtzi {
         readonly DispatcherTimer resize = new DispatcherTimer();
         readonly DispatcherTimer solver = new DispatcherTimer(DispatcherPriority.Background);
         readonly DispatcherTimer dragScroll = new DispatcherTimer();
+        // Middle-button auto scroll, as in web browsers: hold and move, or click once and move
+        // (any click, key or wheel ends it). Speed grows with the distance from where it started.
+        readonly DispatcherTimer autoScroll = new DispatcherTimer(DispatcherPriority.Render);
+        readonly System.Diagnostics.Stopwatch autoClock = new System.Diagnostics.Stopwatch();
+        bool autoScrolling, autoMoved;
+        Point autoOrigin;
+        DateTime autoBegan;
+        internal const double AutoDeadZone=12;
         readonly Brush selection;
         Frame frame; PaintIndex paint;
         double scroll,laidWidth=-1;
@@ -88,9 +96,14 @@ namespace Urtzi {
                 SetScroll(scroll+(pos.Y<0 ? Math.Max(-75,pos.Y) : Math.Min(75,pos.Y-ActualHeight)));
                 Drag(new Point(pos.X,Math.Max(0,Math.Min(ActualHeight,pos.Y))));
             };
+            autoScroll.Interval=TimeSpan.FromMilliseconds(15);
+            autoScroll.Tick+=delegate {
+                double dt=Math.Min(0.1,autoClock.Elapsed.TotalSeconds); autoClock.Restart();
+                AutoScrollStep(Mouse.GetPosition(this),dt);
+            };
             SizeChanged+=delegate { if(opened) { resize.Stop(); resize.Start(); } };
-            LostMouseCapture+=delegate { dragging=false; activeBar=null;dragScroll.Stop(); };
-            Unloaded+=delegate { resize.Stop();solver.Stop();dragScroll.Stop(); };
+            LostMouseCapture+=delegate { dragging=false; activeBar=null;dragScroll.Stop(); StopAutoScroll(); };
+            Unloaded+=delegate { resize.Stop();solver.Stop();dragScroll.Stop();StopAutoScroll(); };
         }
         void Guard(Action a) { try { a(); } catch(Exception e) { solver.Stop(); resize.Stop(); if(Report!=null) Report(e.Message); } }
         public void Open(string content,bool plainText=false) {
@@ -166,7 +179,7 @@ namespace Urtzi {
         }
         internal void RemeasureNow() { Reflow(true); }
         internal void Stop() {
-            opened=false; resize.Stop(); solver.Stop(); dragScroll.Stop();
+            opened=false; resize.Stop(); solver.Stop(); dragScroll.Stop(); StopAutoScroll();
         }
         public void SetScroll(double y) {
             double max=frame==null ? 0 : Math.Max(0,frame.height-ActualHeight);
@@ -271,6 +284,7 @@ namespace Urtzi {
                 if(c.clipW>0) dc.Pop();
             });
             dc.Pop();
+            if(autoScrolling) DrawAutoScrollMark(dc);
             if(showFocusCue && ActualWidth>4 && ActualHeight>4)
                 dc.DrawRectangle(null,new Pen(SystemColors.HighlightBrush,1){DashStyle=DashStyles.Dot},new Rect(2,2,ActualWidth-4,ActualHeight-4));
         }
@@ -343,6 +357,66 @@ namespace Urtzi {
         void DragBar(double x) {
             MoveTable(activeBar,(x-activeBar.x-grip)*activeBar.range/Math.Max(1,activeBar.w-Thumb(activeBar)));
         }
+        // Pixels per second for a pointer this far (signed, in pixels) from the starting point.
+        internal static double AutoScrollSpeed(double dy) {
+            double a=Math.Abs(dy)-AutoDeadZone;
+            if(a<=0) return 0;
+            return Math.Sign(dy)*Math.Min(6000,a*10+a*a*0.05);
+        }
+        internal bool AutoScrolling {get{return autoScrolling;}}
+        internal void StartAutoScroll(Point at) {
+            autoScrolling=true; autoMoved=false; autoOrigin=at; autoBegan=DateTime.UtcNow;
+            CaptureMouse();
+            autoClock.Restart(); autoScroll.Start();
+            Cursor=Cursors.ScrollNS; InvalidateVisual();
+        }
+        internal void AutoScrollStep(Point pointer,double seconds) {
+            if(!autoScrolling) return;
+            double dy=pointer.Y-autoOrigin.Y;
+            if(Math.Abs(dy)>AutoDeadZone || Math.Abs(pointer.X-autoOrigin.X)>AutoDeadZone) autoMoved=true;
+            double v=AutoScrollSpeed(dy);
+            Cursor=v<0 ? Cursors.ScrollN : v>0 ? Cursors.ScrollS : Cursors.ScrollNS;
+            if(v!=0) SetScroll(scroll+v*seconds);
+        }
+        internal void StopAutoScroll() {
+            if(!autoScrolling) return;
+            autoScrolling=false; autoScroll.Stop(); autoClock.Stop();
+            if(IsMouseCaptured) ReleaseMouseCapture();
+            Cursor=Cursors.IBeam; InvalidateVisual();
+        }
+        void DrawAutoScrollMark(DrawingContext dc) {
+            var c=autoOrigin;
+            var ink=fonts.Color("#2f4f4f");
+            dc.DrawEllipse(fonts.Color("#f4f7f6"),new Pen(fonts.Color("#7b9290"),1),c,14,14);
+            dc.DrawEllipse(ink,null,c,2,2);
+            var arrows=new StreamGeometry();
+            using(var g=arrows.Open()) {
+                g.BeginFigure(new Point(c.X-5,c.Y-5),true,true); g.LineTo(new Point(c.X+5,c.Y-5),true,false); g.LineTo(new Point(c.X,c.Y-10),true,false);
+                g.BeginFigure(new Point(c.X-5,c.Y+5),true,true); g.LineTo(new Point(c.X+5,c.Y+5),true,false); g.LineTo(new Point(c.X,c.Y+10),true,false);
+            }
+            arrows.Freeze();
+            dc.DrawGeometry(ink,null,arrows);
+        }
+        protected override void OnMouseDown(MouseButtonEventArgs e) {
+            // Any click while auto scrolling only ends it (no selection, no link).
+            if(autoScrolling) { StopAutoScroll(); e.Handled=true; return; }
+            if(e.ChangedButton==MouseButton.Middle && frame!=null && frame.height>ActualHeight) {
+                Focus(); StartAutoScroll(e.GetPosition(this)); e.Handled=true; return;
+            }
+            base.OnMouseDown(e);
+        }
+        protected override void OnMouseUp(MouseButtonEventArgs e) {
+            if(autoScrolling && e.ChangedButton==MouseButton.Middle) {
+                // Held and moved (or held a while): releasing ends it. A quick click keeps it going.
+                if(autoMoved || (DateTime.UtcNow-autoBegan).TotalMilliseconds>350) StopAutoScroll();
+                e.Handled=true; return;
+            }
+            base.OnMouseUp(e);
+        }
+        protected override void OnPreviewKeyDown(KeyEventArgs e) {
+            if(autoScrolling) { StopAutoScroll(); if(e.Key==Key.Escape) { e.Handled=true; return; } }
+            base.OnPreviewKeyDown(e);
+        }
         protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e) {
             base.OnMouseLeftButtonDown(e); Focus();
             var point=e.GetPosition(this); activeBar=TableAt(point,true);
@@ -357,6 +431,7 @@ namespace Urtzi {
         }
         protected override void OnMouseMove(MouseEventArgs e) {
             base.OnMouseMove(e);
+            if(autoScrolling) return;
             var p=e.GetPosition(this);
             if(activeBar!=null) DragBar(p.X);
             else if(dragging) {
@@ -377,6 +452,7 @@ namespace Urtzi {
             }
         }
         protected override void OnMouseWheel(MouseWheelEventArgs e) {
+            StopAutoScroll();
             var c=(Keyboard.Modifiers & ModifierKeys.Shift)!=0 ? TableAt(e.GetPosition(this),false) : null;
             if(c!=null) MoveTable(c,c.shift-e.Delta*.7); else SetScroll(scroll-e.Delta*.7);
             e.Handled=true;

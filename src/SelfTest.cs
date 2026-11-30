@@ -98,6 +98,14 @@ namespace Urtzi {
                 var pixels=new byte[728*810*4];image.CopyPixels(pixels,728*4,0);
                 Require(pixels.Where((v,i)=>i%4==3 && v>0).Count()>300000,"WPF 출력");
                 view.Open("<p>"+String.Concat(Enumerable.Repeat("한글 문단 테스트 ",500))+"</p>");
+                Require(DocumentView.AutoScrollSpeed(DocumentView.AutoDeadZone)==0 && DocumentView.AutoScrollSpeed(-5)==0,"자동 스크롤: 시작점 근처는 멈춤");
+                Require(DocumentView.AutoScrollSpeed(100)>0 && DocumentView.AutoScrollSpeed(-100)<0 && DocumentView.AutoScrollSpeed(300)>DocumentView.AutoScrollSpeed(100),"자동 스크롤: 방향과 거리에 따른 속도");
+                Require(DocumentView.AutoScrollSpeed(5000)==6000,"자동 스크롤: 최고 속도");
+                view.SetScroll(0); view.StartAutoScroll(new Point(100,100)); view.AutoScrollStep(new Point(100,300),0.2);
+                Require(view.Scroll>0 && view.AutoScrolling,"자동 스크롤: 아래로 움직임 "+view.Scroll);
+                double down=view.Scroll; view.AutoScrollStep(new Point(100,40),0.05);
+                Require(view.Scroll<down,"자동 스크롤: 위로 움직임");
+                view.StopAutoScroll(); Require(!view.AutoScrolling,"자동 스크롤: 멈춤");
                 view.SetScroll(500); Require(view.Scroll==500,"긴 문서 스크롤: "+view.Scroll+" / "+engine.Layout(728).height+" / "+engine.Plain.Length);
                 view.Open("<div style='layout:field;kin-pull:1'><p style='kin:a'>가</p><p style='kin:b'>나</p><p style='kin:a'>다</p></div>");
                 int steps=0;while((engine.Step()&2)!=0 && steps++<200) {}
