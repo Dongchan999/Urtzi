@@ -78,10 +78,8 @@ namespace Urtzi {
             Directory.CreateDirectory(dir);
             DateTime now=DateTime.Now;
             string stem=now.ToString("yyyy-MM-dd HHmm",CultureInfo.InvariantCulture)+" "+SafeName(title.Length>0 ? title : u.Host);
-            string file=Path.Combine(dir,stem+".html");
-            for(int i=2;File.Exists(file);i++) file=Path.Combine(dir,stem+" ("+i+").html");
             string page=Snapshot(html,u.AbsoluteUri,title,now);
-            File.WriteAllText(file,page,new UTF8Encoding(false));
+            string file=SaveSnapshot(dir,stem,page);
             object open; bool wantOpen=msg.TryGetValue("open",out open) && open is bool && (bool)open;
             if(wantOpen && OpenOverride) {
                 try { Process.Start(new ProcessStartInfo(Assembly.GetExecutingAssembly().Location,"\""+file+"\"") {UseShellExecute=false}); }
@@ -89,10 +87,30 @@ namespace Urtzi {
             }
             return new Dictionary<string,object>{{"ok",true},{"file",file},{"name",Path.GetFileName(file)},{"bytes",Encoding.UTF8.GetByteCount(page)},{"opened",wantOpen && OpenOverride}};
         }
+        static string SaveSnapshot(string dir,string stem,string page) {
+            string temp=Path.Combine(dir,Guid.NewGuid().ToString("N")+".tmp");
+            var stream=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None);
+            try {
+                using(stream)
+                using(var writer=new StreamWriter(stream,new UTF8Encoding(false))) writer.Write(page);
+                for(int number=1;;number++) {
+                    string suffix=number==1 ? "" : " ("+number+")";
+                    string path=Path.Combine(dir,stem+suffix+".html");
+                    try { File.Move(temp,path); return path; }
+                    catch(IOException e) {
+                        int code=e.HResult & 0xffff;
+                        if(code!=80 && code!=183) throw;
+                    }
+                }
+            } finally { File.Delete(temp); }
+        }
         static string SafeName(string s) {
             s=Regex.Replace(s,@"[\\/:*?""<>|\x00-\x1F]+"," ").Trim().Trim('.');
             s=Regex.Replace(s,@"\s+"," ");
-            if(s.Length>60) s=s.Substring(0,60).Trim();
+            if(s.Length>60) {
+                int length=Char.IsHighSurrogate(s[59]) ? 59 : 60;
+                s=s.Substring(0,length).Trim();
+            }
             return s.Length>0 ? s : "페이지";
         }
         // Static HTML of the page as it was drawn: scripts removed again (the extension removes

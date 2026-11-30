@@ -8,7 +8,16 @@ const $ = (id) => document.getElementById(id);
 const say = (text, bad) => { $('status').textContent = text; $('status').className = bad ? 'bad' : ''; };
 try { $('pictures').checked = localStorage.getItem('pictures') !== 'no'; } catch (e) {}
 $('pictures').addEventListener('change', () => { try { localStorage.setItem('pictures', $('pictures').checked ? 'yes' : 'no'); } catch (e) {} });
-$('send').addEventListener('click', () => { $('send').disabled = true; send().finally(() => { $('send').disabled = false; }); });
+$('send').addEventListener('click', async () => {
+  $('send').disabled = true;
+  try {
+    await send();
+  } catch (e) {
+    say('페이지를 보내지 못했습니다. ' + (e.message || String(e)), true);
+  } finally {
+    $('send').disabled = false;
+  }
+});
 
 async function send() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -22,8 +31,12 @@ async function send() {
   if (page.error) return say(page.error, true);
   let note = '';
   if ($('pictures').checked && page.images.length) {
-    const r = await pictures(page);
-    note = ' · 그림 ' + r.done + '개' + (r.skipped ? ', 못 담은 그림 ' + r.skipped + '개' : '');
+    try {
+      const r = await pictures(page);
+      note = ' · 그림 ' + r.done + '개' + (r.skipped ? ', 못 담은 그림 ' + r.skipped + '개' : '');
+    } catch (e) {
+      note = ' · 그림 포함 실패 (' + (e.message || String(e)) + ')';
+    }
   }
   delete page.images;
   say('Urtzi로 보내는 중…');
@@ -34,7 +47,10 @@ async function send() {
     return say(/not found|not registered|Specified native messaging host/i.test(m) ? 'Urtzi 설정 → 크롬 연결에서 "켜기"를 먼저 누르세요' : 'Urtzi에 연결하지 못했습니다: ' + m, true);
   }
   if (!reply || !reply.ok) return say((reply && reply.error) || 'Urtzi가 답하지 않았습니다', true);
-  if (reply.opened === false) return say(reply.error || ('저장했지만 열지 못했습니다 · ' + reply.file), true);
+  if (reply.opened === false) {
+    const saved = reply.file || reply.name;
+    return say((reply.error || '저장했지만 열지 못했습니다.') + (saved ? ' · ' + saved : '') + note, true);
+  }
   say('저장하고 열었습니다' + note + ' — ' + (reply.file || reply.name));
 }
 
