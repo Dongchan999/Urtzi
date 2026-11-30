@@ -1173,6 +1173,33 @@ namespace Urtzi {
                 window.SetPinned(file,true);
                 Require(window.DocsList.Children[0] is System.Windows.Controls.TextBlock && ((System.Windows.Controls.TextBlock)window.DocsList.Children[0]).Text=="고정됨" && listed(),"맨 위에 고정");
                 window.SetPinned(file,false);
+                // 모음 and list names: a collection holds the file (out of the dated list), a list name shows instead
+                Func<string,bool> shows=(text)=>{
+                    Func<System.Windows.DependencyObject,bool> walk=null;
+                    walk=(o)=>{
+                        var tb=o as System.Windows.Controls.TextBlock;
+                        if(tb!=null && tb.Text.Contains(text)) return true;
+                        var panel=o as System.Windows.Controls.Panel;
+                        if(panel!=null) foreach(System.Windows.UIElement c in panel.Children) if(walk(c)) return true;
+                        var cc=o as System.Windows.Controls.ContentControl;
+                        if(cc!=null && cc.Content is System.Windows.DependencyObject) return walk((System.Windows.DependencyObject)cc.Content);
+                        return false;
+                    };
+                    return walk(window.DocsList);
+                };
+                window.AskTextOverride=(t,initial)=>t=="새 모음" ? "시험 모음" : "내가 붙인 이름";
+                var made=window.NewCollection(null);
+                Require(made!=null && shows("시험 모음"),"새 모음");
+                window.MoveDoc(file,made.id);
+                Require(window.Library.Holder(file)!=null && window.Library.Holder(file).id==made.id,"모음으로 옮기기");
+                window.RenameDoc(file);
+                Require(shows("내가 붙인 이름") && Path.GetFileName(file).StartsWith("panes-"),"목록 이름(파일 이름은 그대로)");
+                var inner=window.NewCollection(made.id);
+                Require(inner!=null && inner.parent==made.id,"모음 안의 모음");
+                window.DeleteCollection(made);
+                Require(window.Library.Find(made.id)==null && window.Library.Holder(file)==null && window.Library.Find(inner.id).parent==null,"모음 지우기: 문서와 안의 모음은 위로");
+                window.DeleteCollection(window.Library.Find(inner.id));
+                window.Library.SetName(file,""); window.AskTextOverride=null;
                 // 선택: check it and take it off the list (the file stays)
                 window.SelectDocs(true);
                 Require(window.DocsList.Children.OfType<System.Windows.Controls.CheckBox>().Any(),"선택: 체크 상자");

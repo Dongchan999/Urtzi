@@ -313,6 +313,7 @@ namespace Urtzi {
             var pins=Pinned();
             foreach(var path in docPicked.ToList()) {
                 Recent.Remove(path);
+                try { if(Library.Holder(path)!=null) Library.Move(path,null); } catch(Exception) {}
                 if(pins.Any(p=>String.Equals(p,path,StringComparison.OrdinalIgnoreCase))) SetPinned(path,false);
             }
             status.Text="목록에서 "+docPicked.Count+"개를 뺐습니다. 파일은 그대로입니다.";
@@ -340,36 +341,76 @@ namespace Urtzi {
             string find=(docSearch.Text ?? "").Trim();
             var pinned=Pinned();
             var recent=Recent.Load();
+            var library=Library;
+            Func<string,string,string> titleOf=(path,name)=>library.NameOf(path) ?? DocTitle(path,name);
             Func<string,string,bool> keep=(path,name)=>
                 (docKind=="all" || DocGroup(path)==docKind) &&
-                (find.Length==0 || (name ?? "").IndexOf(find,StringComparison.OrdinalIgnoreCase)>=0 || DocTitle(path,name).IndexOf(find,StringComparison.OrdinalIgnoreCase)>=0);
+                (find.Length==0 || (name ?? "").IndexOf(find,StringComparison.OrdinalIgnoreCase)>=0 || titleOf(path,name).IndexOf(find,StringComparison.OrdinalIgnoreCase)>=0);
             var gone=new List<RecentEntry>();
             int shown=0;
             // The same name from two folders (an example in two versions): add the folder to tell them apart.
             var titles=new Dictionary<string,int>(StringComparer.OrdinalIgnoreCase);
-            foreach(var x in pinned.Select(p=>DocTitle(p,Path.GetFileName(p))).Concat(recent.Where(r=>keep(r.path,r.name)).Select(r=>DocTitle(r.path,r.name)))) {
+            foreach(var x in pinned.Select(p=>titleOf(p,Path.GetFileName(p))).Concat(recent.Where(r=>keep(r.path,r.name)).Select(r=>titleOf(r.path,r.name)))) {
                 int n; titles.TryGetValue(x,out n); titles[x]=n+1;
             }
             Func<string,string,string> shownTitle=(path,name)=>{
-                string t=DocTitle(path,name); int n;
+                string t=titleOf(path,name); int n;
                 return titles.TryGetValue(t,out n) && n>1 ? t+" · "+ShortFolder(path) : t;
             };
             var pins=pinned.Where(p=>keep(p,Path.GetFileName(p))).ToList();
             if(pins.Count>0) {
                 docsList.Children.Add(GroupLabel("고정됨"));
-                foreach(var pinPath in pins) { docsList.Children.Add(DocRow(pinPath,Path.GetFileName(pinPath),shownTitle(pinPath,Path.GetFileName(pinPath)),null,true,!File.Exists(pinPath))); docVisible.Add(pinPath); shown++; }
+                foreach(var pinPath in pins) { docsList.Children.Add(DocRow(pinPath,Path.GetFileName(pinPath),shownTitle(pinPath,Path.GetFileName(pinPath)),null,true,!File.Exists(pinPath),0)); docVisible.Add(pinPath); shown++; }
             }
+            // 모음: collections with their documents (and collections inside them), pinned ones first.
+            var head=new DockPanel {Margin=new Thickness(0,0,0,0)};
+            var make=SmallButton("+ 새 모음"); make.FontSize=11; make.ToolTip="문서를 모아 둘 공간을 만듭니다. 문서는 오른쪽 클릭 → 모음으로 옮기기.";
+            make.Click+=delegate { NewCollection(null); };
+            DockPanel.SetDock(make,Dock.Right); head.Children.Add(make); head.Children.Add(GroupLabel("모음"));
+            docsList.Children.Add(head);
+            Func<DocCollection,int,int> addCollection=null;
+            addCollection=(c,depth)=>{
+                bool open=openCollections.Contains(c.id) || find.Length>0;
+                int inside=0;
+                var kids=new StackPanel();
+                foreach(var k in library.Children(c.id)) {
+                    var holder=new StackPanel();
+                    var saved=docsList; docsList=holder;
+                    int n=addCollection(k,depth+1);
+                    docsList=saved;
+                    if(n>0 || find.Length==0) { kids.Children.Add(holder); inside+=n; }
+                }
+                foreach(var path in c.items) {
+                    string name=Path.GetFileName(path);
+                    if(!keep(path,name)) continue;
+                    kids.Children.Add(DocRow(path,name,shownTitle(path,name),null,pinned.Any(p=>String.Equals(p,path,StringComparison.OrdinalIgnoreCase)),!File.Exists(path),depth+1));
+                    docVisible.Add(path); inside++;
+                }
+                bool named=find.Length>0 && c.name.IndexOf(find,StringComparison.OrdinalIgnoreCase)>=0;
+                if(find.Length>0 && inside==0 && !named) return 0;
+                var toggle=FlatButton((open ? "▾ " : "▸ ")+(c.pinned ? "📌 " : "")+c.name+"  "+library.Count(c.id),12.5,FontWeights.SemiBold);
+                toggle.Margin=new Thickness(depth*12,0,0,1);
+                toggle.ToolTip="누르면 펴고 접습니다. 오른쪽 클릭: 이름 바꾸기, 안에 새 모음, 고정, 지우기";
+                string id=c.id;
+                toggle.Click+=delegate { if(!openCollections.Remove(id)) openCollections.Add(id); RefreshDocList(); };
+                toggle.ContextMenu=CollectionMenu(c);
+                docsList.Children.Add(toggle);
+                if(open) docsList.Children.Add(kids);
+                return Math.Max(inside,named ? 1 : 0);
+            };
+            foreach(var top in library.Children(null)) addCollection(top,0);
+            if(library.Data.collections.Count==0) docsList.Children.Add(Hint("모음이 없습니다. 자주 함께 보는 문서를 \"+ 새 모음\"으로 묶어 두세요."));
             string group=null;
             DateTime today=DateTime.Now;
             foreach(var e in recent) {
-                if(pinned.Any(p=>String.Equals(p,e.path,StringComparison.OrdinalIgnoreCase)) || !keep(e.path,e.name)) continue;
+                if(pinned.Any(p=>String.Equals(p,e.path,StringComparison.OrdinalIgnoreCase)) || library.Holder(e.path)!=null || !keep(e.path,e.name)) continue;
                 bool exists=false;
                 try { exists=File.Exists(e.path); } catch(Exception) {}
                 if(!exists) { gone.Add(e); continue; }
                 if(shown>=200) break;
                 string g=DayGroup(e.opened,today);
                 if(g!=group) { group=g; docsList.Children.Add(GroupLabel(g)); }
-                docsList.Children.Add(DocRow(e.path,e.name,shownTitle(e.path,e.name),e.opened,false,false)); docVisible.Add(e.path); shown++;
+                docsList.Children.Add(DocRow(e.path,e.name,shownTitle(e.path,e.name),e.opened,false,false,0)); docVisible.Add(e.path); shown++;
             }
             if(shown==0 && gone.Count==0) docsList.Children.Add(Hint(find.Length>0 || docKind!="all" ? "맞는 문서가 없습니다." : "아직 연 문서가 없습니다. 문서를 열면 여기에 남습니다."));
             if(gone.Count>0) {
@@ -386,18 +427,18 @@ namespace Urtzi {
             var parts=(Path.GetDirectoryName(path) ?? "").Split(new[]{'\\','/'},StringSplitOptions.RemoveEmptyEntries);
             return String.Join("\\",parts.Skip(Math.Max(0,parts.Length-2)));
         }
-        FrameworkElement DocRow(string path,string name,string title,string opened,bool pinned,bool missing) {
+        FrameworkElement DocRow(string path,string name,string title,string opened,bool pinned,bool missing,int depth) {
             string group=DocGroup(path);
             string kind=group=="web" ? "웹" : group=="board" ? "보드" : group=="sheet" ? "표" : Path.GetExtension(path).TrimStart('.').ToUpperInvariant();
             if(docSelecting) {
                 var box=new CheckBox {Content=new TextBlock {Text=title,TextWrapping=TextWrapping.Wrap,FontSize=12.5},IsChecked=docPicked.Contains(path),
-                    Margin=new Thickness(4,2,0,2),ToolTip=path};
+                    Margin=new Thickness(4+depth*12,2,0,2),ToolTip=path};
                 box.Checked+=delegate { PickDoc(path,true); };
                 box.Unchecked+=delegate { PickDoc(path,false); };
                 return box;
             }
             var b=FlatButton(title,12.5,FontWeights.Normal);
-            b.Margin=new Thickness(0,0,0,1);
+            b.Margin=new Thickness(depth*12,0,0,1);
             if(missing) b.Foreground=Hex("#8a8f8c");
             if(currentPath!=null && String.Equals(currentPath,path,StringComparison.OrdinalIgnoreCase)) b.Background=Hex("#dbe7e2");
             DateTime t;
@@ -408,6 +449,9 @@ namespace Urtzi {
                 ReadFile(path);
             };
             var menu=new ContextMenu();
+            var rename=new MenuItem {Header="목록 이름 바꾸기…"}; rename.Click+=delegate { RenameDoc(path); }; menu.Items.Add(rename);
+            menu.Items.Add(MoveMenu(path));
+            if(Library.Holder(path)!=null) { var outOf=new MenuItem {Header="모음에서 빼기"}; outOf.Click+=delegate { MoveDoc(path,null); }; menu.Items.Add(outOf); }
             var pin=new MenuItem {Header=pinned ? "고정 풀기" : "맨 위에 고정"}; pin.Click+=delegate { SetPinned(path,!pinned); }; menu.Items.Add(pin);
             var reveal=new MenuItem {Header="탐색기에서 보기"};
             reveal.Click+=delegate { if(File.Exists(path) && Confirm==null) Process.Start(new ProcessStartInfo("explorer.exe","/select,\""+path+"\"") {UseShellExecute=false}); };
