@@ -109,10 +109,18 @@
   // ------------------------------------------------------------ Buffer-like values
   // Only what the Urtzi code does with bytes: length, toString('utf8'), and hashing.
   function HostBuffer(text, length, sha, file) { this.__text = text; this.length = length; this.__sha = sha; this.__path = file; }
-  // The raw bytes (font files): read again from the file as base64 and decoded here.
+  // The first n bytes (what kind of file is it?), and all raw bytes (font files, .hwp/.doc
+  // detection): read again from the file as base64 and decoded here.
+  HostBuffer.prototype.head = function (n) {
+    if (!this.__path) throw new Error('these bytes have no file');
+    return decode64(call('readHead', this.__path, String(n)));
+  };
   HostBuffer.prototype.toBytes = function () {
     if (!this.__path) throw new Error('these bytes have no file');
-    var s = call('readBase64', this.__path), map = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+    return decode64(call('readBase64', this.__path));
+  };
+  function decode64(s) {
+    var map = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
     var out = new Uint8Array(Math.floor(s.replace(/=+$/, '').length * 3 / 4)), o = 0, acc = 0, bits = 0;
     for (var i = 0; i < s.length; i++) {
       var v = map.indexOf(s.charAt(i));
@@ -121,7 +129,7 @@
       if (bits >= 8) { bits -= 8; out[o++] = (acc >> bits) & 0xFF; }
     }
     return out;
-  };
+  }
   HostBuffer.prototype.toString = function (enc, start, end) {
     if (start != null || end != null) throw new Error('partial buffers are not supported in Urtzi.exe --mcp');
     return this.__text;

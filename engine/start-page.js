@@ -17,6 +17,7 @@
     svg: { label: 'SVG', color: '#795689', tint: '#f3eef6' },
     jsonl: { label: '연구 보드', color: '#8a6a1f', tint: '#fbf5e6' },
     xlsx: { label: 'Excel', color: '#2f6b3a', tint: '#ecf4ee' },
+    hwpx: { label: '한글', color: '#2b5c8a', tint: '#eaf1f8' },
   };
   const EXAMPLES = [
     { file: 'first-light.html', title: '첫 빛을 읽는 창', note: '기본 기사. 균형 줄바꿈과 평형 카드' },
@@ -27,6 +28,7 @@
     { file: 'table-chart-image.docx', title: 'Word 표·그림·차트', note: '병합 표와 누적 차트' },
     { file: 'research-memory.jsonl', title: '연구 보드', note: 'AI가 제안한 메모를 확정·보류하고 근거로 이동' },
     { file: 'budget.xlsx', title: 'Excel 가계부', note: '셀 서식, 날짜, 병합, 수식 값' },
+    { file: 'meeting.hwpx', title: '한글 회의 보고서', note: '개요 제목, 병합된 표, 각주 · 읽지 못한 부분 표시' },
   ];
   const MAX_RECENT = 24;
 

@@ -18,7 +18,7 @@ namespace Urtzi {
     // history folder (search\), keyed by path, size and time, so a second search is quick;
     // PDFs are extracted a few per search (in the worker process) and the rest next time.
     static class FolderSearch {
-        static readonly string[] Kinds={".html",".htm",".txt",".svg",".xlsx",".docx",".pdf"};
+        static readonly string[] Kinds={".html",".htm",".txt",".md",".svg",".xlsx",".docx",".hwpx",".pdf"};
         const int MaxFiles=4000, MaxDepth=12, MaxPdfPerSearch=5, Around=60;
         const long MaxBytes=30L*1024*1024;
         static readonly object gate=new object();
@@ -82,13 +82,40 @@ namespace Urtzi {
             }
             return b.ToString();
         }
+        // Hangul HWPX: the text runs (<hp:t>) of the sections, in order.
+        static string Hwpx(string path) {
+            var parts=(Dictionary<string,object>)new JavaScriptSerializer {MaxJsonLength=int.MaxValue}.DeserializeObject(SheetFile.PartsJson(path,"Contents/"));
+            var b=new StringBuilder();
+            foreach(var p in parts.Where(p=>Regex.IsMatch(p.Key,@"^Contents/section\d+\.xml$",RegexOptions.IgnoreCase)).OrderBy(p=>Int32.Parse(Regex.Match(p.Key,@"(\d+)\.xml$").Groups[1].Value))) {
+                foreach(Match m in Regex.Matches((string)p.Value,@"<(?:\w+:)?t(?:\s[^>]*)?>([\s\S]*?)</(?:\w+:)?t>")) b.Append(WebUtility.HtmlDecode(Regex.Replace(m.Groups[1].Value,"<[^>]*>"," "))).Append(' ');
+                b.Append('\n');
+            }
+            return b.ToString();
+        }
+        // The extension the bytes call for (a renamed .docx, .xlsx, .hwpx or .pdf is read as what it is).
+        static string RealExt(string path,string ext) {
+            var head=new byte[4];
+            using(var f=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete)) if(f.Read(head,0,4)<4) return ext;
+            if(head[0]==0x25 && head[1]==0x50 && head[2]==0x44 && head[3]==0x46) return ".pdf";
+            if(head[0]!=0x50 || head[1]!=0x4B) return ext==".pdf" || ext==".docx" || ext==".xlsx" || ext==".hwpx" ? null : ext;
+            try {
+                using(var zip=ZipFile.OpenRead(path)) {
+                    if(zip.GetEntry("word/document.xml")!=null) return ".docx";
+                    if(zip.GetEntry("xl/workbook.xml")!=null) return ".xlsx";
+                    if(zip.Entries.Any(e=>Regex.IsMatch(e.FullName,@"^Contents/section\d+\.xml$",RegexOptions.IgnoreCase))) return ".hwpx";
+                }
+            } catch(InvalidDataException) {}
+            return null;   // another kind of zip: nothing to search
+        }
         static string Extract(string path,CancellationToken cancel) {
-            string ext=Path.GetExtension(path).ToLowerInvariant();
+            string ext=RealExt(path,Path.GetExtension(path).ToLowerInvariant());
+            if(ext==null) return "";
+            if(ext==".hwpx") return Hwpx(path);
             if(ext==".docx") return Docx(path);
             if(ext==".xlsx") return Xlsx(path);
             if(ext==".pdf") return PdfWorker.Read(path,cancel);
             byte[] bytes=File.ReadAllBytes(path);
-            if(ext==".txt") { string name; return TextFile.Read(bytes,0,out name); }
+            if(ext==".txt" || ext==".md") { string name; return TextFile.Read(bytes,0,out name); }
             return Html(bytes);
         }
 

@@ -62,6 +62,12 @@ var nativeDocument = (function (engine) {
   // metrics JSON), then measure with it. fontUse('') goes back to Windows' fonts.
   function fontLoad(base64, index) { return JSON.stringify(UrtziFont.parse(UrtziFont.base64(base64), index)); }
   function fontFaces(base64) { return JSON.stringify(UrtziFont.faces(UrtziFont.base64(base64))); }
+  // What a file really is (engine/file-kind.js); the host gathers head bytes and names.
+  function fileKind(infoJson) { var info = JSON.parse(infoJson); info.head = new Uint8Array(info.head || []); return JSON.stringify(UrtziKind.detect(info)); }
+  // A Hangul HWPX document (engine/hwpx-reader.js) from its parts { name: text }.
+  var hwpxSkipped = [];
+  function openHwpx(partsJson, title) { var d = UrtziHwpx.read(JSON.parse(partsJson), { title: title }); hwpxSkipped = d.skipped; return open(d.html); }
+  function hwpxSkippedJson() { return JSON.stringify(hwpxSkipped); }
   function fontWidth(font, text) { return String(measure(font, text)); }
   function fontUse(metricsJson) { widths = new Map(); return UrtziFont.use(metricsJson ? JSON.parse(metricsJson) : null); }
   function openPlan(logText, optsJson) { return open(UrtziPlan.pageHtml(logText, JSON.parse(optsJson || '{}'))); }
@@ -215,5 +221,5 @@ var nativeDocument = (function (engine) {
     }
     return JSON.stringify(tables);
   }
-  return { open, openStart, openSettings, openBoard, openPlan, fontLoad, fontFaces, fontUse, fontWidth, planCall, planCandidates, memoryNote, memoryEvent, memoryWithout, memorySearch, reportCurrent, reportText, webRead, openSheet, sheetCells, openText, openWord, imageSources, accessibleTables, layout, viewport, nearest, scrollTable, step, locate, linkAt };
+  return { open, openStart, openSettings, openBoard, openPlan, fontLoad, fontFaces, fontUse, fontWidth, fileKind, openHwpx, hwpxSkipped: hwpxSkippedJson, planCall, planCandidates, memoryNote, memoryEvent, memoryWithout, memorySearch, reportCurrent, reportText, webRead, openSheet, sheetCells, openText, openWord, imageSources, accessibleTables, layout, viewport, nearest, scrollTable, step, locate, linkAt };
 })(UrtziEngine);

@@ -22,7 +22,8 @@ namespace Urtzi {
                 foreach(var entry in zip.Entries) {
                     string name=entry.FullName.Replace('\\','/');
                     if(!name.StartsWith(prefix,StringComparison.OrdinalIgnoreCase)) continue;
-                    if(!name.EndsWith(".xml",StringComparison.OrdinalIgnoreCase) && !name.EndsWith(".rels",StringComparison.OrdinalIgnoreCase)) continue;
+                    if(!name.EndsWith(".xml",StringComparison.OrdinalIgnoreCase) && !name.EndsWith(".rels",StringComparison.OrdinalIgnoreCase) &&
+                       !name.EndsWith(".hpf",StringComparison.OrdinalIgnoreCase) && name!="mimetype") continue;   // .hpf, mimetype: Hangul HWPX packages
                     total+=entry.Length;
                     if(total>MaxUnpacked) throw new InvalidDataException("통합 문서를 풀면 200MB가 넘습니다.");
                     using(var reader=new StreamReader(entry.Open(),new UTF8Encoding(false),true)) parts[name]=reader.ReadToEnd();

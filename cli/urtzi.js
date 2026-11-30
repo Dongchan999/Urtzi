@@ -109,10 +109,28 @@ function loadMeasure(file, font) {
 
 // ---------------------------------------------------------------- documents
 const LETTER = (() => { try { return new RegExp('\\p{L}', 'u'); } catch (_) { return null; } })();
+// What a file really is, from its bytes (engine/file-kind.js); the name only decides when
+// the bytes do not (a fragment of HTML in an .html file). Kinds Urtzi cannot read come back
+// as an error with a reason a person can act on.
+function kindOf(file, bytes) {
+  const K = require('../engine/file-kind.js');
+  const head = typeof bytes.head === 'function' ? bytes.head(4096) : bytes.subarray(0, 4096);
+  const info = { head, ext: path.extname(file) };
+  if (head[0] === 0x50 && head[1] === 0x4B) {
+    const z = require('./zip.js');
+    try {
+      const all = z.names ? z.names(bytes) : Object.keys(z.parts(bytes, ''));
+      info.zip = all;
+      if (all.includes('mimetype')) info.mimetype = String(z.parts(bytes, 'mimetype').mimetype || '').trim();
+    } catch (_) { info.zip = []; }
+  }
+  if (head[0] === 0xD0 && head[1] === 0xCF) info.cfb = K.cfbNames(typeof bytes.toBytes === 'function' ? bytes.toBytes() : bytes);
+  return K.detect(info);
+}
 function typeOf(name) {
   const ext = path.extname(name).toLowerCase();
-  const type = ext === '.txt' ? 'txt' : ext === '.svg' ? 'svg' : (ext === '.html' || ext === '.htm') ? 'html' : ext === '.xlsx' ? 'xlsx' : null;
-  if (!type) throw usage('unsupported input ' + (ext || name) + ' (html, htm, svg, txt, xlsx; DOCX/PDF need the Windows host)');
+  const type = ext === '.txt' ? 'txt' : ext === '.svg' ? 'svg' : (ext === '.html' || ext === '.htm') ? 'html' : ext === '.xlsx' ? 'xlsx' : ext === '.hwpx' ? 'hwpx' : null;
+  if (!type) throw usage('unsupported input ' + (ext || name) + ' (html, htm, svg, txt, xlsx, hwpx; DOCX/PDF need the Windows host)');
   return type;
 }
 function sourceFromBytes(bytes, type, name) {
@@ -121,15 +139,29 @@ function sourceFromBytes(bytes, type, name) {
   return { file: name, type, bytes: bytes.length, sha256: crypto.createHash('sha256').update(bytes).digest('hex'), text };
 }
 function readSource(file) {
-  const type = typeOf(file);
-  if (type === 'xlsx') return readWorkbook(file);
-  return Object.assign(sourceFromBytes(fs.readFileSync(file), type, file), { origin: 'local-file' });
+  const bytes = fs.readFileSync(file);
+  const k = kindOf(file, bytes);
+  if (!k.readable) throw usage(path.basename(file) + ': ' + k.label + ' — ' + k.reason);
+  if (k.kind === 'docx' || k.kind === 'pdf') throw usage(path.basename(file) + ': ' + k.label + ' needs the Windows app (Urtzi.exe); the command line reads html, svg, txt, xlsx and hwpx');
+  const detected = k.mismatch ? { detected: { kind: k.kind, named: k.named } } : {};
+  if (k.kind === 'xlsx') return Object.assign(readWorkbook(file, bytes), detected);
+  if (k.kind === 'hwpx') return Object.assign(readHwpx(file, bytes), detected);
+  return Object.assign(sourceFromBytes(bytes, k.kind, file), { origin: 'local-file' }, detected);
+}
+// A Hangul HWPX document becomes HTML (engine/hwpx-reader.js, shared with the app); the
+// hash is over the file's bytes; what could not be read is listed in skipped.
+function readHwpx(file, bytes) {
+  const H = require('../engine/hwpx-reader.js');
+  bytes = bytes || fs.readFileSync(file);
+  const doc = H.read(require('./zip.js').parts(bytes, ''), { title: path.basename(file) });
+  return { file, type: 'html', kind: 'hwpx', bytes: bytes.length, sha256: crypto.createHash('sha256').update(bytes).digest('hex'),
+    text: doc.html, hwpx: { title: doc.title, sections: doc.sections, paragraphs: doc.paragraphs, notes: doc.notes }, skipped: doc.skipped, origin: 'local-file' };
 }
 // An Excel workbook becomes an HTML document of tables (engine/sheet-reader.js, shared
 // with the app); the hash is over the file's bytes, and the sheets are kept for cell ranges.
-function readWorkbook(file) {
+function readWorkbook(file, bytes) {
   const S = require('../engine/sheet-reader.js');
-  const bytes = fs.readFileSync(file);
+  bytes = bytes || fs.readFileSync(file);
   const book = S.read(require('./zip.js').parts(bytes, 'xl/'));
   return { file, type: 'html', kind: 'xlsx', bytes: bytes.length, sha256: crypto.createHash('sha256').update(bytes).digest('hex'),
     text: S.toHtml(book, { title: path.basename(file) }), book, origin: 'local-file' };
@@ -223,7 +255,10 @@ function render(src, opts) {
   const out = {
     schema: SCHEMA,
     engine: E.version, cli: CLI_VERSION,
-    source: { name: src.name || path.basename(src.file), type: src.type, bytes: src.bytes, sha256: src.sha256 },
+    source: Object.assign({ name: src.name || path.basename(src.file), type: src.type, bytes: src.bytes, sha256: src.sha256 },
+      src.kind ? { kind: src.kind } : {}, src.detected ? { detected: src.detected } : {},
+      // parts of the document Urtzi could not read (pictures, drawings, …), so nobody assumes they were seen
+      src.skipped && src.skipped.length ? { skipped: src.skipped } : {}),
     provenance: provenanceOf(src),
     viewport: { width, readingWidth: opts.readingWidth || null },
     measure: measure.font ? Object.assign({ kind: measure.kind, exact: true, font: measure.font }, missingGlyphs(measure, plain)) : { kind: measure.kind, exact: measure.kind !== 'approx' },

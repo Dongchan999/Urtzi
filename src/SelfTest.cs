@@ -138,6 +138,7 @@ namespace Urtzi {
             VerifyMcpExe(output);
             VerifyPlan(output);
             VerifyFont(output);
+            VerifyFormats(output);
             string imports="DOCX/PDF fixtures unavailable; import checks skipped.";
             string fixtures=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"tests","fixtures");
             if(Directory.Exists(fixtures)) {
@@ -147,7 +148,7 @@ namespace Urtzi {
                 VerifyPdfWorker(fixtures);
                 imports="PASS: DOCX figures, chart, table scroll, selection and pagination; PDF original pages, page resume, text view, bounded workers and failure handling; search, zoom and reading-position restore.";
             }
-            File.WriteAllText(log,"PASS: native file open; start screen, links, recent list, back/forward; TXT editing and saving in the original encoding; research board decisions and evidence links; settings, Claude Desktop connection, leases and API key; AI chat with attachments, grades, tools, reader worker, static web pages and Excel; schedule, tasks, reminders (once, only confirmed, Windows schedule kept), dates from documents, today on the start screen, folder search; a chosen font file measures and draws (= its own advance widths, also in Urtzi.exe --mcp --font); Urtzi.exe --mcp without Node (same line breaks as Node, sheets, report/resolve, root jail); WPF bitmap; centered reading; width round trip; field columns; Korean drag and copy; Unicode; scroll; incremental solve; viewport; empty document; TXT decoding and literal text."+Environment.NewLine+imports,Encoding.UTF8);
+            File.WriteAllText(log,"PASS: native file open; start screen, links, recent list, back/forward; TXT editing and saving in the original encoding; research board decisions and evidence links; settings, Claude Desktop connection, leases and API key; AI chat with attachments, grades, tools, reader worker, static web pages and Excel; schedule, tasks, reminders (once, only confirmed, Windows schedule kept), dates from documents, today on the start screen, folder search; a chosen font file measures and draws (= its own advance widths, also in Urtzi.exe --mcp --font); file kinds from bytes (renamed files, old .hwp refused with a reason), Hangul HWPX with the parts not read listed; Urtzi.exe --mcp without Node (same line breaks as Node, sheets, report/resolve, root jail); WPF bitmap; centered reading; width round trip; field columns; Korean drag and copy; Unicode; scroll; incremental solve; viewport; empty document; TXT decoding and literal text."+Environment.NewLine+imports,Encoding.UTF8);
         }
         static void VerifyWrap(DocumentView view,Engine engine,FontBook fonts) {
             const string prefix="가나다라마바", tail="끝", address="host/abcdefghijklmno";
@@ -916,6 +917,32 @@ namespace Urtzi {
                 window.FollowLink("urtzi:font-reset");
                 Require(Reader.LoadSettings().font==null && Math.Abs(window.EngineWidth(font,sample)-before)<0.001,"기본 글꼴로 되돌리기");
             } finally { window.PickFontFile=null; var s=Reader.LoadSettings(); if(s.font!=null) { s.font=null; Reader.SaveSettings(s); } window.Close(); }
+        }
+        // Kinds from bytes and Hangul HWPX documents.
+        static void VerifyFormats(string output) {
+            string app=AppDomain.CurrentDomain.BaseDirectory, dir=Path.Combine(output,"formats"); Directory.CreateDirectory(dir);
+            string hwpx=Path.Combine(dir,"회의.hwpx"), renamed=Path.Combine(dir,"회의 사본.txt"), old=Path.Combine(dir,"옛 문서.hwp");
+            File.Copy(Path.Combine(app,"examples","meeting.hwpx"),hwpx); File.Copy(hwpx,renamed);
+            var cfb=new byte[2048]; new byte[]{0xD0,0xCF,0x11,0xE0,0xA1,0xB1,0x1A,0xE1}.CopyTo(cfb,0);
+            Encoding.Unicode.GetBytes("Root Entry").CopyTo(cfb,512); Encoding.Unicode.GetBytes("FileHeader").CopyTo(cfb,640); File.WriteAllBytes(old,cfb);
+            var window=TestReader(null); window.Show();
+            string problem=null; window.OpenProblem=m=>problem=m;
+            try {
+                WaitFor(window,()=>window.OnStartScreen);
+                window.FollowLink(hwpx); WaitFor(window,()=>window.Title=="회의.hwpx · Urtzi");
+                var view=window.TextView; view.SelectAll();
+                Require(view.Selected.Contains("회의 결과 보고") && view.Selected.Contains("합쳐진 칸") && view.Selected.Contains("각주의 내용입니다."),"HWPX 본문·표·각주");
+                Require(!view.Selected.Contains("머리말 글"),"HWPX 머리말은 본문이 아님");
+                Require(window.StatusText.Contains("읽지 못한 부분") && window.StatusText.Contains("그림 1개"),"HWPX 읽지 못한 부분 표시 ("+window.StatusText+")");
+                window.FollowLink(renamed); WaitFor(window,()=>window.Title=="회의 사본.txt · Urtzi");
+                view.SelectAll();
+                Require(view.Selected.Contains("합쳐진 칸") && window.StatusText.Contains("이름은 .txt이지만"),"이름이 바뀐 파일은 내용대로 ("+window.StatusText+")");
+                window.FollowLink(old);
+                WaitFor(window,()=>problem!=null);
+                Require(problem.Contains("옛 한글 문서") && problem.Contains("HWPX"),"옛 .hwp는 이유와 함께 거절 ("+problem+")");
+                var found=FolderSearch.Search(dir,"합쳐진 칸",10,f=>"normal",System.Threading.CancellationToken.None);
+                Require(((object[])found["files"]).Length==2,"폴더 검색에 HWPX");
+            } finally { window.OpenProblem=null; window.Close(); }
         }
         // Urtzi.exe --mcp: the MCP server on Windows' own JavaScript runtime, as Claude Desktop starts it.
         static void VerifyMcpExe(string output) {

@@ -26,6 +26,7 @@ function fakeHost(opts) {
     stat: wrap((f) => { const s = fs.statSync(f); return JSON.stringify({ size: s.size, mtimeMs: s.mtimeMs, file: s.isFile(), dir: s.isDirectory() }); }),
     realpath: wrap((f) => fs.realpathSync(f)),
     readBase64: wrap((f) => fs.readFileSync(f).toString('base64')),
+    readHead: wrap((f, n) => { const b = Buffer.alloc(Number(n)); const fd = fs.openSync(f, 'r'); try { return b.subarray(0, fs.readSync(fd, b, 0, b.length, 0)).toString('base64'); } finally { fs.closeSync(fd); } }),
     listDir: wrap((d) => JSON.stringify(fs.readdirSync(d, { withFileTypes: true }).map((e) => ({ name: e.name, file: e.isFile(), dir: e.isDirectory() })))),
     mkdir: wrap((d) => { fs.mkdirSync(d, { recursive: true }); return ''; }),
     rename: wrap((a, b) => { fs.renameSync(a, b); return ''; }),
@@ -74,6 +75,8 @@ const tick = () => new Promise((r) => setImmediate(r));
   fs.mkdirSync(docs); fs.mkdirSync(mem);
   fs.copyFileSync(path.join(ROOT, 'examples', 'first-light.html'), path.join(docs, 'first-light.html'));
   fs.copyFileSync(path.join(ROOT, 'examples', 'budget.xlsx'), path.join(docs, 'budget.xlsx'));
+  fs.copyFileSync(path.join(ROOT, 'tests', 'fixtures', 'report.hwpx'), path.join(docs, 'report.hwpx'));
+  fs.copyFileSync(path.join(ROOT, 'tests', 'fixtures', 'kinds', 'old.hwp'), path.join(docs, 'old.hwp'));
   const args = ['--root', docs, '--memory', mem];
   const page = '<html><head><title>T</title></head><body><main><h1>회의</h1><p>' + '회의는 2026년 12월 3일입니다. '.repeat(12) + '</p></main></body></html>';
   const web = {
@@ -119,6 +122,12 @@ const tick = () => new Promise((r) => setImmediate(r));
   const rep = (await tool('urtzi_report', { path: 'first-light.html' })).structuredContent;
   assert.equal((await tool('urtzi_resolve', { path: 'first-light.html', address: rep.sentences[0].address })).structuredContent.status, 'exact');
   assert.deepEqual((await tool('urtzi_sheet', { path: 'budget.xlsx', range: 'D5' })).structuredContent.rows, [['944,700원']]);
+  // HWPX through the host's unzip, the same as Node; an old .hwp refused with its reason
+  const hw = (await tool('urtzi_render', { path: 'report.hwpx', includeText: true, maxLines: 10000 })).structuredContent; delete hw.session;
+  const hwCli = JSON.parse(require('child_process').execFileSync(process.execPath, [path.join(ROOT, 'cli', 'urtzi.js'), 'render', path.join(docs, 'report.hwpx')], { encoding: 'utf8' }));
+  assert.equal(hw.source.kind, 'hwpx'); assert.deepEqual(hw.lines, hwCli.lines); assert(hw.text.includes('합쳐진 칸'));
+  const oldHwp = await tool('urtzi_render', { path: 'old.hwp' });
+  assert.equal(oldHwp.isError, true); assert(/HWPX/.test(oldHwp.content[0].text));
   // folder search (readdirSync through the host) and a schedule proposal
   const found = (await tool('urtzi_search', { query: '빛' })).structuredContent;
   assert(found.files.some((f) => f.name === 'first-light.html'), JSON.stringify(found).slice(0, 300));

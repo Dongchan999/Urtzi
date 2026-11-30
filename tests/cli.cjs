@@ -114,7 +114,8 @@ assert.equal(run('resolve', light, hitAddr).text, '쉼표');
 // 8. errors and exit codes
 const code = (...args) => spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8' }).status;
 assert.equal(code('render', path.join(tmp, 'missing.html')), 3);
-assert.equal(code('render', put('x.md', '# x')), 2);
+assert.equal(code('render', put('x.md', '# x')), 0, 'Markdown is read as text (kind from the bytes)');
+assert.equal(code('render', put('x.bin', 'a\u0000b')), 2, 'binary data is refused');
 assert.equal(code('render', light, '--width', '-5'), 2);
 assert.equal(code('query', light), 2);
 assert.equal(code('query', light, '--at', '999999'), 2);

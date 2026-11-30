@@ -109,6 +109,15 @@ namespace Urtzi {
             engine.OpenSettings(json);
             ResetDocument();
         }
+        // Returns what the document has that was not read (pictures, drawings, …) with counts.
+        public List<KeyValuePair<string,int>> OpenHwpx(string partsJson,string title) {
+            engine.OpenHwpx(partsJson,title);
+            ResetDocument();
+            var list=new List<KeyValuePair<string,int>>();
+            foreach(Dictionary<string,object> s in (object[])new System.Web.Script.Serialization.JavaScriptSerializer().DeserializeObject(engine.HwpxSkipped()))
+                list.Add(new KeyValuePair<string,int>((string)s["what"],Convert.ToInt32(s["count"])));
+            return list;
+        }
         public void OpenPlan(string log,string optsJson) {
             engine.OpenPlan(log,optsJson);
             ResetDocument();

@@ -187,6 +187,13 @@ namespace Urtzi {
             });
             Register("realpath",a=>RealPath(a[0]));
             Register("readBase64",a=>Convert.ToBase64String(File.ReadAllBytes(a[0])));
+            Register("readHead",a=>{
+                using(var f=new FileStream(a[0],FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete)) {
+                    var b=new byte[Math.Max(0,Math.Min(65536,int.Parse(a[1])))]; int n=0, k;
+                    while(n<b.Length && (k=f.Read(b,n,b.Length-n))>0) n+=k;
+                    return Convert.ToBase64String(b,0,n);
+                }
+            });
             // Entries of a folder; reparse points (links, junctions) are neither file nor folder, so a walk never follows them.
             Register("listDir",a=>{
                 var list=new List<Dictionary<string,object>>();

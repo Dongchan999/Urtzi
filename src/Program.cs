@@ -120,7 +120,7 @@ namespace Urtzi {
             };
         }
         void Choose() {
-            var dialog=new OpenFileDialog {Filter="읽을 수 있는 문서|*.html;*.htm;*.svg;*.txt;*.docx;*.pdf;*.xlsx;*.jsonl|텍스트 문서|*.txt|Word 문서|*.docx|Excel 통합 문서|*.xlsx|PDF 문서|*.pdf|HTML 문서|*.html;*.htm|SVG 그림|*.svg|연구 보드 기록|*.jsonl"};
+            var dialog=new OpenFileDialog {Filter="읽을 수 있는 문서|*.html;*.htm;*.svg;*.txt;*.md;*.docx;*.pdf;*.xlsx;*.hwpx;*.jsonl|텍스트 문서|*.txt;*.md|Word 문서|*.docx|Excel 통합 문서|*.xlsx|한글 문서(HWPX)|*.hwpx|PDF 문서|*.pdf|HTML 문서|*.html;*.htm|SVG 그림|*.svg|연구 보드 기록|*.jsonl"};
             if(dialog.ShowDialog(this)==true) ReadFile(dialog.FileName);
         }
         void ShowDocument(string content,string name,bool plain=false) {
@@ -157,12 +157,23 @@ namespace Urtzi {
                 SaveReading();
                 var saved=key==historyKey ? position : history.Read(key);
                 var ext=Path.GetExtension(path).ToLowerInvariant();
-                string name=Path.GetFileName(path),content=null,encoding=null;byte[] bytes=null; PdfSheet sheet=null;
+                string name=Path.GetFileName(path),content=null,encoding=null,kindNote=null;byte[] bytes=null; PdfSheet sheet=null;
+                // What the file really is, from its bytes (FileKind.cs, engine/file-kind.js): a renamed file is
+                // read as what it is, and files Urtzi cannot read are refused with a reason.
+                if(ext!=".jsonl") {
+                    var kind=DetectKind(path);
+                    if(!(bool)kind["readable"]) throw new InvalidDataException((string)kind["label"]+" — "+(string)kind["reason"]);
+                    string asExt=ExtOfKind((string)kind["kind"]);
+                    if((bool)kind["mismatch"]) kindNote="이름은 "+ext+"이지만 내용은 "+(string)kind["label"]+"이라 그렇게 읽었습니다.";
+                    if((bool)kind["mismatch"] || Array.IndexOf(KnownExt,ext)<0) ext=asExt;
+                }
+                currentSkipped=null;
                 System.Collections.Generic.List<WordSection> sections=null;
                 if(ext==".txt") {bytes=File.ReadAllBytes(path);content=TextFile.Read(bytes,0,out encoding);}
                 else if(ext==".html" || ext==".htm" || ext==".svg") content=File.ReadAllText(path,new UTF8Encoding(false,true));
                 else if(ext==".jsonl") content=ReadLog(path);
                 else if(ext==".xlsx") content=SheetFile.Parts(path);
+                else if(ext==".hwpx") content=SheetFile.PartsJson(path,"");
                 else if(ext==".docx") {
                     sections=await Task.Run(() => WordText.Read(path));
                     if(!sections.Any(s=>s.paragraphs.Any(p=>!String.IsNullOrWhiteSpace(p.text) || p.visuals!=null || p.cells!=null)))
@@ -181,7 +192,7 @@ namespace Urtzi {
                         }
                         finally { if(extracting==cancel) {pdfTask=null;extracting=null;cancelPdf.Visibility=Visibility.Collapsed;} }
                     }
-                } else throw new InvalidDataException("HTML, HTM, TXT, DOCX, PDF, 연구 보드 기록(JSONL) 파일을 열 수 있습니다.");
+                } else throw new InvalidDataException("HTML, HTM, TXT, DOCX, XLSX, HWPX, PDF, 연구 보드 기록(JSONL) 파일을 열 수 있습니다.");
                 if(request!=openRequest) return;
                 SaveReading();
                 if(key!=historyKey) findBox.Clear();
@@ -196,19 +207,24 @@ namespace Urtzi {
                     else if(bytes!=null) {currentCodePage=0; ShowDecoded(bytes,name,content,encoding);}
                     else if(ext==".jsonl") {view.OpenBoard(content); DocumentOpened("연구 보드 · "+BoardName(path)); status.Text=BoardStatus;}
                     else if(ext==".xlsx") {view.OpenSheet(content,name); DocumentOpened(name); status.Text="Excel 통합 문서　·　수식은 마지막으로 저장된 값　·　AI 대화에서 셀 범위로 물을 수 있음";}
+                    else if(ext==".hwpx") {
+                        currentSkipped=view.OpenHwpx(content,name); DocumentOpened(name);
+                        status.Text="한글 문서(HWPX)"+(currentSkipped.Count>0 ? "　·　읽지 못한 부분: "+String.Join(", ",currentSkipped.Select(s=>s.Key+" "+s.Value+"개")) : "");
+                    }
                     else ShowDocument(content,name,ext==".pdf");
                     view.Restore(saved);
                 }
                 currentPath=path;historyKey=key;position=saved;
                 onStart=false; onSettings=false; onPlan=false; shownResource=null; boardLog=ext==".jsonl" ? path : null; Recent.Add(path); UpdateEditButton();
                 ShowPendingRange(sheet==null);
+                if(kindNote!=null) status.Text=kindNote+"　·　"+status.Text;
                 if(searchAfter) ShowFind();
             }
             catch(OperationCanceledException) { if(request==openRequest) status.Text="추출을 취소했습니다."; }
             catch(Exception e) {
                 if(request!=openRequest) return;
                 status.Text="문서를 열 수 없습니다.";
-                MessageBox.Show(this,e.Message,"문서를 열 수 없습니다");
+                if(OpenProblem!=null) OpenProblem(e.Message); else MessageBox.Show(this,e.Message,"문서를 열 수 없습니다");
             }
         }
     }

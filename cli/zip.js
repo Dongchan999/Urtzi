@@ -32,11 +32,13 @@ function parts(file, prefix) {
   const buf = Buffer.isBuffer(file) ? file : fs.readFileSync(file), out = {};
   let total = 0;
   for (const e of entries(buf)) {
-    if (!e.name.startsWith(prefix) || !/\.(xml|rels)$/i.test(e.name)) continue;
+    if (!e.name.startsWith(prefix) || !/\.(xml|rels|hpf)$|^mimetype$/i.test(e.name)) continue;
     total += e.full;
     if (total > LIMIT) throw new Error('the workbook unpacks to more than 200 MB');
     out[e.name] = read(buf, e).toString('utf8').replace(/^﻿/, '');
   }
   return out;
 }
-module.exports = { parts, entries };
+// Entry names only (what kind of package is this?).
+function names(file) { return entries(Buffer.isBuffer(file) ? file : fs.readFileSync(file)).map((e) => e.name); }
+module.exports = { parts, entries, names };

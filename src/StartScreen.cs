@@ -20,7 +20,7 @@ namespace Urtzi {
         readonly List<string> backStack=new List<string>(), forwardStack=new List<string>();
         bool onStart;
         string shownResource;
-        static readonly string[] Readable={".html",".htm",".svg",".txt",".docx",".pdf",".xlsx",".jsonl"};
+        static readonly string[] Readable={".html",".htm",".svg",".txt",".md",".docx",".pdf",".xlsx",".hwpx",".jsonl"};
 
         internal bool OnStartScreen {get{return onStart;}}
         internal List<RecentEntry> RecentList() {return Recent.Load();}
