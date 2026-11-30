@@ -1,0 +1,12 @@
+Urtzi
+Copyright 2026 Urtzi Engine contributors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Third-party material:
+- tests/fixtures/fonts: small subsets of Noto Sans CJK KR (SIL Open Font License 1.1)
+  and DejaVu Sans (Bitstream Vera / DejaVu license), used only as test fixtures.
+  Their license texts are in tests/fixtures/fonts/LICENSES.txt.
+
+"Urtzi" is the name of this project. The license does not grant permission to use
+the name for modified versions (Apache License 2.0, section 6).
