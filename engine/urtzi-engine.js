@@ -1034,11 +1034,23 @@
           if (k.cs.floatSide) {
             const m=k.cs.margin, width=Math.max(0,Math.min(cw-m[1]-m[3],resolve(k.cs.width,cw) || (k.replaced && k.replaced.w) || cw/2));
             layoutBlock(k,cw,measure,width);
-            let top=originY+cursor+prevMb;
-            for (const f of floats) if (f.side===k.cs.floatSide || cw-width-m[1]-m[3] < f.outerWidth) top=Math.max(top,f.bottom);
-            k.x=innerX+(k.cs.floatSide==='left'?m[3]:cw-width-m[1]); k.y=top-originY+m[0];
-            floats.push({side:k.cs.floatSide,top,bottom:originY+k.y+k.h+m[2],outerWidth:width+m[1]+m[3],
-              edge:originX+k.x+(k.cs.floatSide==='left'?width+m[1]:-m[3])});
+            // Next to the floats already there when it fits (a row of cards), otherwise below
+            // the first one that ends; never above an earlier float.
+            const outer=width+m[1]+m[3], lo=originX+innerX, hi=lo+cw;
+            let top=originY+cursor+prevMb, at=k.cs.floatSide==='left' ? lo : hi-outer;
+            for (const f of floats) top=Math.max(top,f.top);
+            for (let guard=0; guard<500; guard++) {
+              let left=lo, right=hi, next=Infinity;
+              for (const f of floats) if (f.top<=top && top<f.bottom) {
+                if (f.side==='left') left=Math.max(left,f.edge); else right=Math.min(right,f.edge);
+                next=Math.min(next,f.bottom);
+              }
+              if (right-left>=outer-0.5 || next===Infinity) { at=k.cs.floatSide==='left' ? left : right-outer; break; }
+              top=next;
+            }
+            k.x=at-originX+m[3]; k.y=top-originY+m[0];
+            floats.push({side:k.cs.floatSide,top,bottom:originY+k.y+k.h+m[2],outerWidth:outer,
+              edge:k.cs.floatSide==='left' ? at+outer : at});
             continue;
           }
           const mt = k.cs.margin[0];

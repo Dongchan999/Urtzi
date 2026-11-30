@@ -53,6 +53,26 @@ function urtziCapture(maxChars) {
     return out.join(';');
   }
   const seen = new Map();
+  // Cut off by an ancestor that clips (overflow hidden/clip): the other slides of a carousel,
+  // the rest of a clamped list. Chrome does not show them, so they are left out like hidden
+  // elements. Scrollable boxes (overflow auto/scroll) keep their content.
+  const clips = new Map();
+  const clipOf = (el) => {
+    if (!clips.has(el)) {
+      const s = seen.get(el) || getComputedStyle(el);
+      clips.set(el, /hidden|clip/.test(s.overflowX + ' ' + s.overflowY) ? el.getBoundingClientRect() : null);
+    }
+    return clips.get(el);
+  };
+  const clippedOut = (a) => {
+    const r = a.getBoundingClientRect();
+    if (r.width === 0 && r.height === 0) return false;
+    for (let p = a.parentElement, n = 0; p && p !== document.body && p !== document.documentElement && n < 40; p = p.parentElement, n++) {
+      const c = clipOf(p);
+      if (c && c.width > 0 && c.height > 0 && (r.right <= c.left + 1 || r.left >= c.right - 1 || r.bottom <= c.top + 1 || r.top >= c.bottom - 1)) return true;
+    }
+    return false;
+  };
   for (let i = 0; i < copy.length && i < live.length; i++) {
     const a = live[i], b = copy[i];
     if (!document.body.contains(a) && a !== document.body) continue;    // <head>: leave as is
@@ -61,6 +81,7 @@ function urtziCapture(maxChars) {
     // Not shown by Chrome (other themes, closed menus). Content of a closed <details> is kept.
     if (cs.display === 'none' && !(a.closest('details:not([open])') && a.closest('details:not([open])') !== a)) { drop.push(b); continue; }
     if (cs.visibility === 'hidden' && !a.querySelector('*')) { drop.push(b); continue; }
+    if (!a.closest('details:not([open])') && clippedOut(a)) { drop.push(b); continue; }
     const parent = a.parentElement && seen.get(a.parentElement);
     seen.set(a, cs);
     b.setAttribute('style', styleOf(a, cs, parent));

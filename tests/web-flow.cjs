@@ -99,3 +99,14 @@ console.log('PASS inline image, left/right float, single flex row, flex minimum 
   assert(big.some((c) => c.text && c.text.startsWith('SVG 경고')), 'a drawing still says what was not drawn');
   console.log('PASS no warning bars under icons');
 }
+
+// Left floats line up side by side and wrap to the next row when full (card rows, galleries).
+{
+  const cards = paint('<div>' + [1, 2, 3, 4, 5].map((i) => '<div style="float:left;width:140px;margin:0 10px 10px 0"><p style="margin:0">card' + i + '</p></div>').join('') + '</div><p style="margin:0">after</p>', 470);
+  const at = (t) => cards.find((c) => c.text === t);
+  assert.equal(at('card1').y, at('card3').y, 'three fit in a row');
+  assert.equal(at('card2').x, at('card1').x + 150);
+  assert(at('card4').y > at('card1').y && at('card4').x === at('card1').x, 'the fourth starts the next row');
+  assert(at('after').y > at('card4').y, 'the block that contains them grows to hold them');
+  console.log('PASS float rows');
+}
