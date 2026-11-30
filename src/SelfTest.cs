@@ -886,7 +886,10 @@ namespace Urtzi {
                 Require(Directory.GetFiles(Path.Combine(Reader.HistoryFolder,"fonts"),"*.json").Length==1,"글꼴 측정값 캐시");
                 var view=window.TextView; view.SelectAll();
                 Require(view.Selected.Contains("Malgun Gothic") && view.Selected.Contains("malgun.ttf"),"설정 화면에 고른 글꼴");
-                string args=String.Join(" ",((object[])Reader.DesiredServer(Reader.LoadSettings(),"x")["args"]).Select(a=>(string)a));
+                var withFolder=Reader.LoadSettings(); withFolder.documents=output;   // the connection needs a document folder
+                var server=Reader.DesiredServer(withFolder,System.Reflection.Assembly.GetExecutingAssembly().Location);
+                Require(server!=null,"Claude Desktop 연결 설정을 만들 수 없음");
+                string args=String.Join(" ",((object[])server["args"]).Select(a=>(string)a));
                 Require(args.Contains("--font") && args.Contains("malgun.ttf"),"Claude Desktop 연결에 --font");
                 // the AI connection with the same file: font measuring, same file hash
                 string dir=Path.Combine(output,"font-mcp"); Directory.CreateDirectory(dir);
