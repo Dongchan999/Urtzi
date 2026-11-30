@@ -8,7 +8,7 @@
 
 **개인 비서 (0.6.0)**: 일정·할 일·알림, 시작 화면의 ‘오늘’, 문서 속 날짜를 일정 후보로, 문서 폴더 검색. 위쪽 **일정** 버튼(Ctrl+Shift+D). 대화창 AI와 Claude Desktop은 일정을 보고 제안할 수 있지만, 확정은 사람이 하고 확정한 항목만 알림이 옵니다. 알림은 Windows 알림으로 Urtzi를 닫아도 옵니다(처음 한 번 묻고 시작 메뉴 바로가기를 만듦). 자세한 내용은 `docs/PLAN.md`.
 
-배포본은 압축 전체를 새 폴더에 풉니다. 0.5.5부터 AI 연결(MCP)은 Urtzi.exe가 직접 맡습니다(`Urtzi.exe --mcp`). Windows에 들어 있는 JavaScript 실행기(Chakra)로 같은 mcp·cli·engine 파일을 돌리므로 약 100MB였던 Urtzi.Mcp.exe와 빌드 때의 Node.js가 필요 없습니다. 예전에 Claude Desktop에 연결했다면 설정에서 **다시 연결**을 누르세요.
+배포본은 압축 전체를 새 폴더에 풉니다. 0.6.1부터 ZIP에는 미리 빌드한 Urtzi.exe가 없습니다. `Test-Urtzi.cmd`가 Urtzi.exe가 없거나 소스보다 오래됐으면 `build.ps1`로 먼저 빌드합니다(직접 `build.ps1`을 실행해도 됩니다). 오래된 exe로 테스트가 도는 일을 막기 위해서입니다. 0.5.5부터 AI 연결(MCP)은 Urtzi.exe가 직접 맡습니다(`Urtzi.exe --mcp`). Windows에 들어 있는 JavaScript 실행기(Chakra)로 같은 mcp·cli·engine 파일을 돌리므로 약 100MB였던 Urtzi.Mcp.exe와 빌드 때의 Node.js가 필요 없습니다. 예전에 Claude Desktop에 연결했다면 설정에서 **다시 연결**을 누르세요.
 
 **엑셀 읽기**: .xlsx를 열면 시트마다 열 문자·행 번호가 붙은 표로 보입니다(문자열, 숫자 서식, 날짜, 백분율, 병합, 메모, 숨은 시트 표시; 수식은 저장된 값). 대화창 AI는 `read_sheet_cells`로 범위(예: `A3:D5`)를 읽고, 명령줄 `render`·`report`와 MCP `urtzi_sheet`도 같은 읽기 모듈(`engine/sheet-reader.js`)을 씁니다. 시트당 5000행·100열까지 읽습니다.
 
