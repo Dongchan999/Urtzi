@@ -28,6 +28,9 @@ for (const [style, want] of Object.entries(cases)) assert.equal(fillOf(style), w
 assert.equal(colorOf('color:light-dark(#fff,#000)'), '#fff');
 assert.equal(colorOf('color:rgb(255 0 0)'), '#ff0000');
 assert.equal(colorOf('color:var(--nope)'), '#111111', 'an unknown text color keeps the inherited one');
+// a colored table cell fills its whole frame, not only its inside
+const cell = paint('<table><tr><td style="background-color:light-dark(rgb(0,71,160),#000)">지위</td><td>공식</td></tr></table>').filter((c) => c.t === 'rect');
+assert.equal(cell[0].fill, '#0047a0', 'the frame of the colored cell'); assert.equal(cell[cell.length - 1].fill, '#ffffff', 'other cells stay white');
 // <details> and <summary> are blocks: the summary and the content stack instead of overlapping
 const dl = paint('<details><summary>[ 펼치기 · 접기 ]</summary><div>숨은 내용</div></details><p>다음</p>');
 const y = (t) => dl.find((c) => c.t === 'text' && c.text.includes(t)).y;

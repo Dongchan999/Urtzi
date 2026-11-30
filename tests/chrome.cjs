@@ -29,4 +29,6 @@ new (require('vm').Script)(bg, { filename: 'background.js' });   // compiles (no
 assert(bg.includes("const HOST = 'com.urtzi.reader'"));
 assert(!/\bfetch\(|XMLHttpRequest|WebSocket|https?:\/\//.test(bg), 'the extension itself never goes to the network');
 assert(/a\.type !== 'password'/.test(cap), 'password fields are not copied');
+// the page's look travels as Chrome computed it (inline), the site's style files stay behind
+assert(/getComputedStyle\(a\)/.test(cap) && /'style, link\[rel~="stylesheet"\]/.test(cap) && /setAttribute\('open', ''\)/.test(cap));
 console.log('PASS chrome extension: fixed ID = the one Urtzi answers, minimal permissions (picture sites asked one by one), menu path without network, password values left out');

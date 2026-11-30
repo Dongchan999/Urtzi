@@ -1717,7 +1717,8 @@ function skyTop(sk) { let m = 0; for (let i = 0; i < sk.length; i++) if (sk[i].t
       if(g.cards)for(const r of g.cardRects)dl.push(Object.assign({t:'rect',fill:'#f3f6f4',r:4},r,{x:x+r.x,y:y+r.y}));
       for(const c of box.children){
         const from=dl.length;
-        if(!g.cards)dl.push({t:'rect',x:x+c.x-6,y:y+c.y-4,w:c.outerW,h:c.outerH,fill:c.node.tag==='th'?'#edf3ee':'#ffffff',stroke:'#bac8c1',sw:1});
+        // a cell's own background fills its whole frame (the page colored the cell, not just its inside)
+        if(!g.cards)dl.push({t:'rect',x:x+c.x-6,y:y+c.y-4,w:c.outerW,h:c.outerH,fill:c.cs.background||(c.node.tag==='th'?'#edf3ee':'#ffffff'),stroke:'#bac8c1',sw:1});
         if(c.caption)dl.push({t:'text',text:c.caption,font:'400 12px Malgun Gothic',color:'#49665b',x:x+c.x,y:y+c.y-9});
         paintBox(c,x,y,dl,opts);
         if(g.bar)for(let i=from;i<dl.length;i++)Object.assign(dl[i],{table:box.id,range:g.bar.range,clipX:x+g.bar.x,clipW:g.bar.w});
