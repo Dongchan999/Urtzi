@@ -84,10 +84,12 @@
   }
 
   // Local cards for the right pane: date candidates (planner) and key sentences (reader worker).
+  // Only dates still ahead are offered for the schedule: a past date in a document is a fact
+  // (a history article is full of them), not something to be reminded of.
   function cards(plain, report, candidates) {
     var out = [];
     (candidates || []).forEach(function (c, i) {
-      if (!c || !c.from) return;
+      if (!c || !c.from || c.past) return;
       out.push({ kind: 'date', index: i, start: c.from.start, end: c.from.end, title: c.title || '', when: c.start || '',
         quote: c.quote || '' });
     });

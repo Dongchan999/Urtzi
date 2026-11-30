@@ -210,7 +210,7 @@ namespace Urtzi {
             foreach(var card in cards) { card.ui=CardUi(card); cardCanvas.Children.Add(card.ui); card.ui.Measure(new Size(CardsWidth-20,double.PositiveInfinity)); }
             int ai=cards.Count(fromAi=>fromAi.kind=="cite" || (fromAi.kind=="note" && fromAi.by=="ai"));
             cardHint.Text=ai>0 ? "AI가 인용한 자리와 제안한 메모가 그 문단 옆에 있습니다. 제안은 확정을 눌러야 기억이 됩니다."
-                : "이 PC의 읽기 일꾼이 찾은 날짜와 핵심 문장입니다. AI 대화에서 근거를 인용하거나 메모를 제안하면 그 문단 옆에 나타납니다.";
+                : "이 PC의 읽기 일꾼이 찾은 다가오는 날짜와 핵심 문장입니다. AI 대화에서 근거를 인용하거나 메모를 제안하면 그 문단 옆에 나타납니다.";
             PlacePanes();
         }
         static int Rank(SideCard k) { return k.kind=="cite" ? 0 : k.kind=="note" ? 1 : k.kind=="date" ? 2 : 3; }
@@ -220,7 +220,7 @@ namespace Urtzi {
             switch(k.kind) {
                 case "cite": head="AI가 인용한 곳"; back="#e8f0fb"; edge="#9db5d8"; break;
                 case "note": head=k.status=="accepted" ? "확정한 메모 · "+k.title : (k.by=="ai" ? "AI 메모 제안 · " : "메모 제안 · ")+k.title; back=k.status=="accepted" ? "#eef5ec" : "#fff4dc"; edge=k.status=="accepted" ? "#9cc39a" : "#e0b65a"; break;
-                case "date": head="일정 후보 · "+When(k.text)+" (이 PC)"; back="#f1efe8"; edge="#cfc8b4"; break;
+                case "date": head="다가오는 날짜 · "+When(k.text)+" (이 PC)"; back="#f1efe8"; edge="#cfc8b4"; break;
                 default: head="핵심 문장 (이 PC의 읽기 일꾼)"; back="#ffffff"; edge="#d9dedb"; break;
             }
             var stack=new StackPanel();
@@ -234,7 +234,7 @@ namespace Urtzi {
                 var yes=SmallButton("확정"); yes.Click+=delegate { DecideNote(k,true); }; row.Children.Add(yes);
                 var hold=SmallButton("보류"); hold.Click+=delegate { DecideNote(k,false); }; row.Children.Add(hold);
             }
-            if(k.kind=="date") { var add=SmallButton("일정에 넣기"); add.Click+=delegate { AddDateCard(k); }; row.Children.Add(add); }
+            if(k.kind=="date") { var add=SmallButton("일정에 넣기"); add.ToolTip="이 날짜를 내 일정에 넣고 알림을 받습니다. 넣기 전에 제목과 시각을 고칠 수 있습니다."; add.Click+=delegate { AddDateCard(k); }; row.Children.Add(add); }
             if(row.Children.Count>0) stack.Children.Add(row);
             var card=new Border {Child=stack,Background=Hex(back),BorderBrush=Hex(edge),BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(6),
                 Padding=new Thickness(8,6,8,6),Width=CardsWidth-20,Cursor=Cursors.Hand,ToolTip="누르면 문서의 그 자리가 선택됩니다"};

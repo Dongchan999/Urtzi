@@ -40,6 +40,8 @@ assert(date, 'date card');
 assert(plain.slice(date.start, date.end).includes('12월 3일'));
 assert.equal(panes.candidates[date.index].start, date.when);
 assert(panes.cards.some((c) => c.kind === 'key'));
+// Past dates (2004, 2013, 2024 in the text) are facts, not schedule candidates.
+assert(panes.cards.filter((c) => c.kind === 'date').every((c) => c.when >= '2026-12-01'), 'only dates ahead');
 for (let i = 1; i < panes.cards.length; i++) assert(panes.cards[i - 1].start <= panes.cards[i].start);
 
 // Same document, same panes.
