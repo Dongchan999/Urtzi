@@ -189,7 +189,9 @@
     html, body { display: block; }
     div, section, article, header, footer, main, nav, aside, p, ul, ol, h1, h2, h3, h4, h5, h6, blockquote, pre { display: block; }
     li { display: list-item; }
-    head, style, script, title, meta, link { display: none; }
+    details, summary, figure, figcaption, dl, dt, dd, form, fieldset, legend, address, center, hgroup, menu, search { display: block; }
+    dd { margin-left: 40px; }
+    head, style, script, title, meta, link, noscript, template { display: none; }
     img, svg, table { display: block; }
     h1 { font-size: 2em; font-weight: 700; margin: 0.67em 0; }
     h2 { font-size: 1.5em; font-weight: 700; margin: 0.75em 0; }
@@ -203,6 +205,68 @@
     a { color: #2563eb; text-decoration: underline; }
     code { font-family: ui-monospace, Menlo, Consolas, monospace; }
   `, 0);
+
+  /* ---- 색 ---- */
+  // CSS colors to what every host paints the same way: '#rrggbb', 'rgba(r,g,b,a)' or a
+  // color name. light-dark(a, b) is read as its light value a (Urtzi reads light pages);
+  // var(--x, fallback) as its fallback; undefined for anything else (the caller decides).
+  function splitTop(s, sep) {
+    const out = []; let depth = 0, cur = '';
+    for (const ch of s) {
+      if (ch === '(') depth++; else if (ch === ')') depth--;
+      if (depth === 0 && sep.test(ch)) { if (cur.trim()) out.push(cur.trim()); cur = ''; } else cur += ch;
+    }
+    if (cur.trim()) out.push(cur.trim());
+    return out;
+  }
+  const NAMED = new Set('aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet brown burlywood cadetblue chartreuse chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan darkgoldenrod darkgray darkgreen darkgrey darkkhaki darkmagenta darkolivegreen darkorange darkorchid darkred darksalmon darkseagreen darkslateblue darkslategray darkslategrey darkturquoise darkviolet deeppink deepskyblue dimgray dimgrey dodgerblue firebrick floralwhite forestgreen fuchsia gainsboro ghostwhite gold goldenrod gray green greenyellow grey honeydew hotpink indianred indigo ivory khaki lavender lavenderblush lawngreen lemonchiffon lightblue lightcoral lightcyan lightgoldenrodyellow lightgray lightgreen lightgrey lightpink lightsalmon lightseagreen lightskyblue lightslategray lightslategrey lightsteelblue lightyellow lime limegreen linen magenta maroon mediumaquamarine mediumblue mediumorchid mediumpurple mediumseagreen mediumslateblue mediumspringgreen mediumturquoise mediumvioletred midnightblue mintcream mistyrose moccasin navajowhite navy oldlace olive olivedrab orange orangered orchid palegoldenrod palegreen paleturquoise palevioletred papayawhip peachpuff peru pink plum powderblue purple rebeccapurple red rosybrown royalblue saddlebrown salmon sandybrown seagreen seashell sienna silver skyblue slateblue slategray slategrey snow springgreen steelblue tan teal thistle tomato turquoise violet wheat white whitesmoke yellow yellowgreen'.split(' '));
+  const hex2 = (n) => ('0' + Math.max(0, Math.min(255, Math.round(n))).toString(16)).slice(-2);
+  function rgbOut(r, g, b, a) {
+    if (!(a < 1)) return '#' + hex2(r) + hex2(g) + hex2(b);
+    return 'rgba(' + [r, g, b].map((n) => Math.max(0, Math.min(255, Math.round(n)))).join(',') + ',' + Math.max(0, Math.round(a * 1000) / 1000) + ')';
+  }
+  function channel(t, scale) { t = String(t).trim(); return /%$/.test(t) ? parseFloat(t) * scale / 100 : parseFloat(t); }
+  function cssColor(v, current) {
+    if (v == null) return undefined;
+    v = String(v).replace(/!important/i, '').trim();
+    let m;
+    if ((m = /^light-dark\((.*)\)$/i.exec(v))) return cssColor(splitTop(m[1], /,/)[0], current);
+    if ((m = /^var\((.*)\)$/i.exec(v))) { const a = splitTop(m[1], /,/); return a.length > 1 ? cssColor(a.slice(1).join(','), current) : undefined; }
+    if (/^currentcolor$/i.test(v)) return current;
+    if (/^transparent$/i.test(v)) return 'transparent';
+    if ((m = /^rgba?\((.*)\)$/i.exec(v))) {
+      const p = m[1].replace('/', ' / ').split(/[\s,]+/).filter((x) => x && x !== '/');
+      if (p.length < 3 || p.slice(0, 3).some((x) => isNaN(parseFloat(x)))) return undefined;
+      return rgbOut(channel(p[0], 255), channel(p[1], 255), channel(p[2], 255), p[3] !== undefined ? channel(p[3], 1) : 1);
+    }
+    if ((m = /^hsla?\((.*)\)$/i.exec(v))) {
+      const p = m[1].replace('/', ' / ').split(/[\s,]+/).filter((x) => x && x !== '/');
+      if (p.length < 3) return undefined;
+      const h = ((parseFloat(p[0]) % 360) + 360) % 360 / 360, s = parseFloat(p[1]) / 100, l = parseFloat(p[2]) / 100;
+      if ([h, s, l].some(isNaN)) return undefined;
+      const q = l < 0.5 ? l * (1 + s) : l + s - l * s, k = 2 * l - q;
+      const f = (t) => { t = (t + 1) % 1; return t < 1 / 6 ? k + (q - k) * 6 * t : t < 1 / 2 ? q : t < 2 / 3 ? k + (q - k) * (2 / 3 - t) * 6 : k; };
+      return rgbOut(f(h + 1 / 3) * 255, f(h) * 255, f(h - 1 / 3) * 255, p[3] !== undefined ? channel(p[3], 1) : 1);
+    }
+    if ((m = /^#([0-9a-f]{4}|[0-9a-f]{8})$/i.exec(v))) {
+      const x = m[1].length === 4 ? m[1].split('').map((c) => c + c).join('') : m[1];
+      return rgbOut(parseInt(x.slice(0, 2), 16), parseInt(x.slice(2, 4), 16), parseInt(x.slice(4, 6), 16), parseInt(x.slice(6, 8), 16) / 255);
+    }
+    if (/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(v) || NAMED.has(v.toLowerCase())) return v;
+    return undefined;
+  }
+  // The color a background paints: a plain color, or the first color of a gradient
+  // (Urtzi paints flat colors); images and unknown values paint nothing.
+  function backgroundColor(v, current) {
+    if (v == null) return null;
+    for (const tok of splitTop(String(v).replace(/!important/i, ''), /[\s]/)) {
+      const g = /^(?:repeating-)?(?:linear|radial|conic)-gradient\((.*)\)$/i.exec(tok);
+      if (g) { for (const stop of splitTop(g[1], /,/)) { const c = cssColor(splitTop(stop, /\s/)[0], current); if (c !== undefined) return c === 'transparent' ? null : c; } continue; }
+      const c = cssColor(tok, current);
+      if (c !== undefined) return c === 'transparent' ? null : c;
+    }
+    return null;
+  }
 
   /* ---- 값 해석 ---- */
   function len(v, em) {
@@ -271,7 +335,7 @@
 
     const cs = Object.assign({}, parentCs ? pick(parentCs, INHERITED) : ROOT_STYLE);
     const parentFs = parentCs ? parentCs.fontSize : 16;
-    if (props.color) cs.color = props.color;
+    if (props.color) { const c = cssColor(props.color, cs.color); if (c !== undefined) cs.color = c; }
     if (props['font-family']) cs.fontFamily = props['font-family'];
     if (props['font-weight']) cs.fontWeight = props['font-weight'] === 'bold' ? '700' : props['font-weight'];
     if (props['font-style']) cs.fontStyle = props['font-style'];
@@ -294,9 +358,9 @@
     for (const [k, i] of [['margin-top', 0], ['margin-right', 1], ['margin-bottom', 2], ['margin-left', 3]]) if (props[k]) cs.margin[i] = px(len(props[k], em), 0);
     for (const [k, i] of [['padding-top', 0], ['padding-right', 1], ['padding-bottom', 2], ['padding-left', 3]]) if (props[k]) cs.padding[i] = px(len(props[k], em), 0);
     cs.borderWidth = props['border-width'] ? px(len(props['border-width'], em), 0) : 0;
-    cs.borderColor = props['border-color'] || '#000';
+    cs.borderColor = props['border-color'] ? (cssColor(props['border-color'], cs.color) || cs.color || '#000') : '#000';
     cs.radius = props['border-radius'] ? px(len(props['border-radius'], em), 0) : 0;
-    cs.background = props.background || props['background-color'] || null;
+    cs.background = backgroundColor(props['background-color'] !== undefined && props.background === undefined ? props['background-color'] : props.background !== undefined ? props.background : props['background-color'], cs.color);
     cs.textDecoration = props['text-decoration'] || (parentCs && parentCs.textDecoration) || 'none';
     cs.width = props.width !== undefined ? len(props.width, em) : null;
     cs.minWidth = props['min-width'] !== undefined ? len(props['min-width'], em) : null;

@@ -975,6 +975,7 @@ namespace Urtzi {
                 Require(other.Count==1 && other[0]=="exit:3","다른 확장에는 답하지 않음 ("+String.Join(" | ",other)+")");
                 window.FollowLink(file); WaitFor(window,()=>window.Title==Path.GetFileName(file)+" · Urtzi");
                 view.SelectAll(); Require(view.Selected.Contains("그려진 본문"),"저장한 페이지 열기");
+                Require(window.StatusText.Contains("저장 위치: "+file),"보낸 페이지의 저장 위치 표시 ("+window.StatusText+")");
                 window.GoBack();
                 window.FollowLink("urtzi:chrome-on");
                 var on=ChromeHost.RegisteredFor(exe);

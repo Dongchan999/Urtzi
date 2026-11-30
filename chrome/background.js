@@ -36,7 +36,7 @@ async function send(tab) {
       mark(tab.id, '!', reply.error || ('저장했지만 열지 못했습니다 · ' + reply.name));
       return;
     }
-    mark(tab.id, '✓', '저장하고 열었습니다 — ' + reply.name);
+    mark(tab.id, '✓', '저장하고 열었습니다 — ' + (reply.file || reply.name));
   } catch (e) {
     mark(tab.id, '!', String((e && e.message) || e));
   }

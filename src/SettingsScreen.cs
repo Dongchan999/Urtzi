@@ -358,7 +358,7 @@ namespace Urtzi {
                         break;
                     }
                     case "plan": Record(); planCands=null; planCandFile=null; ShowPlan(); return;
-                    case "chrome-on": case "chrome-off": case "chrome-folder": {
+                    case "chrome-on": case "chrome-off": case "chrome-folder": case "chrome-saved": {
                         string said=ChromeAction(action);
                         if(said==null) return;
                         ShowSettings(); status.Text=said; return;

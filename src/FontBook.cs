@@ -48,8 +48,8 @@ namespace Urtzi {
                     var a=value.Substring(5,value.Length-6).Split(',');
                     b=new SolidColorBrush(System.Windows.Media.Color.FromArgb((byte)(255*double.Parse(a[3],CultureInfo.InvariantCulture)),byte.Parse(a[0]),byte.Parse(a[1]),byte.Parse(a[2])));
                 } else b=(Brush)new BrushConverter().ConvertFromInvariantString(value);
-            } catch { b=Brushes.Black; }
-            if(b.CanFreeze) b.Freeze(); colors[value]=b; return b;
+            } catch { b=null; }   // a color Windows cannot read paints nothing (text falls back to black in Run)
+            if(b!=null && b.CanFreeze) b.Freeze(); colors[value]=b; return b;
         }
         public FormattedText Run(string font,string text,string color) {
             string key=font+"\0"+color+"\0"+text;

@@ -97,6 +97,7 @@ namespace Urtzi {
             PreviewKeyDown+=delegate(object sender,KeyEventArgs e) {
                 if(e.Key==Key.A && Keyboard.Modifiers==(ModifierKeys.Control|ModifierKeys.Shift)) {ToggleChat(); e.Handled=true; return;}
                 if(e.Key==Key.D && Keyboard.Modifiers==(ModifierKeys.Control|ModifierKeys.Shift)) {GoPlan(); e.Handled=true; return;}
+                if(e.Key==Key.E && Keyboard.Modifiers==(ModifierKeys.Control|ModifierKeys.Shift)) {RevealOpenFile(); e.Handled=true; return;}
                 // Typing in the chat box: reader shortcuts (Ctrl+A, arrows, Alt+←) stay out of the way.
                 if(ChatFocused) return;
                 if(HistoryKey(e)) return;
@@ -218,6 +219,9 @@ namespace Urtzi {
                 onStart=false; onSettings=false; onPlan=false; shownResource=null; boardLog=ext==".jsonl" ? path : null; Recent.Add(path); UpdateEditButton();
                 ShowPendingRange(sheet==null);
                 if(kindNote!=null) status.Text=kindNote+"　·　"+status.Text;
+                // A page sent from Chrome lives in the document folder; say where, so it can be found again.
+                if(String.Equals(Path.GetFileName(Path.GetDirectoryName(path)),ChromeHost.Folder,StringComparison.Ordinal))
+                    status.Text="크롬에서 보낸 페이지 · 저장 위치: "+path+"　·　Ctrl+Shift+E 탐색기에서 보기";
                 if(searchAfter) ShowFind();
             }
             catch(OperationCanceledException) { if(request==openRequest) status.Text="추출을 취소했습니다."; }

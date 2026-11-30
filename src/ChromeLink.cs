@@ -11,12 +11,26 @@ namespace Urtzi {
         internal static string ChromeManifestOverride;
         static string ChromeManifest {get{return ChromeManifestOverride ?? ChromeHost.ManifestPath;}}
         static string ExePath {get{return System.Reflection.Assembly.GetExecutingAssembly().Location;}}
+        // Ctrl+Shift+E: the open document in Explorer, selected.
+        internal void RevealOpenFile() {
+            if(currentPath==null || !File.Exists(currentPath)) { status.Text="파일로 열린 문서가 없습니다."; return; }
+            if(Confirm==null) Process.Start(new ProcessStartInfo("explorer.exe","/select,\""+currentPath+"\"") {UseShellExecute=false});
+            status.Text="탐색기에서 보기: "+currentPath;
+        }
         Dictionary<string,object> ChromeInfo() {
             var on=ChromeHost.RegisteredFor(ExePath);
             return new Dictionary<string,object>{{"browsers",on.ToArray()},{"id",ChromeHost.ExtensionId},{"folder",Path.Combine(AppFolder,"chrome")},
                 {"saveTo",String.IsNullOrEmpty(LoadSettings().documents) ? null : Path.Combine(LoadSettings().documents,ChromeHost.Folder)}};
         }
         string ChromeAction(string action) {
+            if(action=="chrome-saved") {
+                string docs=LoadSettings().documents;
+                if(String.IsNullOrEmpty(docs)) return "문서 폴더를 먼저 정하세요.";
+                string saved=Path.Combine(docs,ChromeHost.Folder);
+                Directory.CreateDirectory(saved);
+                if(Confirm==null) Process.Start(new ProcessStartInfo("explorer.exe","\""+saved+"\"") {UseShellExecute=false});
+                return "보낸 페이지 폴더: "+saved;
+            }
             if(action=="chrome-folder") {
                 string folder=Path.Combine(AppFolder,"chrome");
                 if(!Directory.Exists(folder)) return "확장 폴더가 없습니다: "+folder;

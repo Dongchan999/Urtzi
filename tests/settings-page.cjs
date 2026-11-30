@@ -76,7 +76,7 @@ assert(/urtzi:font-reset/.test(fontPage) && fontPage.includes('&lt;x&gt;') && !f
 assert(/urtzi:font-pick/.test(S.html({ claude: {} })) && !/urtzi:font-reset/.test(S.html({ claude: {} })));
 // chrome connection: on/off links, where pages go, the extension's ID
 const chromeOn = S.html({ claude: {}, chrome: { browsers: ['Chrome', 'Edge'], id: 'idimg', saveTo: 'C:/d/웹에서 보낸 페이지' } });
-assert(/urtzi:chrome-off/.test(chromeOn) && !/urtzi:chrome-on/.test(chromeOn) && /Chrome, Edge/.test(chromeOn) && /urtzi:chrome-folder/.test(chromeOn));
+assert(/urtzi:chrome-off/.test(chromeOn) && !/urtzi:chrome-on/.test(chromeOn) && /Chrome, Edge/.test(chromeOn) && /urtzi:chrome-folder/.test(chromeOn) && /urtzi:chrome-saved/.test(chromeOn));
 const chromeOff = S.html({ claude: {}, chrome: { browsers: [], id: 'x' } });
 assert(/urtzi:chrome-on/.test(chromeOff) && /먼저 문서 폴더를 정하세요/.test(chromeOff));
 console.log('PASS settings page states, links, escaping, lease times, bridge layout and links, start page link, font choice, chrome connection');
