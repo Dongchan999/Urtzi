@@ -368,15 +368,15 @@ namespace Urtzi {
                 Dictionary<string,object> data;
                 if(System.Net.ServicePointManager.SecurityProtocol!=(System.Net.SecurityProtocolType)0)
                     System.Net.ServicePointManager.SecurityProtocol|=System.Net.SecurityProtocolType.Tls12;
-                using(var req=new HttpRequestMessage(HttpMethod.Post,url)) {
+                string text=json.Serialize(payload);
+                var sent=await SendWithRetry(client,()=>{
+                    var req=new HttpRequestMessage(HttpMethod.Post,url);
                     req.Headers.Add("x-goog-api-key",key);
-                    req.Content=new StringContent(json.Serialize(payload),Encoding.UTF8,"application/json");
-                    using(var response=await client.SendAsync(req,cancel)) {
-                        string body=await response.Content.ReadAsStringAsync();
-                        if(!response.IsSuccessStatusCode) throw new IOException("Gemini HTTP "+(int)response.StatusCode+" · "+ApiError(body));
-                        data=(Dictionary<string,object>)json.DeserializeObject(body);
-                    }
-                }
+                    req.Content=new StringContent(text,Encoding.UTF8,"application/json");
+                    return req;
+                },cancel);
+                if(sent.Key<200 || sent.Key>=300) throw new IOException("Gemini HTTP "+sent.Key+" · "+ApiError(sent.Value)+Busy(sent.Key));
+                data=(Dictionary<string,object>)json.DeserializeObject(sent.Value);
                 var candidates=data.ContainsKey("candidates") ? data["candidates"] as object[] : null;
                 if(candidates==null || candidates.Length==0) throw new IOException("Gemini가 답변 후보를 반환하지 않았습니다.");
                 var candidate=(Dictionary<string,object>)candidates[0];
@@ -414,15 +414,33 @@ namespace Urtzi {
         static async Task<Dictionary<string,object>> Post(HttpClient client,JavaScriptSerializer json,bool openai,string key,Dictionary<string,object> payload,CancellationToken cancel,string provider) {
             if(System.Net.ServicePointManager.SecurityProtocol!=(System.Net.SecurityProtocolType)0)
                 System.Net.ServicePointManager.SecurityProtocol|=System.Net.SecurityProtocolType.Tls12;
-            using(var req=new HttpRequestMessage(HttpMethod.Post,openai ? "https://api.openai.com/v1/responses" : "https://api.anthropic.com/v1/messages")) {
+            string text=json.Serialize(payload);
+            var sent=await SendWithRetry(client,()=>{
+                var req=new HttpRequestMessage(HttpMethod.Post,openai ? "https://api.openai.com/v1/responses" : "https://api.anthropic.com/v1/messages");
                 if(openai) req.Headers.Authorization=new AuthenticationHeaderValue("Bearer",key);
                 else {req.Headers.Add("x-api-key",key); req.Headers.Add("anthropic-version","2023-06-01");}
-                req.Content=new StringContent(json.Serialize(payload),Encoding.UTF8,"application/json");
+                req.Content=new StringContent(text,Encoding.UTF8,"application/json");
+                return req;
+            },cancel);
+            if(sent.Key<200 || sent.Key>=300) throw new IOException(provider+" HTTP "+sent.Key+" · "+ApiError(sent.Value)+Busy(sent.Key));
+            return (Dictionary<string,object>)json.DeserializeObject(sent.Value);
+        }
+        // Busy or briefly failing servers (429, 500, 502, 503, 504, Anthropic's 529): try again
+        // twice, after 2 and 6 seconds (or the server's Retry-After, up to 20 seconds).
+        internal static int[] RetryDelays={2000,6000};
+        static bool Transient(int status) { return status==429 || status==500 || status==502 || status==503 || status==504 || status==529; }
+        static string Busy(int status) { return Transient(status) ? " (잠시 뒤 다시 보내 보세요. 두 번 더 시도했습니다)" : ""; }
+        static async Task<KeyValuePair<int,string>> SendWithRetry(HttpClient client,Func<HttpRequestMessage> make,CancellationToken cancel) {
+            for(int attempt=0;;attempt++) {
+                int status; string body; TimeSpan? wait=null;
+                using(var req=make())
                 using(var response=await client.SendAsync(req,cancel)) {
-                    string body=await response.Content.ReadAsStringAsync();
-                    if(!response.IsSuccessStatusCode) throw new IOException(provider+" HTTP "+(int)response.StatusCode+" · "+ApiError(body));
-                    return (Dictionary<string,object>)json.DeserializeObject(body);
+                    status=(int)response.StatusCode; body=await response.Content.ReadAsStringAsync();
+                    if(response.Headers.RetryAfter!=null && response.Headers.RetryAfter.Delta.HasValue) wait=response.Headers.RetryAfter.Delta.Value;
                 }
+                if(!Transient(status) || attempt>=RetryDelays.Length) return new KeyValuePair<int,string>(status,body);
+                int ms=wait.HasValue ? (int)Math.Min(20000,Math.Max(0,wait.Value.TotalMilliseconds)) : RetryDelays[attempt];
+                await Task.Delay(ms,cancel);
             }
         }
 
