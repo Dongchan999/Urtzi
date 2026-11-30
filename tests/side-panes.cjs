@@ -69,3 +69,14 @@ console.log('PASS side panes: outline, topics across sections, date and key-sent
   assert.deepEqual(mine.map((n) => [n.id, n.status, n.start]), [['n1', 'proposed', 10], ['n3', 'accepted', 30]]);
   console.log('PASS memory notes for the open file');
 }
+
+const longHeading = 'a'.repeat(78) + '😀' + 'long';
+const shortened = ctx.UrtziSide.panes('', [{text:longHeading,level:1,start:0,end:longHeading.length}], {}, []).outline[0];
+assert.equal(shortened.text, 'a'.repeat(78) + '…');
+const codeTopics = ctx.UrtziSide.topics('constructor constructor paragraph one\nconstructor constructor paragraph two', []);
+assert(codeTopics[0].words.includes('constructor'));
+
+const inlinePlain = nd.open('<h1>Page</h1><div><h2 style="display:inline">First <b>section</b></h2> [edit]</div><h2>Next</h2>');
+const inlineOutline = JSON.parse(nd.sidePanes('2026-12-01')).outline;
+assert.deepEqual(inlineOutline.map(h=>h.text), ['Page','First section','Next']);
+assert.equal(inlinePlain.slice(inlineOutline[1].start,inlineOutline[1].end),'First section');

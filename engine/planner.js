@@ -281,20 +281,34 @@
   function candidates(report, t, today) {
     var out = [], seen = {};
     var dates = (report && report.dates) || [];
-    dates.forEach(function (d) {
-      var day = null;
-      if (d.iso && /^\d{4}-\d{2}-\d{2}$/.test(d.iso)) day = d.iso;
-      else if (!d.iso) { var p = parseWhen(d.text, today); if (p) day = dateOf(p); }
+    function dayOf(d) {
+      if (d.iso) return /^\d{4}-\d{2}-\d{2}$/.test(d.iso) ? d.iso : null;
+      var parsed = parseWhen(d.text, today);
+      return parsed ? dateOf(parsed) : null;
+    }
+    dates = dates.slice().sort(function (a,b) { return a.start-b.start; });
+    var days = dates.map(dayOf);
+    dates.forEach(function (d, i) {
+      var day = days[i];
       if (!day) return;
       var s = sentenceAround(t, d.start, d.end), start = day;
       // a time in the same sentence: "오후 3시", "15:00"
+      var fromTime = s.start, untilTime = s.end;
+      for (var k=0; k<dates.length; k++) {
+        if (!days[k] || k===i || dates[k].start<s.start || dates[k].start>=s.end) continue;
+        if (k<i) fromTime=d.end;
+        else { untilTime=dates[k].start; break; }
+      }
       dates.forEach(function (x) {
-        if (x === d || x.start < s.start || x.end > s.end || timeOf(start)) return;
+        if (x === d || x.start < fromTime || x.end > untilTime || timeOf(start)) return;
         var p = parseWhen(day + ' ' + x.text.replace(/\s+/g, ' ').trim());
         if (p && timeOf(p)) start = p;
       });
-      if (seen[start]) return;
-      seen[start] = true;
+      var key = start + '/' + s.start + '/' + s.end;
+      if (seen[key]) return;
+      seen[key] = true;
+      // Keep the detected date inside a long sentence's saved evidence.
+      if (d.end > s.start + 1000) s.start = Math.max(s.start, d.end - 1000);
       var quote = t.slice(s.start, Math.min(s.end, s.start + 1000)), title = quote.replace(/\s+/g, ' ');
       if (title.length > 80) title = title.slice(0, 79) + '…';
       out.push({ start: start, title: title, quote: quote, from: { start: s.start, end: s.start + quote.length }, date: { start: d.start, end: d.end, text: d.text },

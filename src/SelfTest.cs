@@ -1117,6 +1117,12 @@ namespace Urtzi {
         }
         // Side panes: outline and topics on the left, the AI's column of cards on the right.
         static void VerifyPanes(string output) {
+            string afterPeriod="First sentence. 〔1-4〕 The next sentence.";
+            Require(Reader.CiteSentence(afterPeriod,afterPeriod.IndexOf('〔'))=="First sentence.","citation after sentence punctuation");
+            Require(DocumentView.EvidenceStart("cut quote",40,45,"quote")==4,"moved quotation in shortened document");
+            Require(DocumentView.EvidenceStart("same same",20,24,"same")==-1,"ambiguous quotation");
+            Require(DocumentView.EvidenceStart("same same",5,9,"same")==5,"exact duplicate at recorded offset");
+            Require(DocumentView.EvidenceStart("aaaa",8,11,"aaa")==-1,"overlapping quotations");
             string file=Path.Combine(output,"panes-"+Guid.NewGuid().ToString("N").Substring(0,8)+".html");
             var body=new StringBuilder("<h1>대한민국</h1><h2>역사</h2><p>고구려 고분군은 2004년 유네스코 세계유산위원회에서 세계유산으로 공식 등재되었다.</p>");
             for(int i=0;i<30;i++) body.Append("<p>채움 문단 "+i+"번은 길이를 늘리려고 넣었다.</p>");

@@ -83,6 +83,14 @@ const cand = P.candidates(R.report(text), text, T);
 assert.deepEqual(cand.map((c) => c.start), ['2025-11-05', '2026-12-01', '2026-12-03T15:00']);
 assert.equal(cand[2].title, '다음 회의는 2026년 12월 3일 오후 3시에 본관 2층에서 열립니다.');
 assert.equal(text.slice(cand[2].from.start, cand[2].from.end), cand[2].title);
+const twoEvents = '접수는 2026년 12월 3일입니다. 면담도 2026년 12월 3일입니다.';
+assert.equal(P.candidates(R.report(twoEvents), twoEvents, T).length, 2);
+const twoTimes = '접수는 2026년 12월 3일 오전 9시, 면담은 2026년 12월 4일 오후 3시입니다.';
+assert.deepEqual(P.candidates(R.report(twoTimes), twoTimes, T).map(c=>c.start), ['2026-12-03T09:00','2026-12-04T15:00']);
+const longText = '안내 '.repeat(400) + '마감은 2026년 12월 3일입니다.';
+const longCandidate = P.candidates(R.report(longText), longText, T)[0];
+assert(longCandidate.quote.includes('2026년 12월 3일'));
+assert.equal(longCandidate.quote,longText.slice(longCandidate.from.start,longCandidate.from.end));
 assert.equal(cand[0].past, true);
 
 // 5. pages: escaped, deterministic, links only urtzi:plan*

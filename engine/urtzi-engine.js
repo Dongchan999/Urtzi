@@ -585,9 +585,9 @@
       }
       run = [];
     };
-    const visit = (n, cs) => {
+    const visit = (n, cs, inlineHeading) => {
       for (const ch of n.children) {
-        if (ch.type === 'text') { run.push({ text: ch.text, cs }); continue; }
+        if (ch.type === 'text') { const fragment={text:ch.text, cs}; if(inlineHeading) fragment.inlineHeading=inlineHeading; run.push(fragment); continue; }
         const ccs = ch.cs;
         if (ccs.display === 'none') continue;
         if (ch.tag === 'br') { run.push({ br: true, cs: ccs }); continue; }
@@ -595,7 +595,7 @@
           flush(); box.children.push(makeBox(ch));
         } else if (ch.tag==='img' && /^(inline|inline-block)$/.test(ccs.display)) {
           run.push({picture:makeBox(ch), text:'', cs:ccs});
-        } else if (ccs.display === 'inline') visit(ch, ccs);
+        } else if (ccs.display === 'inline') visit(ch, ccs, /^h[1-6]$/.test(ch.tag) ? {level:Number(ch.tag.charAt(1))} : inlineHeading);
         else { flush(); box.children.push(makeBox(ch)); }
       }
     };

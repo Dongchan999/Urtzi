@@ -160,6 +160,24 @@
       }
       if (e > s) out.push({ level: Number(tag.charAt(1)), text: doc.plainText.slice(s, e).replace(/\s+/g, ' '), start: s, end: e });
     }
+    // Inline headings share their parent's text box with surrounding text.
+    var ranges = new Map();
+    boxes.forEach(function (box) {
+      (box.inlines || []).forEach(function (run) {
+        if (!run.inlineHeading || run.offset == null || !run.text) return;
+        var range = ranges.get(run.inlineHeading);
+        if (!range) {
+          range = {level:run.inlineHeading.level, start:run.offset, end:run.offset};
+          ranges.set(run.inlineHeading, range);
+        }
+        range.end = Math.max(range.end, run.offset + run.text.length);
+      });
+    });
+    ranges.forEach(function (range) {
+      range.text = doc.plainText.slice(range.start, range.end).replace(/\s+/g, ' ');
+      out.push(range);
+    });
+    out.sort(function (a, b) { return a.start - b.start; });
     return out;
   }
 

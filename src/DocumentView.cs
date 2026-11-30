@@ -141,15 +141,19 @@ namespace Urtzi {
         }
         // Select a source range and bring it into view. The range is used when it still
         // holds the quote; otherwise the quote is searched for (the file may have changed).
+        internal static int EvidenceStart(string text,int start,int end,string quote) {
+            if(start>=0 && end>=start && end<=text.Length &&
+               (String.IsNullOrEmpty(quote) || (end-start==quote.Length && String.CompareOrdinal(text,start,quote,0,quote.Length)==0)))
+                return start;
+            if(String.IsNullOrEmpty(quote)) return -1;
+            int found=text.IndexOf(quote,StringComparison.Ordinal);
+            if(found<0 || text.IndexOf(quote,found+1,StringComparison.Ordinal)>=0) return -1;
+            return found;
+        }
         public bool ShowRange(int start,int end,string quote) {
-            string text=engine.Plain ?? "";
-            int index=-1,length=0;
-            if(start>=0 && end>=start && end<=text.Length && (String.IsNullOrEmpty(quote) || String.CompareOrdinal(text.Substring(start,end-start),quote)==0)) {
-                index=start; length=end-start;
-            } else if(!String.IsNullOrEmpty(quote)) {
-                index=text.IndexOf(quote,StringComparison.Ordinal); length=quote.Length;
-            }
+            int index=EvidenceStart(engine.Plain ?? "",start,end,quote);
             if(index<0) return false;
+            int length=String.IsNullOrEmpty(quote) ? end-start : quote.Length;
             searchTerm=null; match=-1; anchor=index; caret=index+length;
             double y=engine.Locate(index,true);
             if(y>=0) {

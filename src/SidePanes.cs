@@ -59,7 +59,11 @@ namespace Urtzi {
         void InitPanes(DockPanel frame,DockPanel tools) {
             panesButton=Tool("곁 칸",delegate { panesWanted=!panesWanted; FitPanes(); });
             panesButton.ToolTip="왼쪽 목차·주제와 오른쪽 AI 칸 보이기/숨기기 (Ctrl+Shift+L)";
-            DockPanel.SetDock(panesButton,Dock.Right); tools.Children.Add(panesButton);
+            DockPanel.SetDock(panesButton,Dock.Right);
+            // Before the file name, which is the toolbar's last (filling) child; added after it, the
+            // button itself would fill the whole bar.
+            int fill=tools.Children.IndexOf(label);
+            if(fill>=0) tools.Children.Insert(fill,panesButton); else tools.Children.Add(panesButton);
 
             var left=new DockPanel {Width=LeftWidth,Background=Hex("#f3f5f2"),LastChildFill=true};
             leftEdge=new Border {BorderBrush=Hex("#c9d2ce"),BorderThickness=new Thickness(0,0,1,0),Child=left,Visibility=Visibility.Collapsed};
@@ -193,8 +197,13 @@ namespace Urtzi {
                 } catch(Exception e) { status.Text="메모 기록을 읽을 수 없습니다: "+e.Message; }
             }
             List<SideCard> cites;
-            if(panesFile!=null && aiCites.TryGetValue(panesFile,out cites)) cards.AddRange(cites);
+            if(panesFile!=null && aiCites.TryGetValue(panesFile,out cites)) cards.AddRange(cites.Select(c=>new SideCard {kind=c.kind,by=c.by,start=c.start,end=c.end,quote=c.quote,text=c.text}));
             string plain=engine.Plain ?? "";
+            foreach(var card in cards) {
+                if((card.kind!="note" && card.kind!="cite") || String.IsNullOrEmpty(card.quote)) continue;
+                int start=DocumentView.EvidenceStart(plain,card.start,card.end,card.quote);
+                if(start>=0) { card.start=start; card.end=start+card.quote.Length; }
+            }
             cards.RemoveAll(bad=>bad.start<0 || bad.end<bad.start || bad.end>plain.Length);
             // Reading order; at one place the AI's cards come first, then notes, dates, key sentences.
             cards.Sort((a,b)=>a.start!=b.start ? a.start.CompareTo(b.start) : Rank(a).CompareTo(Rank(b)));
@@ -260,7 +269,7 @@ namespace Urtzi {
                 double[] tops=offsets.Length==0 ? new double[0] :
                     ((object[])PanesJson.DeserializeObject(engine.Tops(PanesJson.Serialize(offsets)))).Select(v=>Convert.ToDouble(v,CultureInfo.InvariantCulture)).ToArray();
                 outlineTops=tops.Take(outlineStarts.Length).ToArray();
-                double below=double.NegativeInfinity;
+                double below=-CardGap;
                 for(int i=0;i<cards.Count;i++) {
                     var k=cards[i]; k.top=tops[outlineStarts.Length+i];
                     double want=k.top<0 ? below+CardGap : k.top*zoomNow-12;
@@ -273,7 +282,8 @@ namespace Urtzi {
                 foreach(var shown in cards) {
                     double y=shown.placed-scroll*zoomNow-shift, h=shown.ui.DesiredSize.Height;
                     bool on=y+h>-40 && y<height+40;
-                    shown.ui.Visibility=on ? Visibility.Visible : Visibility.Collapsed;
+                    // Keep the measured height when a card scrolls out of view.
+                    shown.ui.Visibility=on ? Visibility.Visible : Visibility.Hidden;
                     if(on) { Canvas.SetLeft(shown.ui,10); Canvas.SetTop(shown.ui,y); }
                 }
             }
@@ -326,6 +336,15 @@ namespace Urtzi {
         }
         // The sentence of the answer around a citation mark, without the marks.
         internal static string CiteSentence(string answer,int index) {
+            // A citation after a full stop belongs to the sentence that just ended.
+            int end=index;
+            while(end>0 && (answer[end-1]==' ' || answer[end-1]=='\t')) end--;
+            if(end>0 && ".!?。".IndexOf(answer[end-1])>=0) {
+                int first=end-1;
+                while(first>0 && ".!?。".IndexOf(answer[first-1])>=0) first--;
+                while(first>0 && ".!?。\n".IndexOf(answer[first-1])<0) first--;
+                return answer.Substring(first,end-first).Trim();
+            }
             int from=index, to=index;
             while(from>0 && ".!?。\n".IndexOf(answer[from-1])<0) from--;
             while(to<answer.Length && ".!?。\n".IndexOf(answer[to])<0) to++;

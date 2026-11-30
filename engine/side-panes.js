@@ -18,7 +18,10 @@
   function pad(n) { n = String(n); while (n.length < 5) n = '0' + n; return n; }
   function snippet(text, n) {
     text = String(text).replace(/\s+/g, ' ').replace(/^\s+|\s+$/g, '');
-    return text.length > n ? text.slice(0, n - 1) + '…' : text;
+    if (text.length <= n) return text;
+    var cut = n - 1, last = text.charCodeAt(cut - 1);
+    if (last >= 0xD800 && last <= 0xDBFF) cut--;
+    return text.slice(0, cut) + '\u2026';
   }
 
   // Paragraphs of the reader's text (one per line), without headings and very short lines.
@@ -58,7 +61,7 @@
       var members = groups[k];
       if (members.length < 2) return;
       // Label: words shared by most members, first seen first.
-      var seen = {}, first = {}, n = 0;
+      var seen = Object.create(null), first = Object.create(null), n = 0;
       members.forEach(function (i) {
         root.UrtziKin.terms(paras[i].text).forEach(function (w) {
           seen[w] = (seen[w] || 0) + 1;
