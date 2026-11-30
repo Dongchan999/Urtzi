@@ -779,9 +779,11 @@ namespace Urtzi {
             public string Channel {get{return "windows";}}
             public bool CanSchedule {get{return true;}}
             public System.Collections.Generic.IEnumerable<string> Scheduled() { return Planned.Keys.ToList(); }
-            public void Schedule(string key,DateTime at,string title,string text) { Planned[key]=at; }
+            public string LastTitle;
+            public void Schedule(string key,DateTime at,string title,string text) { Planned[key]=at; LastTitle=title; }
             public void Remove(string key) { Planned.Remove(key); }
-            public void ShowNow(string title,string text) { Shown.Add(title+" · "+text); }
+            public bool FailShow;
+            public void ShowNow(string title,string text) { if(FailShow) throw new IOException("test delivery failure"); Shown.Add(title+" · "+text); }
         }
         // Schedule page, reminders, document dates, the start screen's today, chat tools for the schedule and the folder.
         static void VerifyPlan(string output) {
@@ -806,13 +808,19 @@ namespace Urtzi {
                 Require(text.Contains("\"type\":\"plan.add\"") && text.Contains("\"by\":\"human\"") && text.Contains("치과") && !File.Exists(log+".lock"),"사람이 추가한 일정 기록");
                 Require(sink.Planned.Values.Any(t=>t==DateTime.ParseExact(tomorrow+"T09:00","yyyy-MM-dd'T'HH:mm",System.Globalization.CultureInfo.InvariantCulture)),"Windows 예약 알림 (1시간 전)");
                 view.SelectAll(); Require(view.Selected.Contains("치과") && view.Selected.Contains("내일 10:00 · 역 앞"),"일정 화면에 표시");
+                File.AppendAllText(log,"{\"v\":1,\"seq\":2,\"type\":\"plan.edit\",\"id\":\"p1\",\"by\":\"human\",\"fields\":{\"title\":\"치과 재진\"}}\n",new UTF8Encoding(false));
+                window.SyncReminders(true);
+                Require(sink.LastTitle=="치과 재진" && sink.Planned.Count==1,"시각이 같아도 예약 메시지 갱신");
                 // an AI proposal (as Claude Desktop writes it): no reminder until the person confirms
                 File.AppendAllText(log,"{\"v\":1,\"seq\":99,\"type\":\"plan.add\",\"id\":\"p99\",\"by\":\"ai\",\"agent\":\"Claude\",\"item\":{\"kind\":\"event\",\"title\":\"약 먹기\",\"start\":\""+now.AddMinutes(5).ToString("yyyy-MM-dd'T'HH:mm")+"\",\"remind\":[10]}}\n",new UTF8Encoding(false));
                 window.SyncReminders(true);
                 Require(sink.Shown.Count==0,"확정 전 제안은 알림 없음");
                 window.ShowPlan(); view.SelectAll(); Require(view.Selected.Contains("확정을 기다리는 제안") && view.Selected.Contains("약 먹기"),"AI 제안 표시");
                 window.Confirm=q=>true;
+                sink.FailShow=true;
                 window.FollowLink("urtzi:plan-do?id=p99&act=confirm");
+                Require(sink.Shown.Count==0 && !File.ReadAllText(log).Contains("\"type\":\"plan.notified\""),"발송 실패는 전달로 기록하지 않음");
+                sink.FailShow=false; window.SyncReminders(false);
                 Require(sink.Shown.Count==1 && sink.Shown[0].Contains("약 먹기"),"확정하자 지난 알림을 바로 보여 줌");
                 window.SyncReminders(false); window.SyncReminders(false);
                 Require(sink.Shown.Count==1,"알림은 한 번만");

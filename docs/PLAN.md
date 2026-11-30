@@ -55,3 +55,8 @@ node cli/urtzi.js search <폴더> <낱말…> [--limit 20]
 ## 문서 폴더 검색
 
 모든 낱말이 들어 있는 파일을 찾아 횟수와 짧은 발췌를 보여 줍니다. 사람이 차단한 파일은 빼고, 민감 파일은 이름만 알려 줍니다. 앱은 HTML·TXT·SVG·Word·Excel·PDF를 찾고(뽑은 글은 읽기 기록 폴더의 `search\`에 보관, PDF는 한 번에 5개씩 색인), 명령줄과 MCP는 HTML·TXT·SVG·Excel을 찾습니다.
+
+
+## 실제 Windows 예약 알림 시험
+
+설정에서 Windows 알림을 켠 뒤 Urtzi 창을 닫고 Windows PowerShell에서 `powershell -ExecutionPolicy Bypass -File tests/windows-notification.ps1`을 실행합니다. 시험용 알림 하나를 10초 뒤로 예약하고 발신 프로세스를 종료한 뒤 Windows 알림 센터 기록을 확인합니다. 사용자의 일정 목록은 수정하지 않습니다. 기록이 있어도 배너를 눈으로 보았는지는 별도 확인이 필요합니다.

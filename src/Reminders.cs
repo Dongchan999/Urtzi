@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -31,6 +31,30 @@ namespace Urtzi {
         WindowsToasts(Windows.UI.Notifications.ToastNotifier n) { notifier=n; }
         public string Channel {get{return "windows";}}
         public bool CanSchedule {get{return true;}}
+        // Opt-in live test: the scheduling process exits before Windows delivers the toast.
+        internal static int Probe(string phase,string key) {
+            if(!System.Text.RegularExpressions.Regex.IsMatch(key,"^test[0-9a-f]{10}$")) return 2;
+            using(var output=new StreamWriter(Console.OpenStandardOutput(),new UTF8Encoding(false)) {AutoFlush=true}) {
+                try {
+                    Shortcut.UseAppId();
+                    string problem; var sink=TryCreate(out problem);
+                    if(sink==null) { output.WriteLine(problem); return 2; }
+                    string title="Urtzi 일정 알림 시험 "+key;
+                    if(phase=="schedule") {
+                        sink.Schedule(key,DateTime.Now.AddSeconds(10),title,"앱 종료 후 예약 알림 시험");
+                        bool queued=sink.notifier.GetScheduledToastNotifications().Any(n=>n.Id==key);
+                        output.WriteLine(queued ? "Windows queue: registered" : "Windows queue: missing");
+                        return queued ? 0 : 1;
+                    }
+                    if(phase!="history") return 2;
+                    bool delivered=Windows.UI.Notifications.ToastNotificationManager.History.GetHistory(AppId)
+                        .Any(n=>n.Content.GetXml().Contains(title));
+                    sink.Remove(key);
+                    output.WriteLine(delivered ? "Windows notification history: delivered" : "Windows notification history: not observed");
+                    return delivered ? 0 : 1;
+                } catch(Exception e) {output.WriteLine(e.GetType().Name+" "+e.Message); return 2;}
+            }
+        }
         internal static WindowsToasts TryCreate(out string problem) {
             problem=null;
             try {
@@ -110,6 +134,15 @@ namespace Urtzi {
         [DllImport("shell32.dll",CharSet=CharSet.Unicode)] static extern int SetCurrentProcessExplicitAppUserModelID(string id);
 
         internal static void UseAppId() { try { SetCurrentProcessExplicitAppUserModelID(WindowsToasts.AppId); } catch(Exception) {} }
+        internal static bool PointsTo(string exe) {
+            var link=(IShellLinkW)new CShellLink();
+            try {
+                ((System.Runtime.InteropServices.ComTypes.IPersistFile)link).Load(PathOf,0);
+                var path=new StringBuilder(32768); link.GetPath(path,path.Capacity,IntPtr.Zero,0);
+                return String.Equals(path.ToString(),exe,StringComparison.OrdinalIgnoreCase);
+            } catch(COMException) { return false; }
+            finally { Marshal.ReleaseComObject(link); }
+        }
         internal static void Create(string exe) {
             var link=(IShellLinkW)new CShellLink();
             try {
@@ -189,7 +222,7 @@ namespace Urtzi {
                 }
                 if(s.notify!="app" && problem==null) {
                     // A moved Urtzi.exe: point the shortcut at this copy again.
-                    try { if(File.Exists(Shortcut.PathOf) && s.notify=="windows" && !ShortcutPointsHere()) Shortcut.Create(System.Reflection.Assembly.GetExecutingAssembly().Location); } catch(Exception) {}
+                    try { if(s.notify=="windows" && (!File.Exists(Shortcut.PathOf) || !Shortcut.PointsTo(System.Reflection.Assembly.GetExecutingAssembly().Location))) Shortcut.Create(System.Reflection.Assembly.GetExecutingAssembly().Location); } catch(Exception) {}
                     var toasts=WindowsToasts.TryCreate(out problem);
                     if(toasts!=null) { ReminderProblem=null; return sink=toasts; }
                 }
@@ -197,14 +230,6 @@ namespace Urtzi {
             ReminderProblem=problem;
             return sink=new TrayBalloons();
         }
-        static bool ShortcutPointsHere() {
-            // The shortcut stores the target as text; the exe path appears in it in UTF-16.
-            try {
-                var bytes=File.ReadAllBytes(Shortcut.PathOf);
-                return Encoding.Unicode.GetString(bytes).IndexOf(System.Reflection.Assembly.GetExecutingAssembly().Location,StringComparison.OrdinalIgnoreCase)>=0;
-            } catch(Exception) { return true; }
-        }
-
         // Delivers reminders that are due and keeps Windows' schedule equal to the next 30 days.
         // Called on start, every 30 seconds, and after every change to the schedule.
         internal void SyncReminders(bool changed) {
@@ -225,27 +250,35 @@ namespace Urtzi {
                 var shown=new List<Dictionary<string,object>>();
                 foreach(var d in due) {
                     string id=(string)d["id"], when=(string)d["when"], key=ReminderKey(id,when);
-                    string channel=state.scheduled.ContainsKey(key) && target.CanSchedule ? target.Channel : null;
-                    if(channel==null) { shown.Add(d); channel=target.Channel; }
-                    AppendPlanEvent(new Dictionary<string,object>{{"type","plan.notified"},{"id",id},{"when",when},{"channel",channel}});
+                    if(!target.CanSchedule || !state.scheduled.ContainsKey(key)) shown.Add(d);
                 }
                 if(shown.Count==1) target.ShowNow((string)shown[0]["title"],(string)shown[0]["text"]);
                 else if(shown.Count>1) target.ShowNow("일정 알림 "+shown.Count+"개",String.Join("\n",shown.Take(4).Select(x=>(string)x["text"]+" "+(string)x["title"])));
+                foreach(var d in due)
+                    AppendPlanEvent(new Dictionary<string,object>{{"type","plan.notified"},{"id",d["id"]},{"when",d["when"]},{"channel",target.Channel}});
                 // 2. Windows' schedule = the next 30 days of confirmed items.
                 if(target.CanSchedule) {
                     var want=new Dictionary<string,Dictionary<string,object>>();
                     foreach(var u in upcoming) want[ReminderKey((string)u["id"],(string)u["when"])]=u;
                     var have=new HashSet<string>(target.Scheduled());
                     foreach(var key in have.Where(k=>!want.ContainsKey(k)).ToList()) target.Remove(key);
+                    var registered=new Dictionary<string,string>();
                     foreach(var pair in want) {
-                        if(have.Contains(pair.Key)) continue;
+                        string contents=ToolJson(new object[]{pair.Value["title"],pair.Value["text"]});
+                        string previous;
+                        if(have.Contains(pair.Key) && state.scheduled.TryGetValue(pair.Key,out previous) && previous==contents) {
+                            registered[pair.Key]=contents; continue;
+                        }
+                        if(have.Contains(pair.Key)) target.Remove(pair.Key);
                         DateTime at=LocalTime((string)pair.Value["when"]);
-                        if(at<=DateTime.Now.AddSeconds(20)) continue;
+                        if(at<=DateTime.Now) continue;
                         target.Schedule(pair.Key,at,(string)pair.Value["title"],(string)pair.Value["text"]);
+                        registered[pair.Key]=contents;
                     }
-                    state.scheduled=want.ToDictionary(p=>p.Key,p=>(string)p.Value["id"]+"|"+(string)p.Value["when"]);
+                    state.scheduled=registered;
                 } else state.scheduled.Clear();
                 state.since=now; SaveReminderState(state);
+                if(target.CanSchedule) ReminderProblem=null;
             } catch(Exception e) { ReminderProblem="알림을 정리하지 못했습니다: "+e.Message; }
         }
         // After the person changes how reminders come: drop the old sink (and Windows' old schedule).

@@ -15,7 +15,8 @@ if (Test-Path -LiteralPath $systemDll) {
 # test never runs a stale binary (the self-test checks the code in src\ and engine\).
 $exe = Join-Path $base 'Urtzi.exe'
 $sources = @(Get-ChildItem -LiteralPath (Join-Path $base 'src') -Filter '*.cs') + @(Get-ChildItem -LiteralPath (Join-Path $base 'engine') -Filter '*.js') + @(Get-Item -LiteralPath (Join-Path $base 'build.ps1'))
-$newest = ($sources | Measure-Object -Property LastWriteTimeUtc -Maximum).Maximum
+$sources += Get-Item -LiteralPath (Join-Path $base 'examples/first-light.html')
+$newest = ($sources | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1).LastWriteTimeUtc
 if (!(Test-Path -LiteralPath $exe) -or (Get-Item -LiteralPath $exe).LastWriteTimeUtc -lt $newest) {
     Write-Output 'Building Urtzi.exe (missing or older than the sources) ...'
     & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $base 'build.ps1')
