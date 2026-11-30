@@ -17,16 +17,21 @@ namespace Urtzi {
             if(Confirm==null) Process.Start(new ProcessStartInfo("explorer.exe","/select,\""+currentPath+"\"") {UseShellExecute=false});
             status.Text="탐색기에서 보기: "+currentPath;
         }
+        // Is this folder inside the document folder (so Claude Desktop and folder search see it)?
+        static bool InDocuments(string folder) {
+            string docs=LoadSettings().documents;
+            if(String.IsNullOrEmpty(docs)) return false;
+            string a=Path.GetFullPath(folder).TrimEnd('\\')+"\\", b=Path.GetFullPath(docs).TrimEnd('\\')+"\\";
+            return a.StartsWith(b,StringComparison.OrdinalIgnoreCase);
+        }
         Dictionary<string,object> ChromeInfo() {
             var on=ChromeHost.RegisteredFor(ExePath);
             return new Dictionary<string,object>{{"browsers",on.ToArray()},{"id",ChromeHost.ExtensionId},{"folder",Path.Combine(AppFolder,"chrome")},
-                {"saveTo",String.IsNullOrEmpty(LoadSettings().documents) ? null : Path.Combine(LoadSettings().documents,ChromeHost.Folder)}};
+                {"saveTo",ChromeHost.SaveFolder},{"inDocuments",InDocuments(ChromeHost.SaveFolder)}};
         }
         string ChromeAction(string action) {
             if(action=="chrome-saved") {
-                string docs=LoadSettings().documents;
-                if(String.IsNullOrEmpty(docs)) return "문서 폴더를 먼저 정하세요.";
-                string saved=Path.Combine(docs,ChromeHost.Folder);
+                string saved=ChromeHost.SaveFolder;
                 Directory.CreateDirectory(saved);
                 if(Confirm==null) Process.Start(new ProcessStartInfo("explorer.exe","\""+saved+"\"") {UseShellExecute=false});
                 return "보낸 페이지 폴더: "+saved;
@@ -43,7 +48,7 @@ namespace Urtzi {
             }
             if(!Ask("크롬과 엣지가 ‘Urtzi 보내기’ 확장을 통해 Urtzi를 실행할 수 있게 등록할까요?\n\n현재 사용자 레지스트리에 연결 정보 하나를 씁니다. 열린 포트는 없고, Urtzi는 그 확장에만 답합니다. 확장 버튼을 누른 탭만 문서 폴더에 저장됩니다.")) return null;
             try { ChromeHost.Register(ExePath,ChromeManifest); } catch(Exception e) { return "등록하지 못했습니다: "+e.Message; }
-            return String.IsNullOrEmpty(LoadSettings().documents) ? "등록했습니다. 보낸 페이지를 저장할 문서 폴더도 정해 주세요." : "등록했습니다. 이제 크롬에 확장을 로드하세요(‘확장 폴더 열기’).";
+            return "등록했습니다. 보낸 페이지는 "+ChromeHost.SaveFolder+"에 저장됩니다. 이제 크롬에 확장을 로드하세요(‘확장 폴더 열기’).";
         }
     }
 }

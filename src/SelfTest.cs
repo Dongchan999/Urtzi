@@ -936,6 +936,7 @@ namespace Urtzi {
                     var start=new System.Diagnostics.ProcessStartInfo(exe,"\""+origin+"\" --parent-window=0") {
                         UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true};
                     start.EnvironmentVariables["URTZI_READING_FOLDER"]=Reader.HistoryFolder;
+                    start.EnvironmentVariables["URTZI_WEB_FOLDER"]=Path.Combine(output,"chrome-web",ChromeHost.Folder);   // not the person's real Documents
                     using(var p=System.Diagnostics.Process.Start(start)) {
                         var stdin=p.StandardInput.BaseStream; var stdout=p.StandardOutput.BaseStream;
                         try {
@@ -966,7 +967,8 @@ namespace Urtzi {
                 var saved=(System.Collections.Generic.Dictionary<string,object>)json.DeserializeObject(r[1]);
                 Require((bool)saved["ok"],"페이지 저장 ("+r[1]+")");
                 string file=(string)saved["file"];
-                Require(Path.GetDirectoryName(file)==Path.Combine(docs,ChromeHost.Folder) && Path.GetFileName(file).EndsWith("예제 제목 슬래시.html"),"저장 위치와 이름 ("+file+")");
+                Require(Path.GetDirectoryName(file)==Path.Combine(output,"chrome-web",ChromeHost.Folder) && Path.GetFileName(file).EndsWith("예제 제목 슬래시.html"),"저장 위치와 이름 ("+file+")");
+                Require(ChromeHost.SaveFolder.EndsWith(@"\Urtzi\"+ChromeHost.Folder) && ChromeHost.SaveFolder.StartsWith(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)),"보낸 페이지는 사용자 문서\\Urtzi 아래 ("+ChromeHost.SaveFolder+")");
                 string html=File.ReadAllText(file,Encoding.UTF8);
                 Require(!html.Contains("<script") && !html.Contains("onclick") && !html.Contains("<iframe") && html.Contains("그려진 본문"),"스크립트 없이 저장");
                 Require(html.Contains("<base href=\"https://example.com/") && html.Contains("name=\"urtzi-source\""),"원래 주소 보존");

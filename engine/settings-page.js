@@ -76,9 +76,9 @@
       var on = c.browsers && c.browsers.length;
       out.push('<section class="box"><h2>크롬 연결</h2>');
       out.push('<p class="row">' + state(!!on, on ? '켜짐 — ' + c.browsers.join(', ') + '에서 ‘Urtzi 보내기’ 확장이 Urtzi를 부를 수 있음' : '꺼짐') + '</p>');
-      out.push('<p class="note">확장 버튼을 누른 탭 하나만, 스크립트가 다 그린 모습 그대로(스크립트는 빼고) ' +
-        (c.saveTo ? esc(c.saveTo) + '에 저장하고 엽니다.' : '문서 폴더에 저장하고 엽니다. 먼저 문서 폴더를 정하세요.') +
-        ' 열린 포트는 없고, Urtzi는 이 확장(ID ' + esc(c.id) + ')에만 답합니다.</p>');
+      out.push('<p class="note">확장 버튼을 누른 탭 하나만, 스크립트가 다 그린 모습 그대로(스크립트는 빼고) ' + esc(c.saveTo || '문서\\Urtzi\\웹에서 보낸 페이지') +
+        '에 저장하고 엽니다. 열린 포트는 없고, Urtzi는 이 확장(ID ' + esc(c.id) + ')에만 답합니다.' +
+        (c.inDocuments ? '' : ' 이 폴더는 문서 폴더 밖이라 Claude Desktop과 문서 폴더 검색에는 보이지 않습니다(Urtzi에서 열면 AI 대화로는 물을 수 있습니다).') + '</p>');
       out.push('<p class="act">' + (on ? a('chrome-off', {}, '끄기') : a('chrome-on', {}, '켜기')) + '　·　' + a('chrome-folder', {}, '확장 폴더 열기') +
         (c.saveTo ? '　·　' + a('chrome-saved', {}, '보낸 페이지 폴더 열기') : '') + '</p>');
       out.push('<p class="note">확장 설치: chrome://extensions(엣지는 edge://extensions) → 개발자 모드 → ‘압축해제된 확장 프로그램을 로드합니다’ → Urtzi 폴더의 chrome 폴더.</p>');
