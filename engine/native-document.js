@@ -141,6 +141,15 @@ var nativeDocument = (function (engine) {
     panes.candidates = candidates;
     return JSON.stringify(panes);
   }
+  // AI summary of the open document's sections (side-panes.js): the request to send, and the
+  // answer checked against the document (only sentences whose quote is in their section).
+  function currentSections() {
+    var plain = doc ? doc.plainText || '' : '', heads = [];
+    try { heads = UrtziWeb.headings(engine, doc); } catch (e) { heads = []; }
+    return { plain: plain, list: UrtziSide.sections(plain, heads) };
+  }
+  function summaryRequest(budget) { var c = currentSections(); return JSON.stringify(UrtziSide.summaryRequest(c.plain, c.list, budget || 60000)); }
+  function readSummary(answer) { var c = currentSections(); return JSON.stringify(UrtziSide.readSummary(answer, c.plain, c.list)); }
   // Notes in the memory log whose evidence is in this file (rejected ones left out), for the
   // right pane: id, status, who proposed it, text and the evidence range.
   function memoryFor(logText, file) {
@@ -306,5 +315,5 @@ var nativeDocument = (function (engine) {
     }
     return JSON.stringify(tables);
   }
-  return { sidePanes, tops, memoryFor, open, openStart, openSettings, openBoard, openPlan, fontLoad, fontFaces, fontUse, fontWidth, fileKind, openHwpx, hwpxSkipped: hwpxSkippedJson, planCall, planCandidates, memoryNote, memoryEvent, memoryWithout, memorySearch, reportCurrent, reportText, webRead, openSheet, sheetCells, openText, openWord, imageSources, accessibleTables, layout, viewport, nearest, scrollTable, step, locate, linkAt };
+  return { sidePanes, tops, memoryFor, summaryRequest, readSummary, open, openStart, openSettings, openBoard, openPlan, fontLoad, fontFaces, fontUse, fontWidth, fileKind, openHwpx, hwpxSkipped: hwpxSkippedJson, planCall, planCandidates, memoryNote, memoryEvent, memoryWithout, memorySearch, reportCurrent, reportText, webRead, openSheet, sheetCells, openText, openWord, imageSources, accessibleTables, layout, viewport, nearest, scrollTable, step, locate, linkAt };
 })(UrtziEngine);

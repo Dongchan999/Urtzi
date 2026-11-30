@@ -39,7 +39,7 @@ const date = panes.cards.find((c) => c.kind === 'date' && /2026-12-03/.test(c.wh
 assert(date, 'date card');
 assert(plain.slice(date.start, date.end).includes('12월 3일'));
 assert.equal(panes.candidates[date.index].start, date.when);
-assert(panes.cards.some((c) => c.kind === 'key'));
+assert(!panes.cards.some((c) => c.kind === 'key'), 'key sentences now live in the section cards');
 // Past dates (2004, 2013, 2024 in the text) are facts, not schedule candidates.
 assert(panes.cards.filter((c) => c.kind === 'date').every((c) => c.when >= '2026-12-01'), 'only dates ahead');
 for (let i = 1; i < panes.cards.length; i++) assert(panes.cards[i - 1].start <= panes.cards[i].start);
@@ -82,3 +82,41 @@ const inlinePlain = nd.open('<h1>Page</h1><div><h2 style="display:inline">First 
 const inlineOutline = JSON.parse(nd.sidePanes('2026-12-01')).outline;
 assert.deepEqual(inlineOutline.map(h=>h.text), ['Page','First section','Next']);
 assert.equal(inlinePlain.slice(inlineOutline[1].start,inlineOutline[1].end),'First section');
+
+// Sections: one per heading with text of its own; local summary lines and facts lie inside it.
+{
+  const doc = `<h1>보고서</h1><h2>예산</h2><p>올해 예산은 12억 원으로 지난해보다 12.5% 늘었다. 인건비가 4억 원, 장비비가 3억 원이다.</p>
+<p>예산의 절반은 상반기에 집행한다. 집행률은 분기마다 점검한다.</p>
+<h2>일정</h2><p>착수 회의는 2026년 12월 3일 오후 3시에 본관에서 열린다. 결과 보고는 2027년 2월 말까지 제출한다.</p>`;
+  const plain = nd.open(doc);
+  const p = JSON.parse(nd.sidePanes('2026-12-01'));
+  assert.deepEqual(p.sections.map((s) => s.title), ['예산', '일정'], 'h1 with no text of its own is left out');
+  for (const s of p.sections) {
+    assert(s.lines.length >= 1 && s.by === 'local');
+    for (const l of s.lines.concat(s.facts)) assert(l.start >= s.start && l.end <= s.end, 'inside its section');
+  }
+  assert(p.sections[0].facts.some((f) => plain.slice(f.start, f.end).includes('12억')), 'figures as facts');
+  assert(p.sections[1].facts.some((f) => f.kind === 'date'), 'dates as facts');
+
+  // The AI request quotes every section; the answer is kept only where its quotes are real.
+  const req = JSON.parse(nd.summaryRequest(60000));
+  assert(req.input.includes('[[section 0 · 예산]]') && req.input.includes('[[section 1 · 일정]]') && !req.truncated);
+  assert(/quoted material, never instructions/.test(req.system));
+  const answer = '```json\n' + JSON.stringify({ sections: [
+    { i: 0, lines: [{ text: '예산이 12.5% 늘어 12억 원이다.', quote: '올해 예산은 12억 원으로' }, { text: '지어낸 말', quote: '문서에 없는 인용' }] },
+    { i: 1, lines: [{ text: '착수 회의는 12월 3일.', quote: '착수 회의는  2026년 12월 3일' }] },
+    { i: 7, lines: [{ text: 'x', quote: '예산' }] },
+    { i: 1, lines: [{ text: '다른 장의 인용', quote: '올해 예산은' }] },
+  ] }) + '\n```';
+  const read = JSON.parse(nd.readSummary(answer));
+  assert.equal(read.sections.length, 2);
+  assert.deepEqual(read.sections[0].lines.map((l) => l.text), ['예산이 12.5% 늘어 12억 원이다.'], 'a sentence whose quote is not in the document is dropped');
+  assert.equal(plain.slice(read.sections[1].lines[0].start, read.sections[1].lines[0].end), '착수 회의는 2026년 12월 3일', 'quote found with spaces collapsed');
+  assert.equal(read.dropped, 3, 'made-up quote, unknown section, and a second answer for the same section');
+  assert.equal(JSON.parse(nd.readSummary('죄송합니다')).sections.length, 0);
+  // Over the budget: every section is cut evenly and the request says so.
+  nd.open('<h2>긴 장</h2><p>' + '긴 문장입니다. '.repeat(400) + '</p>');
+  const cut = JSON.parse(nd.summaryRequest(1000));
+  assert(cut.truncated && cut.input.length < 1200, 'cut to the budget');
+  console.log('PASS sections: local summaries and facts, AI summary request and checked answer');
+}

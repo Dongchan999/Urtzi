@@ -3,6 +3,9 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading;
 using System.Text.RegularExpressions;
 using System.Web.Script.Serialization;
 using System.Windows;
@@ -15,6 +18,9 @@ namespace Urtzi {
     sealed class SideCard {
         public string kind, title, text, quote, noteId, status, by;
         public int start, end, index=-1;
+        // Section cards: summary lines and facts (each a dictionary with text, start, end).
+        public object[] lines, facts;
+        public bool factsOpen;
         public FrameworkElement ui;
         public double top=-1, placed;
     }
@@ -38,7 +44,13 @@ namespace Urtzi {
         TextBlock cardHint;
         bool panesWanted=true, showTopics;
         Dictionary<string,object> panes;
-        string panesFile;
+        string panesFile, panesHash;
+        // AI summary of this document's sections (HistoryFolder\summaries\<text hash>.json), or null.
+        Dictionary<string,object> aiSummary;
+        Button summarizeButton;
+        bool summarizing;
+        // Self-test hook: answers the summary request (system, input) instead of the provider.
+        internal static Func<string,string,string> SummaryOverride;
         readonly List<SideCard> cards=new List<SideCard>();
         readonly List<Button> outlineButtons=new List<Button>();
         int[] outlineStarts=new int[0];
@@ -86,6 +98,10 @@ namespace Urtzi {
             var talk=new Button {Content="AI 대화",Padding=new Thickness(8,1,8,1),ToolTip="AI와 대화 (Ctrl+Shift+A)"};
             talk.Click+=delegate { ToggleChat(); };
             DockPanel.SetDock(talk,Dock.Right); head.Children.Add(talk);
+            summarizeButton=new Button {Content="AI 요약",Padding=new Thickness(8,1,8,1),Margin=new Thickness(0,0,4,0),
+                ToolTip="장마다 2~3줄 요약을 AI에게 맡깁니다(누를 때만, 확인을 받고). 요약의 문장마다 문서의 근거가 붙고, 근거가 문서에 없는 문장은 버립니다. 결과는 이 PC에 저장되어 같은 문서면 다시 보내지 않습니다."};
+            summarizeButton.Click+=delegate { SummarizeDocument(); };
+            DockPanel.SetDock(summarizeButton,Dock.Right); head.Children.Add(summarizeButton);
             head.Children.Add(new TextBlock {Text="AI 칸",FontSize=15,FontWeight=FontWeights.Bold,Foreground=Hex("#204b4a"),VerticalAlignment=VerticalAlignment.Center});
             DockPanel.SetDock(head,Dock.Top); right.Children.Add(head);
             cardHint=new TextBlock {TextWrapping=TextWrapping.Wrap,FontSize=11,Foreground=Hex("#66716c"),Margin=new Thickness(10,0,10,6)};
@@ -103,7 +119,7 @@ namespace Urtzi {
             if(file!=null && leftEdge!=null) {
                 try {
                     panes=PanesJson.DeserializeObject(engine.SidePanes(LocalNow().Substring(0,10))) as Dictionary<string,object>;
-                    panesFile=file;
+                    panesFile=file; panesHash=TextHash(engine.Plain ?? ""); aiSummary=LoadSummary(panesHash);
                 } catch(Exception e) { panes=null; status.Text="곁 칸을 만들지 못했습니다: "+e.Message; }
             }
             if(panes!=null) { BuildLeft(); BuildCards(); }
@@ -188,6 +204,17 @@ namespace Urtzi {
                 if(kind=="date") cards.Add(new SideCard {kind="date",start=PaneInt(c,"start"),end=PaneInt(c,"end"),index=PaneInt(c,"index"),title=PaneText(c,"title"),text=PaneText(c,"when"),quote=PaneText(c,"quote"),by="local"});
                 else if(kind=="key") cards.Add(new SideCard {kind="key",start=PaneInt(c,"start"),end=PaneInt(c,"end"),text=PaneText(c,"text"),by="local"});
             }
+            // One card per section: the AI's summary when there is one for this text, otherwise
+            // the reader worker's two key sentences. The facts always come from this PC.
+            var ai=new Dictionary<int,Dictionary<string,object>>();
+            foreach(var x in PaneList(aiSummary,"sections").OfType<Dictionary<string,object>>()) ai[PaneInt(x,"index")]=x;
+            foreach(var s in PaneList(panes,"sections").OfType<Dictionary<string,object>>()) {
+                int i=PaneInt(s,"index");
+                Dictionary<string,object> made;
+                bool byAi=ai.TryGetValue(i,out made) && PaneText(made,"title")==PaneText(s,"title");
+                cards.Add(new SideCard {kind="section",index=i,title=PaneText(s,"title"),start=PaneInt(s,"start"),end=PaneInt(s,"end"),
+                    by=byAi ? "ai" : "local",lines=byAi ? PaneList(made,"lines") : PaneList(s,"lines"),facts=PaneList(s,"facts")});
+            }
             string mem=LoadSettings().memory;
             if(!String.IsNullOrEmpty(mem) && panesFile!=null) {
                 string log=Path.Combine(mem,"log.jsonl");
@@ -208,14 +235,14 @@ namespace Urtzi {
             // Reading order; at one place the AI's cards come first, then notes, dates, key sentences.
             cards.Sort((a,b)=>a.start!=b.start ? a.start.CompareTo(b.start) : Rank(a).CompareTo(Rank(b)));
             foreach(var card in cards) { card.ui=CardUi(card); cardCanvas.Children.Add(card.ui); card.ui.Measure(new Size(CardsWidth-20,double.PositiveInfinity)); }
-            int ai=cards.Count(fromAi=>fromAi.kind=="cite" || (fromAi.kind=="note" && fromAi.by=="ai"));
-            cardHint.Text=ai>0 ? "AI가 인용한 자리와 제안한 메모가 그 문단 옆에 있습니다. 제안은 확정을 눌러야 기억이 됩니다."
-                : "이 PC의 읽기 일꾼이 찾은 다가오는 날짜와 핵심 문장입니다. AI 대화에서 근거를 인용하거나 메모를 제안하면 그 문단 옆에 나타납니다.";
+            cardHint.Text=aiSummary!=null ? "장 요약: "+PaneText(aiSummary,"provider")+" · "+PaneText(aiSummary,"model")+" · "+PaneText(aiSummary,"at")+". 문장을 누르면 근거가 선택됩니다."
+                : "장 요약은 이 PC의 읽기 일꾼이 고른 문장입니다(AI 아님). \"AI 요약\"을 누르면 AI가 장마다 요약하고, 문장마다 근거를 붙입니다.";
             PlacePanes();
         }
-        static int Rank(SideCard k) { return k.kind=="cite" ? 0 : k.kind=="note" ? 1 : k.kind=="date" ? 2 : 3; }
+        static int Rank(SideCard k) { return k.kind=="section" ? 0 : k.kind=="cite" ? 1 : k.kind=="note" ? 2 : k.kind=="date" ? 3 : 4; }
 
         FrameworkElement CardUi(SideCard k) {
+            if(k.kind=="section") return SectionUi(k);
             string head, back, edge;
             switch(k.kind) {
                 case "cite": head="AI가 인용한 곳"; back="#e8f0fb"; edge="#9db5d8"; break;
@@ -321,6 +348,168 @@ namespace Urtzi {
             var ev=new Dictionary<string,object>{{"file",panesFile},{"name",Path.GetFileName(panesFile)},{"start",k.start},{"end",k.end},{"quote",k.quote}};
             AddPlanItem(f,"human",null,new object[]{ev});
             status.Text="문서의 날짜로 “"+(string)f["title"]+"”을(를) 일정에 넣었습니다.";
+        }
+
+        // ------------------------------------------------------------ section cards
+        FrameworkElement SectionUi(SideCard k) {
+            bool ai=k.by=="ai";
+            var stack=new StackPanel();
+            string title=String.IsNullOrEmpty(k.title) ? "이 부분" : k.title;
+            stack.Children.Add(new TextBlock {Text=(ai ? "AI 요약 · " : "요약 · ")+title+(ai ? "" : " (이 PC, AI 아님)"),FontSize=11,FontWeight=FontWeights.Bold,
+                Foreground=Hex(ai ? "#2f5d8a" : "#4c5a55"),TextWrapping=TextWrapping.Wrap});
+            foreach(var line in k.lines.OfType<Dictionary<string,object>>()) {
+                int s=PaneInt(line,"start"), e=PaneInt(line,"end"); string quote=PaneText(line,"quote");
+                var t=new TextBlock {Text="· "+Shorten(PaneText(line,"text"),200),FontSize=12.5,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,2,0,0),Cursor=Cursors.Hand,
+                    ToolTip=quote.Length>0 ? "근거: “"+Shorten(quote,120)+"”" : "누르면 이 문장이 선택됩니다"};
+                t.MouseLeftButtonUp+=delegate(object sender,MouseButtonEventArgs e2) {
+                    if(!view.ShowRange(s,e,quote.Length>0 ? quote : null)) status.Text="문서가 바뀌어 그 근거를 찾지 못했습니다.";
+                    e2.Handled=true;
+                };
+                stack.Children.Add(t);
+            }
+            var facts=k.facts.OfType<Dictionary<string,object>>().ToList();
+            if(k.factsOpen && facts.Count>0) {
+                var table=new StackPanel {Margin=new Thickness(4,4,0,0)};
+                foreach(var f in facts) {
+                    int s=PaneInt(f,"start"), e=PaneInt(f,"end");
+                    string kind=PaneText(f,"kind"), label=kind=="date" ? "날짜" : kind=="money" ? "금액" : kind=="percent" ? "비율" : "수치";
+                    var t=new TextBlock {Text=label+"  "+PaneText(f,"text"),FontSize=11.5,Foreground=Hex("#3d4a45"),Cursor=Cursors.Hand,ToolTip="누르면 문서의 그 자리가 선택됩니다"};
+                    t.MouseLeftButtonUp+=delegate(object sender,MouseButtonEventArgs e2) { view.ShowRange(s,e,null); e2.Handled=true; };
+                    table.Children.Add(t);
+                }
+                stack.Children.Add(table);
+            }
+            var row=new WrapPanel {Margin=new Thickness(0,4,0,0)};
+            if(facts.Count>0) {
+                var b=SmallButton((k.factsOpen ? "숫자·사실 접기" : "숫자·사실 "+facts.Count));
+                b.ToolTip="이 장의 날짜·금액·수치를 이 PC에서 뽑은 것. 누르면 문서의 그 자리로 갑니다.";
+                b.Click+=delegate { k.factsOpen=!k.factsOpen; RebuildCard(k); };
+                row.Children.Add(b);
+            }
+            var ask=SmallButton("이 장에 묻기"); ask.ToolTip="이 장의 글을 붙여 AI 대화를 엽니다."; ask.Click+=delegate { AskSection(k); }; row.Children.Add(ask);
+            if(k.lines.Length>0) { var keep=SmallButton("메모로"); keep.ToolTip="이 요약을 근거와 함께 메모로 남깁니다(확인 후 확정)."; keep.Click+=delegate { SectionNote(k); }; row.Children.Add(keep); }
+            stack.Children.Add(row);
+            var card=new Border {Child=stack,Background=Hex(ai ? "#eef3fa" : "#ffffff"),BorderBrush=Hex(ai ? "#a9bfdc" : "#d9dedb"),BorderThickness=new Thickness(1),
+                CornerRadius=new CornerRadius(6),Padding=new Thickness(8,6,8,6),Width=CardsWidth-20,Cursor=Cursors.Hand,ToolTip="누르면 이 장으로 갑니다"};
+            card.MouseLeftButtonUp+=delegate(object sender,MouseButtonEventArgs click) {
+                if(click.OriginalSource is DependencyObject && InsideButton((DependencyObject)click.OriginalSource)) return;
+                view.ScrollToOffset(k.start); click.Handled=true;
+            };
+            card.Measure(new Size(CardsWidth-20,double.PositiveInfinity));
+            return card;
+        }
+        void RebuildCard(SideCard k) {
+            int at=cardCanvas.Children.IndexOf(k.ui);
+            k.ui=CardUi(k);
+            if(at>=0) { cardCanvas.Children.RemoveAt(at); cardCanvas.Children.Insert(at,k.ui); } else cardCanvas.Children.Add(k.ui);
+            k.ui.Measure(new Size(CardsWidth-20,double.PositiveInfinity));
+            panesLaidKey=null; PlacePanes();
+        }
+
+        // 이 장에 묻기: the section's text as a chat attachment, under the person's rules.
+        internal void AskSection(SideCard k) {
+            if(panesFile==null) return;
+            string plain=engine.Plain ?? "";
+            if(k.start<0 || k.end>plain.Length || k.end<=k.start) return;
+            string grade=AttachGrade(panesFile);
+            if(grade==null) { if(!ChatOpen) ToggleChat(true); return; }
+            if(grade=="blocked") { status.Text="규칙에서 차단한 파일이라 AI에게 붙일 수 없습니다."; return; }
+            string text=plain.Substring(k.start,k.end-k.start);
+            var a=new ChatAttachment {name=Path.GetFileName(panesFile)+" · "+(String.IsNullOrEmpty(k.title) ? "이 부분" : k.title)+" (글자 "+k.start+"부터)",
+                path=panesFile,grade=grade,text=text.Length>MaxDocumentChars ? text.Substring(0,MaxDocumentChars) : text,truncated=text.Length>MaxDocumentChars};
+            chatAttach.RemoveAll(x=>String.Equals(x.path,a.path,StringComparison.OrdinalIgnoreCase) && x.name==a.name);
+            chatAttach.Add(a); ShowPending();
+            if(!ChatOpen) ToggleChat(true); else chatInput.Focus();
+        }
+
+        // 메모로: the summary lines become one note with their evidence. The person's click is
+        // the decision, so the note is proposed and confirmed in one step; who wrote the words
+        // (the AI, or the reader worker's chosen sentences) stays in the record.
+        internal void SectionNote(SideCard k) {
+            string mem=LoadSettings().memory;
+            if(String.IsNullOrEmpty(mem) || panesFile==null) return;
+            var lines=k.lines.OfType<Dictionary<string,object>>().ToList();
+            if(lines.Count==0) return;
+            string text=String.Join(" ",lines.Select(l=>PaneText(l,"text")));
+            string message="이 요약을 메모로 남기고 확정할까요?\n\n“"+Shorten(text,400)+"”\n\n"+(k.by=="ai" ? "AI가 쓴 요약" : "문서에서 고른 문장")+" · 근거 "+lines.Count+"개 · "+Path.GetFileName(panesFile);
+            bool yes=Confirm!=null ? Confirm(message) :
+                MessageBox.Show(this,message,"메모로 남기기",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes;
+            if(!yes) return;
+            string problem, grade=GradeFor(panesFile,out problem);
+            string plain=engine.Plain ?? "";
+            var evidence=lines.Select(l=>{
+                int from=PaneInt(l,"start"), to=PaneInt(l,"end");
+                return (object)new Dictionary<string,object>{{"file",panesFile},{"name",Path.GetFileName(panesFile)},{"start",from},{"end",to},
+                    {"quote",from>=0 && to<=plain.Length && to>from ? plain.Substring(from,Math.Min(to-from,2000)) : ""},{"grade",grade}};
+            }).ToArray();
+            string log=Path.Combine(mem,"log.jsonl");
+            var propose=new Dictionary<string,object>{{"type","note.propose"},{"by",k.by=="ai" ? "ai" : "human"},{"via","summary-card"},
+                {"agent",k.by=="ai" ? "AI 요약 · "+PaneText(aiSummary,"provider")+" "+PaneText(aiSummary,"model") : "읽기 일꾼"},
+                {"text",text},{"topic",String.IsNullOrEmpty(k.title) ? Path.GetFileNameWithoutExtension(panesFile) : k.title},{"evidence",evidence}};
+            if(grade!=null) propose["grade"]=grade;
+            try {
+                var written=(Dictionary<string,object>)PanesJson.DeserializeObject(AppendLogEvent(log,propose));
+                AppendLogEvent(log,new Dictionary<string,object>{{"type","note.accept"},{"by","human"},{"via","app"},{"id",written["id"]}});
+                status.Text="메모 "+written["id"]+"로 남겼습니다(확정).";
+            } catch(Exception e) { status.Text="메모를 남기지 못했습니다: "+e.Message; return; }
+            BuildCards();
+        }
+
+        // AI 요약: only when the person presses it, after the rules and a yes; the answer is kept
+        // only where its quotes are found in the document, and saved on this PC by text hash.
+        internal async void SummarizeDocument() {
+            if(summarizing || panes==null || panesFile==null) return;
+            string file=panesFile, hash=panesHash;
+            string problem, grade=GradeFor(file,out problem);
+            if(grade==null) { status.Text="규칙을 확인하지 못해 보내지 않았습니다: "+problem; return; }
+            if(grade=="blocked") { status.Text="규칙에서 차단한 문서라 AI에게 보내지 않습니다."; return; }
+            if(chatProvider==null) return;
+            string provider=(string)chatProvider.SelectedItem, model=chatModel.Text.Trim(), key=ChatKeyOverride;
+            if(SummaryOverride==null) {
+                if(model.Length==0) { status.Text="AI 대화창에서 모델 ID를 정하세요."; return; }
+                if(key==null) {
+                    if(!File.Exists(ProviderKey(provider))) { status.Text=provider+" 키가 없습니다. 설정에서 키를 넣거나 AI 대화창에서 다른 공급자를 고르세요."; return; }
+                    try { key=ReadSecret(ProviderKey(provider)); } catch(Exception e) { status.Text="키를 읽지 못했습니다: "+e.Message; return; }
+                }
+            }
+            var req=(Dictionary<string,object>)PanesJson.DeserializeObject(engine.SummaryRequest(60000));
+            int count=PaneInt(req,"sections");
+            if(count<=0) { status.Text="요약할 장이 없습니다."; return; }
+            string message=(grade=="sensitive" ? "민감 문서입니다.\n" : "")+"이 문서의 장 "+count+"개를 "+provider+" ("+model+")에 보내 장마다 요약을 만들까요?"+
+                (Object.Equals(req["truncated"],true) ? "\n긴 문서라 장마다 앞부분만 보냅니다." : "")+"\nAPI 사용료가 나올 수 있습니다. 결과는 이 PC에 저장됩니다.";
+            bool yes=Confirm!=null ? Confirm(message) :
+                MessageBox.Show(this,message,"AI 요약 · "+Path.GetFileName(file),MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes;
+            if(!yes) return;
+            summarizing=true; summarizeButton.IsEnabled=false; summarizeButton.Content="요약 중…";
+            status.Text="AI 요약을 기다리는 중 · "+provider;
+            try {
+                string system=PaneText(req,"system"), input=PaneText(req,"input"), answer;
+                if(SummaryOverride!=null) answer=SummaryOverride(system,input);
+                else answer=await RunChat(ChatClientOverride ?? ApiClient,provider,model,key,new List<ChatTurn>{new ChatTurn {role="user",text=input}},system,null,null,CancellationToken.None);
+                if(!String.Equals(file,panesFile,StringComparison.OrdinalIgnoreCase) || hash!=panesHash) { status.Text="문서가 바뀌어 요약을 쓰지 않았습니다."; return; }
+                var read=(Dictionary<string,object>)PanesJson.DeserializeObject(engine.ReadSummary(answer));
+                int made=PaneList(read,"sections").Length, dropped=PaneInt(read,"dropped");
+                if(made==0) { status.Text="AI 답에서 근거가 문서와 맞는 요약을 찾지 못했습니다"+(read.ContainsKey("error") ? " ("+PaneText(read,"error")+")" : "")+"."; return; }
+                read["schema"]="urtzi.summary/1"; read["provider"]=provider; read["model"]=model;
+                read["at"]=DateTime.Now.ToString("yyyy-MM-dd HH:mm",CultureInfo.InvariantCulture); read["file"]=Path.GetFileName(file);
+                SaveSummary(hash,read); aiSummary=read; BuildCards();
+                status.Text="장 "+made+"개를 요약했습니다"+(dropped>0 ? " · 근거가 문서에 없어 뺀 문장 "+dropped+"개" : "")+".";
+            } catch(Exception e) { status.Text="요약하지 못했습니다: "+e.Message; }
+            finally { summarizing=false; summarizeButton.IsEnabled=true; summarizeButton.Content="AI 요약"; }
+        }
+        internal bool HasAiSummary {get{return aiSummary!=null;}}
+        static string TextHash(string text) {
+            using(var sha=SHA256.Create()) return BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(text))).Replace("-","").Substring(0,32).ToLowerInvariant();
+        }
+        static string SummaryPath(string hash) { return Path.Combine(HistoryFolder,"summaries",hash+".json"); }
+        static Dictionary<string,object> LoadSummary(string hash) {
+            try { string p=SummaryPath(hash); return File.Exists(p) ? PanesJson.DeserializeObject(File.ReadAllText(p,Encoding.UTF8)) as Dictionary<string,object> : null; }
+            catch(Exception) { return null; }
+        }
+        static void SaveSummary(string hash,Dictionary<string,object> data) {
+            string p=SummaryPath(hash);
+            Directory.CreateDirectory(Path.GetDirectoryName(p));
+            File.WriteAllText(p,PanesJson.Serialize(data),new UTF8Encoding(false));
         }
 
         // Chat answers: each 〔start-end〕 citation in the open document becomes a card beside it,
