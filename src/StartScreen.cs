@@ -119,7 +119,6 @@ namespace Urtzi {
         void OpenLocal(string path) {
             string target;
             try { target=Path.GetFullPath(path); } catch(Exception e) { status.Text="링크를 따라갈 수 없습니다: "+e.Message; return; }
-            if(!Readable.Contains(Path.GetExtension(target).ToLowerInvariant())) { status.Text="Urtzi가 열 수 없는 형식입니다: "+Path.GetFileName(target); return; }
             if(!File.Exists(target)) { status.Text="링크한 파일을 찾을 수 없습니다: "+Path.GetFileName(target); return; }
             ReadFile(target);
         }

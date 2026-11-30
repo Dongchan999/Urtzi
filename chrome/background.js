@@ -32,6 +32,10 @@ async function send(tab) {
         ? 'Urtzi 설정 → 크롬 연결에서 "켜기"를 먼저 누르세요' : 'Urtzi에 연결하지 못했습니다: ' + m);
     }
     if (!reply || !reply.ok) throw new Error((reply && reply.error) || 'Urtzi가 답하지 않았습니다');
+    if (reply.opened === false) {
+      mark(tab.id, '!', reply.error || ('저장했지만 열지 못했습니다 · ' + reply.name));
+      return;
+    }
     mark(tab.id, '✓', '저장하고 열었습니다 — ' + reply.name);
   } catch (e) {
     mark(tab.id, '!', String((e && e.message) || e));
@@ -46,8 +50,6 @@ function mark(tabId, text, title) {
 // Runs in the page (chrome.scripting): the document as it is drawn now, as static HTML.
 function capture(maxChars) {
   const doc = document.documentElement.cloneNode(true);
-  // what a static reader cannot use, or must not run
-  doc.querySelectorAll('script, noscript, template, iframe, frame, object, embed, link[rel="preload"], link[rel="modulepreload"]').forEach((n) => n.remove());
   // values typed into forms are not in the markup; canvases are pictures drawn by scripts
   const live = document.documentElement.querySelectorAll('input, textarea, select, canvas');
   const copy = doc.querySelectorAll('input, textarea, select, canvas');
@@ -59,6 +61,8 @@ function capture(maxChars) {
     else if (a.type !== 'password' && a.type !== 'hidden') b.setAttribute('value', a.value);
     else b.removeAttribute('value');
   }
+  // what a static reader cannot use, or must not run
+  doc.querySelectorAll('script, noscript, template, iframe, frame, object, embed, link[rel="preload"], link[rel="modulepreload"]').forEach((n) => n.remove());
   doc.querySelectorAll('*').forEach((el) => {
     for (const at of Array.from(el.attributes)) if (/^on/i.test(at.name) || (/^(href|src|action)$/i.test(at.name) && /^\s*javascript:/i.test(at.value))) el.removeAttribute(at.name);
   });

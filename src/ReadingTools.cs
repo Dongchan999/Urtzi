@@ -7,7 +7,7 @@ using System.Windows.Media;
 
 namespace Urtzi {
     sealed partial class Reader {
-        internal static string HistoryFolder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Urtzi","Reading");
+        internal static string HistoryFolder=Environment.GetEnvironmentVariable("URTZI_READING_FOLDER") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Urtzi","Reading");
         readonly ReadingHistory history=new ReadingHistory(HistoryFolder);
         ReadingPosition position=new ReadingPosition();
         string currentPath,historyKey;

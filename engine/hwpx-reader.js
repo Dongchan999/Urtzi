@@ -203,11 +203,17 @@
     if (hpf) {
       var doc = xml(hpf), byId = {};
       find(doc, 'item').forEach(function (it) { byId[it.attrs.id] = it.attrs.href; });
-      find(doc, 'itemref').forEach(function (r) { var h = byId[r.attrs.idref]; if (h && /section\d+\.xml$/i.test(h)) names.push(h.replace(/^\//, '')); });
+      find(doc, 'itemref').forEach(function (r) {
+        var href = byId[r.attrs.idref];
+        if (!href) return;
+        var name = href.replace(/^(?:\.\/|\/)/, '');
+        if (/^section\d+\.xml$/i.test(name)) name = 'Contents/' + name;
+        if (/^Contents\/section\d+\.xml$/i.test(name) && parts[name] != null && names.indexOf(name) < 0) names.push(name);
+      });
     }
-    if (!names.length) for (var k in parts) if (/^Contents\/section\d+\.xml$/i.test(k)) names.push(k);
-    names.sort(function (a, b) { return Number(/(\d+)\.xml$/i.exec(a)[1]) - Number(/(\d+)\.xml$/i.exec(b)[1]); });
-    return names.filter(function (n, i) { return names.indexOf(n) === i && parts[n] != null; });
+    if (names.length) return names;
+    for (var k in parts) if (/^Contents\/section\d+\.xml$/i.test(k)) names.push(k);
+    return names.sort(function (a, b) { return Number(/(\d+)\.xml$/i.exec(a)[1]) - Number(/(\d+)\.xml$/i.exec(b)[1]); });
   }
   function titleOf(parts) {
     var hpf = parts['Contents/content.hpf'];

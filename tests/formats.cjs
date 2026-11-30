@@ -53,6 +53,11 @@ assert.equal(cli('render', path.join(ROOT, 'examples', 'reading-layout.docx')).s
 
 // 2. HWPX: paragraphs, styles, tables, notes, and what was not read
 const parts = zip.parts(path.join(__dirname, 'fixtures', 'report.hwpx'), '');
+const reordered = Object.assign({}, parts, {
+  'Contents/content.hpf': '<package><item id="a" href="section0.xml"/><item id="b" href="./section1.xml"/><spine><itemref idref="b"/><itemref idref="a"/></spine></package>'
+});
+assert.equal(H.text(reordered), [1, 0].map(i => H.text({ ['Contents/section' + i + '.xml']: parts['Contents/section' + i + '.xml'] })).join('\n'));
+assert.equal(H.read(reordered).sections, 2);
 const d = H.read(parts);
 assert.equal(d.title, '회의 결과 보고서'); assert.equal(d.sections, 2); assert.equal(d.notes, 2);
 const html = d.html;

@@ -139,7 +139,6 @@ namespace Urtzi {
             VerifyPlan(output);
             VerifyFont(output);
             VerifyFormats(output);
-            VerifyChrome(output);
             string imports="DOCX/PDF fixtures unavailable; import checks skipped.";
             string fixtures=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"tests","fixtures");
             if(Directory.Exists(fixtures)) {
@@ -149,6 +148,7 @@ namespace Urtzi {
                 VerifyPdfWorker(fixtures);
                 imports="PASS: DOCX figures, chart, table scroll, selection and pagination; PDF original pages, page resume, text view, bounded workers and failure handling; search, zoom and reading-position restore.";
             }
+            VerifyChrome(output);
             File.WriteAllText(log,"PASS: native file open; start screen, links, recent list, back/forward; TXT editing and saving in the original encoding; research board decisions and evidence links; settings, Claude Desktop connection, leases and API key; AI chat with attachments, grades, tools, reader worker, static web pages and Excel; schedule, tasks, reminders (once, only confirmed, Windows schedule kept), dates from documents, today on the start screen, folder search; a chosen font file measures and draws (= its own advance widths, also in Urtzi.exe --mcp --font); file kinds from bytes (renamed files, old .hwp refused with a reason), Hangul HWPX with the parts not read listed; Chrome/Edge connection (native messaging only for Urtzi's extension, pages saved without scripts); Urtzi.exe --mcp without Node (same line breaks as Node, sheets, report/resolve, root jail); WPF bitmap; centered reading; width round trip; field columns; Korean drag and copy; Unicode; scroll; incremental solve; viewport; empty document; TXT decoding and literal text."+Environment.NewLine+imports,Encoding.UTF8);
         }
         static void VerifyWrap(DocumentView view,Engine engine,FontBook fonts) {
@@ -930,17 +930,13 @@ namespace Urtzi {
             try {
                 WaitFor(window,()=>window.OnStartScreen);
                 window.FollowLink("urtzi:settings");
-                window.FollowLink("urtzi:chrome-on");
-                var on=ChromeHost.RegisteredFor(exe);
-                Require(on.Contains("Chrome") && on.Contains("Edge"),"크롬·엣지 등록 ("+String.Join(",",on)+")");
-                string manifest=File.ReadAllText(Reader.ChromeManifestOverride,Encoding.UTF8);
-                Require(manifest.Contains("\"allowed_origins\":[\"chrome-extension://"+ChromeHost.ExtensionId+"/\"]") && manifest.Contains("\"type\":\"stdio\""),"호스트 매니페스트");
-                var view=window.TextView; view.SelectAll();
-                Require(view.Selected.Contains("크롬 연결") && view.Selected.Contains("켜짐"),"설정 화면의 크롬 연결");
+                var view=window.TextView;
                 Func<string,string[],System.Collections.Generic.List<string>> talk=(origin,messages)=>{
                     var replies=new System.Collections.Generic.List<string>();
-                    using(var p=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe,"\""+origin+"\" --parent-window=0") {
-                        UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true})) {
+                    var start=new System.Diagnostics.ProcessStartInfo(exe,"\""+origin+"\" --parent-window=0") {
+                        UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true};
+                    start.EnvironmentVariables["URTZI_READING_FOLDER"]=Reader.HistoryFolder;
+                    using(var p=System.Diagnostics.Process.Start(start)) {
                         var stdin=p.StandardInput.BaseStream; var stdout=p.StandardOutput.BaseStream;
                         try {
                             foreach(var m in messages) {
@@ -979,7 +975,15 @@ namespace Urtzi {
                 Require(other.Count==1 && other[0]=="exit:3","다른 확장에는 답하지 않음 ("+String.Join(" | ",other)+")");
                 window.FollowLink(file); WaitFor(window,()=>window.Title==Path.GetFileName(file)+" · Urtzi");
                 view.SelectAll(); Require(view.Selected.Contains("그려진 본문"),"저장한 페이지 열기");
-                window.FollowLink("urtzi:settings"); window.FollowLink("urtzi:chrome-off");
+                window.GoBack();
+                window.FollowLink("urtzi:chrome-on");
+                var on=ChromeHost.RegisteredFor(exe);
+                Require(on.Contains("Chrome") && on.Contains("Edge"),"크롬·엣지 등록 ("+String.Join(",",on)+"; "+window.StatusText+")");
+                string manifest=File.ReadAllText(Reader.ChromeManifestOverride,Encoding.UTF8);
+                Require(manifest.Contains("\"allowed_origins\":[\"chrome-extension://"+ChromeHost.ExtensionId+"/\"]") && manifest.Contains("\"type\":\"stdio\""),"호스트 매니페스트");
+                view.SelectAll();
+                Require(view.Selected.Contains("크롬 연결") && view.Selected.Contains("켜짐"),"설정 화면의 크롬 연결");
+                window.FollowLink("urtzi:chrome-off");
                 Require(ChromeHost.RegisteredFor(exe).Count==0 && !File.Exists(Reader.ChromeManifestOverride),"크롬 연결 끄기");
             } finally {
                 window.Confirm=null; window.Close();
