@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Urtzi 보내기",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "버튼을 누른 탭 하나를 Urtzi로 보냅니다. 스크립트가 다 그린 뒤의 페이지를, 원하면 그림까지 PNG·JPEG로 담아 문서 폴더에 저장하고 Urtzi로 엽니다.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA4CV8vquoxyKFI6LFYIuMA43HrauzhGJkx0PWGk+W7wUSuxfNiGzvEPQokbXp3Qgl5M9OfMzeeCWiAGy1Aae2IQNes2Rds8qvMnC/40t1ml2KvyVHCsbCSOxIWd5tqKjtEXfoologx9jESLXJRhx6tt4OHGDTNNSiXhQpwD2Y65i38mHifDO49vrHfPDyXaW+iBj5o7YxaviNmNdKWWuDDfxDFPELDWPRLt+OPwWMHouHc0YV2Pxr3k53XmWfSrwTdZOxTPTGs7zpl1fHegixbb2UK5u34l7z9UOIhp8gL/FPLR9JCcB7VgjLiS4GT+qIeylOiYJVv0Imy0ANrXv4oQIDAQAB",
   "minimum_chrome_version": "116",

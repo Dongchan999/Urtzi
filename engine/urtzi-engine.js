@@ -192,7 +192,7 @@
     details, summary, figure, figcaption, dl, dt, dd, form, fieldset, legend, address, center, hgroup, menu, search { display: block; }
     dd { margin-left: 40px; }
     head, style, script, title, meta, link, noscript, template { display: none; }
-    img, svg, table { display: block; }
+    svg, table { display: block; }
     h1 { font-size: 2em; font-weight: 700; margin: 0.67em 0; }
     h2 { font-size: 1.5em; font-weight: 700; margin: 0.75em 0; }
     h3 { font-size: 1.17em; font-weight: 700; margin: 0.83em 0; }
@@ -350,6 +350,11 @@
     const em = cs.fontSize;
 
     cs.display = props.display || 'inline';
+    cs.floatSide = /^(left|right)$/.test(props.float) ? props.float : null;
+    cs.flexRow = /^(inline-)?flex$/.test(cs.display) && (!props['flex-direction'] || props['flex-direction']==='row') && (!props['flex-wrap'] || props['flex-wrap']==='nowrap');
+    cs.rowGap = Math.max(0, px(len(props['column-gap'] || props.gap || '0', em), 0));
+    cs.justify = props['justify-content'];
+    cs.alignItems = props['align-items'];
     if (!props.display && node.attrs['data-for'] && (node.tag === 'table' || node.tag === 'figure')) cs.display = 'block';
     cs.margin = [0, 0, 0, 0];
     cs.autoLeft = props['margin-left'] === 'auto';
@@ -575,7 +580,7 @@
     if (node.tag === 'svg') box.replaced = readVector(node);
     let run = [];
     const flush = () => {
-      if (run.some((r) => r.br || (r.text && /\S/.test(r.text)))) {
+      if (run.some((r) => r.br || r.picture || (r.text && /\S/.test(r.text)))) {
         box.children.push({ id: ++boxId, kind: 'text', inlines: run, cs: node.cs, x: 0, y: 0, w: 0, h: 0, lines: [] });
       }
       run = [];
@@ -586,7 +591,11 @@
         const ccs = ch.cs;
         if (ccs.display === 'none') continue;
         if (ch.tag === 'br') { run.push({ br: true, cs: ccs }); continue; }
-        if (ccs.display === 'inline') visit(ch, ccs);
+        if (node.cs.flexRow && n===node || ccs.floatSide) {
+          flush(); box.children.push(makeBox(ch));
+        } else if (ch.tag==='img' && /^(inline|inline-block)$/.test(ccs.display)) {
+          run.push({picture:makeBox(ch), text:'', cs:ccs});
+        } else if (ccs.display === 'inline') visit(ch, ccs);
         else { flush(); box.children.push(makeBox(ch)); }
       }
     };
@@ -777,27 +786,49 @@
     return result(best || [source]);
   }
 
-  function layoutText(box, W, measure) {
+  function layoutText(box, fullWidth, measure, floats, originX, originY) {
+    let W=fullWidth, inset=0, usedHeight=0;
+    function lineSpace() {
+      if (!floats) return;
+      let left=originX, right=originX+fullWidth, next=Infinity;
+      for (const f of floats) if (originY+usedHeight < f.bottom && originY+usedHeight >= f.top) {
+        if (f.side==='left') left=Math.max(left,f.edge); else right=Math.min(right,f.edge);
+        next=Math.min(next,f.bottom);
+      }
+      if (right<=left && next<Infinity) { usedHeight=next-originY; lineSpace(); return; }
+      inset=left-originX; W=Math.max(0,right-left);
+    }
+    lineSpace();
     // 탐욕 줄바꿈은 폭에 대해 단조롭다. 줄바꿈 결과가 같은 폭 구간 [lo, hi)을 저장해 두면 그 안의 폭에서는 다시 계산하지 않는다.
     const tc = box._tc;
-    if (tc && tc.m === measure && (tc.width === W || (W >= tc.lo - 1e-6 && W < tc.hi))) {
+    if (!floats && tc && tc.m === measure && (tc.width === W || (W >= tc.lo - 1e-6 && W < tc.hi))) {
       counters.textHits++;
       box.lines = tc.lines; box.w = W; box.h = tc.h;
       return tc.h;
     }
     counters.textLayouts++;
-    if (!box.literal && box.cs.textWrap === 'balance') {
+    if (!floats && !box.literal && box.cs.textWrap === 'balance' && !box.inlines.some(r=>r.picture)) {
       const h = balancedParagraph(box, W, measure);
       if (h !== null) { box._tc = {m:measure, width:W, lines:box.lines, h}; return h; }
     }
-    let hi = Infinity, longWord = false, minTokenWidth = 0, clippedGap = false;
+    let hasPicture = false, hi = Infinity, longWord = false, minTokenWidth = 0, clippedGap = false;
     let hasContent = false, hanging = 0;
     const lines = [];
     let line = { frags: [], w: 0, lh: 0 };
-    const pushLine = () => { lines.push(line); line = { frags: [], w: 0, lh: 0 }; hasContent = false; hanging = 0; };
+    const pushLine = () => { line.left=inset; line.available=W; line.top=usedHeight; usedHeight+=line.lh || box.cs.lineHeight; lines.push(line); lineSpace(); line = { frags: [], w: 0, lh: 0 }; hasContent = false; hanging = 0; };
     const trimTrailing = () => { while (line.frags.length && line.frags[line.frags.length - 1].space) line.w -= line.frags.pop().w; };
     for (const it of box.inlines) {
       const cs = it.cs;
+      if (it.picture) {
+        const pic=it.picture, natural=pic.replaced;
+        const requested=resolve(cs.width,fullWidth) || natural.w || cs.fontSize;
+        let w=Math.min(W,requested);
+        if (line.frags.length && line.w+w>W) { trimTrailing(); pushLine(); w=Math.min(W,requested); }
+        const h=(resolve(cs.height,fullWidth) || natural.h || cs.fontSize)*w/requested;
+        line.frags.push({picture:pic,w,h,cs});
+        line.w+=w; line.lh=Math.max(line.lh,h,cs.lineHeight); hasContent=true; hasPicture=true;
+        continue;
+      }
       if (it.br) { if (!line.lh) line.lh = cs.lineHeight; trimTrailing(); pushLine(); continue; }
       const font = fontOf(cs);
       const raw = box.literal ? it.text : it.text.replace(/[ \t\r\n\f]+/g, ' ');
@@ -866,15 +897,16 @@
     const align = box.cs.textAlign;
     for (const ln of lines) {
       if (!ln.lh) ln.lh = box.cs.lineHeight;
-      let x = align === 'center' ? (W - ln.w) / 2 : align === 'right' ? W - ln.w : 0;
+      let x = ln.left + (align === 'center' ? (ln.available - ln.w) / 2 : align === 'right' ? ln.available - ln.w : 0);
       for (const f of ln.frags) { f.x = x; x += f.w; }
-      ln.y = y;
-      y += ln.lh;
+      ln.y = ln.top;
+      y = ln.y + ln.lh;
     }
     box.lines = lines;
-    box.w = W;
+    box.w = fullWidth;
     box.h = y;
-    if (clippedGap) {
+    if (floats) box._tc=null;
+    else if (clippedGap || hasPicture) {
       // A slightly wider line may expose another literal separator.
       box._tc = { m: measure, width: W, lines, h: y };
     } else if (!longWord && align === 'left' && box.cs.textWrap !== 'balance') {
@@ -898,7 +930,7 @@
     return left;
   }
 
-  function layoutBlock(box, availW, measure, forceW) {
+  function layoutBlock(box, availW, measure, forceW, floats, originX=0, originY=0) {
     const cs = box.cs;
     const pad = cs.padding, bw = cs.borderWidth, mar = cs.margin;
     let w;
@@ -920,33 +952,80 @@
     } else if (box.replaced) {
       const rw = box.replaced.w || cw;
       box.replaced.dw = Math.min(rw, cw);
-      box.replaced.dh = box.replaced.h || Math.round(box.replaced.dw * 0.56);
+      box.replaced.dh = (box.replaced.h && rw ? box.replaced.h*box.replaced.dw/rw : Math.round(box.replaced.dw * 0.56));
       if (box.replaced.vector) {
         box.replaced.dh = rw ? box.replaced.h * box.replaced.dw / rw : 0;
         y += 22 * box.replaced.warnings.length;
       }
       y += box.replaced.dh;
+    } else if (cs.flexRow && box.children.length) {
+      const items=box.children, gap=cs.rowGap;
+      const sizes=items.map(k=>{
+        // Anonymous text items carry the container's style: its width and padding are not theirs.
+        const own=k.kind!=='text';
+        if (own && k.cs.width!=null) return resolve(k.cs.width,cw);
+        if (k.replaced) return k.replaced.w || k.cs.fontSize;
+        if (k._preferredMeasure===measure) return k._preferredWidth;
+        let width=0;
+        for (const child of walkBoxes(k)) if (child.inlines) {
+          let preferred=0;
+          for (const r of child.inlines) preferred+=r.picture ? r.picture.replaced.w || r.cs.fontSize : measure(fontOf(r.cs),r.text || '');
+          width=Math.max(width,preferred);
+        }
+        k._preferredMeasure=measure;
+        k._preferredWidth=width+(own ? k.cs.padding[1]+k.cs.padding[3]+2*k.cs.borderWidth : 0);
+        return k._preferredWidth;
+      });
+      const margin=k=>k.kind==='text' ? [0,0,0,0] : k.cs.margin;
+      const margins=items.reduce((sum,k)=>sum+margin(k)[1]+margin(k)[3],0);
+      const space=Math.max(0,cw-margins-gap*(items.length-1)), total=sizes.reduce((a,b)=>a+b,0);
+      const scale=total>space ? space/total : 1, spare=Math.max(0,space-total);
+      let x=innerX+(cs.justify==='center'?spare/2:cs.justify==='flex-end'?spare:0), height=0;
+      for (let i=0;i<items.length;i++) {
+        const k=items[i], width=sizes[i]*scale;
+        if (k.kind==='text') layoutText(k,width,measure); else layoutBlock(k,width,measure,width);
+        const m=margin(k); k.x=x+m[3]; height=Math.max(height,k.h+m[0]+m[2]);
+        x+=width+m[1]+m[3]+gap+(cs.justify==='space-between' && items.length>1 ? spare/(items.length-1) : 0);
+      }
+      for (const k of items) {
+        const m=margin(k), free=height-k.h-m[0]-m[2];
+        k.y=y+m[0]+(cs.alignItems==='center'?free/2:cs.alignItems==='flex-end'?free:0);
+      }
+      y+=height;
     } else if (cs.layout === 'references') {
       y = layoutReferences(box, cw, innerX, y, measure);
     } else if (cs.layout === 'field' || cs.layout === 'interactive-field') {
       y = layoutField(box, cw, innerX, y, measure);
     } else {
+      const localFloats=box.children.some(k=>k.node && k.cs.floatSide);
+      if (localFloats) floats=floats ? floats.slice() : [];
       let cursor = y, prevMb = 0, first = true;
       for (const k of box.children) {
         if (k.kind === 'text') {
-          layoutText(k, cw, measure);
           k.x = innerX; k.y = cursor + (first ? 0 : prevMb);
+          layoutText(k,cw,measure,floats,originX+k.x,originY+k.y);
           cursor = k.y + k.h; prevMb = 0;
         } else {
-          layoutBlock(k, cw, measure);
+          if (k.cs.floatSide) {
+            const m=k.cs.margin, width=Math.max(0,Math.min(cw-m[1]-m[3],resolve(k.cs.width,cw) || (k.replaced && k.replaced.w) || cw/2));
+            layoutBlock(k,cw,measure,width);
+            let top=originY+cursor+prevMb;
+            for (const f of floats) if (f.side===k.cs.floatSide || cw-width-m[1]-m[3] < f.outerWidth) top=Math.max(top,f.bottom);
+            k.x=innerX+(k.cs.floatSide==='left'?m[3]:cw-width-m[1]); k.y=top-originY+m[0];
+            floats.push({side:k.cs.floatSide,top,bottom:originY+k.y+k.h+m[2],outerWidth:width+m[1]+m[3],
+              edge:originX+k.x+(k.cs.floatSide==='left'?width+m[1]:-m[3])});
+            continue;
+          }
           const mt = k.cs.margin[0];
           k.y = first ? cursor + mt : cursor + Math.max(prevMb, mt);
+          layoutBlock(k,cw,measure,undefined,floats,originX+innerX+k.cs.margin[3],originY+k.y);
           k.x = innerX + blockLeft(k, cw, false);
           cursor = k.y + k.h; prevMb = k.cs.margin[2];
         }
         first = false;
       }
       y = cursor + prevMb;
+      if (localFloats) for (const f of floats) y=Math.max(y,f.bottom-originY);
     }
     let h = y + pad[2] + bw;
     if (cs.height != null) h = resolve(cs.height, 0) || h;
@@ -980,6 +1059,11 @@
         let line=0,word=0;
         for(const r of b.inlines){
           if(r.br){line=word=0;continue;}
+          if(r.picture){
+            const width=px(r.cs.width,r.picture.replaced.w || r.cs.fontSize);
+            line+=width; narrow=Math.max(narrow,width); wide=Math.max(wide,line); word=0;
+            continue;
+          }
           for(const t of r.text.replace(/\s+/g,' ').split(/( )/)){
             const w=measure(fontOf(r.cs),t);line+=w;word=t===' '?0:word+w;
             narrow=Math.max(narrow,word);wide=Math.max(wide,line);
@@ -1683,6 +1767,13 @@ function skyTop(sk) { let m = 0; for (let i = 0; i < sk.length; i++) if (sk[i].t
     if (box.kind === 'text') {
       for (const ln of box.lines) {
         for (const f of ln.frags) {
+          if (f.picture) {
+            const pic=f.picture.replaced, left=x+f.x, top=y+ln.y+ln.lh-f.h;
+            dl.push(pic.ref ? {t:'image',ref:pic.ref,x:left,y:top,w:f.w,h:f.h} :
+              {t:'rect',x:left,y:top,w:f.w,h:f.h,fill:'rgba(120,130,150,0.18)',r:2});
+            if (f.cs.href) dl.push({t:'link',x:left,y:top,w:f.w,h:f.h,href:f.cs.href});
+            continue;
+          }
           if (f.space && !opts.selectable && !f.deco) continue;
           const cmd = { t: 'text', x: x + f.x, y: y + ln.y + ln.lh / 2, text: f.text, font: f.font, color: f.color };
           if (opts.selectable && Number.isFinite(f.offset)) { cmd.offset = f.offset; cmd.width = f.w; cmd.lineHeight = ln.lh; }
@@ -1855,7 +1946,7 @@ function skyTop(sk) { let m = 0; for (let i = 0; i < sk.length; i++) if (sk[i].t
     return doc.height;
   }
 
-  function* walkBoxes(box) { yield box; if(box.grid && box.grid.caption)yield* walkBoxes(box.grid.caption); for (const c of box.children || []) yield* walkBoxes(c); }
+  function* walkBoxes(box) { yield box; if(box.inlines) for(const r of box.inlines) if(r.picture) yield r.picture; if(box.grid && box.grid.caption)yield* walkBoxes(box.grid.caption); for (const c of box.children || []) yield* walkBoxes(c); }
   const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
 /* 캔버스 측정/실행기 (브라우저 전용) */

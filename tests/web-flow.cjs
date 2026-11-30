@@ -1,0 +1,31 @@
+'use strict';
+const assert = require('assert').strict;
+const engine = require('../engine/urtzi-engine.js');
+const measure = (_, text) => Array.from(text).length * 8;
+const image = '<img data-ref="icon" width="32" height="24">';
+function paint(html, width) {
+  const doc = engine.loadDocument('<body style="margin:0;font-size:16px;line-height:24px">' + html + '</body>', {selectable:true});
+  engine.layoutDocument(doc, width, measure, {});
+  return engine.paintDocument(doc, {selectable:true});
+}
+for (const width of [320,760]) {
+  const inline = paint('left'+image+'right',width);
+  const pic = inline.find(c=>c.t==='image'), left=inline.find(c=>c.text==='left'), right=inline.find(c=>c.text==='right');
+  assert.equal(pic.x, left.x+left.width);
+  assert.equal(right.x,pic.x+pic.w);
+  assert.equal(right.y,left.y);
+  for (const side of ['left','right']) {
+    const flow=paint('<img data-ref="icon" width="64" height="48" style="float:'+side+'"><p style="margin:0">'+('word '.repeat(120))+'</p>',width);
+    const words=flow.filter(c=>c.text==='word');
+    assert.equal(flow.find(c=>c.t==='image').x,side==='left'?0:width-64);
+    for (const c of words.filter(c=>c.y<48)) assert(side==='left'?c.x>=64:c.x+c.width<=width-64);
+    assert(words.some(c=>c.y>48 && c.x===0));
+  }
+  const row=paint('<div style="display:flex;gap:12px"><span>one</span><span>two</span></div>',width);
+  const [a,b]=row.filter(c=>c.t==='text');
+  assert.equal(a.y,b.y);assert.equal(b.x,a.x+a.width+12);
+  // Bare text in a flex row is its own item: it must not take the container's width or padding.
+  const sized=paint('<div style="display:flex;width:300px;padding:0 20px">label <b>bold</b></div>',width).filter(c=>c.t==='text');
+  assert.equal(sized.length,2);assert.equal(sized[0].y,sized[1].y);assert.equal(sized[0].x,20);assert(sized[1].x<200);
+}
+console.log('PASS inline image, left/right float and single flex row at two widths');

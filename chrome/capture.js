@@ -11,7 +11,7 @@
 // the file. Hidden images and empty sizing spacers go.
 function urtziCapture(maxChars) {
   const ENGINE_BLOCK = new Set(['HTML', 'BODY', 'DIV', 'SECTION', 'ARTICLE', 'HEADER', 'FOOTER', 'MAIN', 'NAV', 'ASIDE', 'P', 'UL', 'OL',
-    'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BLOCKQUOTE', 'PRE', 'LI', 'IMG', 'TABLE', 'DETAILS', 'SUMMARY', 'FIGURE', 'FIGCAPTION',
+    'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'BLOCKQUOTE', 'PRE', 'LI', 'TABLE', 'DETAILS', 'SUMMARY', 'FIGURE', 'FIGCAPTION',
     'DL', 'DT', 'DD', 'FORM', 'FIELDSET', 'LEGEND', 'ADDRESS', 'CENTER', 'HGROUP', 'MENU', 'SEARCH', 'THEAD', 'TBODY', 'TFOOT', 'TR', 'TD', 'TH', 'CAPTION']);
   const live = Array.from(document.documentElement.querySelectorAll('*'));
   const doc = document.documentElement.cloneNode(true);
@@ -25,7 +25,13 @@ function urtziCapture(maxChars) {
     const d = cs.display;
     const want = /^inline/.test(d) || d === 'contents' || d === 'ruby' ? 'inline' : d === 'list-item' ? 'list-item' : 'block';
     const engine = a.tagName === 'LI' ? 'list-item' : ENGINE_BLOCK.has(a.tagName) ? 'block' : 'inline';
-    if (want !== engine && !/^TABLE|^T[RDHB]|^THEAD|^TFOOT|^CAPTION/.test(a.tagName)) out.push('display:' + want);
+    const row = (d === 'flex' || d === 'inline-flex') && cs.flexDirection === 'row' && cs.flexWrap === 'nowrap';
+    if (row) out.push('display:flex', 'column-gap:' + cs.columnGap, 'justify-content:' + cs.justifyContent, 'align-items:' + cs.alignItems);
+    else if (want !== engine && !/^TABLE|^T[RDHB]|^THEAD|^TFOOT|^CAPTION/.test(a.tagName)) out.push('display:' + want);
+    const floated = cs.cssFloat === 'left' || cs.cssFloat === 'right';
+    if (floated) out.push('float:' + cs.cssFloat);
+    const inRow = parent && /^(inline-)?flex$/.test(parent.display) && parent.flexDirection === 'row' && parent.flexWrap === 'nowrap';
+    if ((floated || inRow) && !a.style.width) out.push('width:' + a.getBoundingClientRect().width + 'px');
     const box = (p) => [cs[p + 'Top'], cs[p + 'Right'], cs[p + 'Bottom'], cs[p + 'Left']].map((v) => Math.round(px(v) * 10) / 10 + 'px');
     const m = box('margin'), pd = box('padding');
     if (m.some((v) => v !== '0px')) out.push('margin:' + m.join(' '));

@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="ko"><meta charset="utf-8"><title>저장한 웹페이지 비교 · Urtzi</title>
+<style>
+*{box-sizing:border-box}body{font:15px system-ui;margin:16px;color:#182526}header{display:flex;align-items:center;gap:16px;flex-wrap:wrap}main{display:flex;gap:16px;overflow-x:auto}section{flex:none}h2{font-size:16px}iframe,#reader{display:block;border:1px solid #aaa;height:70vh;width:var(--width);box-sizing:content-box}#reader{overflow:auto}canvas{display:block;position:sticky;top:0}input,select{font:inherit}
+</style>
+<header><label>저장한 HTML <input type="file" id="file" accept=".html,.htm"></label><label>비교 폭 <select id="size"><option>360</option><option selected>760</option><option>960</option></select> px</label></header>
+<p id="status" role="status">Chrome 확장으로 저장한 HTML을 선택하세요.</p>
+<main><section><h2>브라우저</h2><iframe id="original" sandbox title="브라우저 배치"></iframe></section><section><h2>Urtzi</h2><div id="reader"><div id="sheet"><canvas id="view"></canvas></div></div></section></main>
+<script src="../engine/urtzi-engine.js"></script>
+<script>
+'use strict';
+const el=id=>document.getElementById(id);
+const reader=el('reader'), view=el('view'), ctx=view.getContext('2d');
+let doc, images, commands=[], generation=0, scheduled=false;
+function redraw(){
+  scheduled=false;
+  const w=reader.clientWidth,h=reader.clientHeight,scale=devicePixelRatio;
+  if(!w || !h)return;
+  view.style.width=w+'px';view.style.height=h+'px';
+  view.width=Math.round(w*scale);view.height=Math.round(h*scale);
+  ctx.setTransform(scale,0,0,scale,0,0);
+  ctx.fillStyle=doc && doc.body.cs.background || 'white';ctx.fillRect(0,0,w,h);
+  ctx.translate(0,-reader.scrollTop);
+  UrtziEngine.drawList(ctx,commands,scale,{images});
+}
+function schedule(){if(!scheduled){scheduled=true;requestAnimationFrame(redraw)}}
+function layout(){
+  document.documentElement.style.setProperty('--width',el('size').value+'px');
+  if(!doc)return;
+  UrtziEngine.layoutDocument(doc,reader.clientWidth,UrtziEngine.canvasMeasurer(),{budget:0});
+  commands=UrtziEngine.paintDocument(doc).slice(1);
+  el('sheet').style.height=doc.height+'px';
+  schedule();
+}
+el('file').onchange=async()=>{
+  const id=++generation, file=el('file').files[0];if(!file)return;
+  try {
+    const html=await file.text();if(id!==generation)return;
+    el('original').srcdoc='<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src '+ "'none'" +'; img-src data:; style-src '+ "'unsafe-inline'" +'">'+html;
+    doc=UrtziEngine.loadDocument(html,{});images=new Map();reader.scrollTop=0;layout();
+    const loaded=await UrtziEngine.loadImages(doc);
+    if(id===generation){images=loaded;schedule();el('status').textContent=file.name;}
+  }catch(e){if(id===generation)el('status').textContent=e.message;}
+};
+el('size').onchange=layout;reader.onscroll=schedule;new ResizeObserver(layout).observe(reader);layout();
+</script></html>
