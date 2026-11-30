@@ -102,3 +102,20 @@ for (const width of [1100, 700, 380]) {
   assert.equal(nd.linkAt(shifted.x + 1, shifted.y), 'far.html');
 }
 console.log('PASS links (inline, block, topmost, table clip), start page (escape, dates, empty, 24 max, widths, decode), native openStart/linkAt');
+
+// With the recent list in the window's left pane, the page keeps only documents read part-way
+// (at most three) and stays one screen long however many files have been opened.
+{
+  const many = Array.from({ length: 40 }, (_, i) => ({ path: 'C:\\d\\f' + i + '.html', name: 'f' + i + '.html', kind: 'html', opened: '2026-12-01T07:' + String(10 + i).padStart(2, '0'),
+    progress: i % 4 === 0 ? 0.5 : i % 4 === 1 ? 1 : 0 }));
+  const side = S.html({ version: 'x', now: '2026-12-01T08:00', recent: many, sideList: true });
+  assert.equal((side.match(/urtzi:open\?/g) || []).length, 3, 'three to continue');
+  assert(side.includes('이어 읽기') && side.includes('왼쪽 목록'));
+  assert(!side.includes('class="ex"'), 'examples shrink to one line after five documents');
+  const fresh = S.html({ version: 'x', now: '2026-12-01T08:00', recent: [], sideList: true });
+  assert(fresh.includes('class="ex"') && fresh.includes('왼쪽 목록'));
+  assert.equal(S.partWay({ pages: 10, page: 0 }), false);
+  assert.equal(S.partWay({ pages: 10, page: 4 }), true);
+  assert.equal(S.partWay({ progress: 0.99 }), false);
+  console.log('PASS start page with the recent list beside it');
+}

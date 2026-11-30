@@ -11,7 +11,8 @@ namespace Urtzi {
         public string path, name, kind, opened;
     }
     sealed class RecentFiles {
-        public const int Limit=24;
+        // Enough for the left pane's list (searchable); the start page shows far fewer.
+        public const int Limit=300;
         readonly string file;
         public RecentFiles(string folder) {file=Path.Combine(folder,"recent-files.json");}
         public static string Now() {return DateTime.Now.ToString("yyyy-MM-dd'T'HH:mm",CultureInfo.InvariantCulture);}

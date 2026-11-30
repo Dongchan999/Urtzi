@@ -1160,7 +1160,18 @@ namespace Urtzi {
                 window.SectionNote(history);
                 string logged=File.ReadAllText(log,Encoding.UTF8);
                 Require(logged.Contains("\"via\":\"summary-card\"") && logged.Contains("고구려 고분군이 세계유산이 되었다."),"메모로: 요약을 근거와 함께 메모로");
-                window.ShowStart(); Require(window.Panes==null && !window.LeftPaneShown && !window.CardsShown,"시작 화면에는 곁 칸 없음");
+                window.ShowStart(); Require(window.Panes==null && window.LeftPaneShown && !window.CardsShown,"시작 화면: 왼쪽은 문서 목록, AI 칸은 없음");
+                // the left list: this file under 오늘, found by part of its name, pinned to the top
+                string title=Reader.DocTitle(file,Path.GetFileName(file));
+                Func<bool> listed=()=>window.DocsList.Children.OfType<System.Windows.Controls.Button>().Any(b=>b.Content is System.Windows.Controls.TextBlock && ((System.Windows.Controls.TextBlock)b.Content).Text==title);
+                Require(listed(),"왼쪽 목록에 최근 문서");
+                window.DocSearch.Text="없는-이름-zz"; Require(!listed(),"찾기 칸으로 거르기");
+                window.DocSearch.Text=title.Substring(0,6); Require(listed(),"이름 일부로 찾기");
+                window.DocSearch.Text="";
+                window.SetPinned(file,true);
+                Require(window.DocsList.Children[0] is System.Windows.Controls.TextBlock && ((System.Windows.Controls.TextBlock)window.DocsList.Children[0]).Text=="고정됨" && listed(),"맨 위에 고정");
+                window.SetPinned(file,false);
+                window.TextView.SelectAll(); Require(window.TextView.Selected.Contains("왼쪽 목록"),"시작 화면: 최근 격자 대신 왼쪽 목록 안내와 이어 읽기");
                 window.FollowLink(new Uri(file).AbsoluteUri);
                 WaitFor(window,()=>window.Panes!=null && window.SideCards.Any(k=>k.noteId==note));
                 var card=window.SideCards.First(k=>k.noteId==note);

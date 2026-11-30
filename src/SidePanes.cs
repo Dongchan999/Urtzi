@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -42,7 +43,19 @@ namespace Urtzi {
         Button outlineTab, topicTab, panesButton;
         Canvas cardCanvas;
         TextBlock cardHint;
-        bool panesWanted=true, showTopics;
+        bool panesWanted=true, refittingStart;
+        // The left pane's tab the person chose: "outline", "topics" or "docs". App screens
+        // (start, settings, schedule) have no outline, so they always show "docs".
+        string leftChoice="outline";
+        string LeftMode {get{return panes==null ? "docs" : leftChoice;}}
+        bool showTopics {get{return LeftMode=="topics";}}
+        // The left pane would be shown: wanted, not editing, window wide enough.
+        internal bool LeftPaneWanted {get{return panesWanted && !editing && ActualWidth>=1000;}}
+        Button docsTab;
+        StackPanel docsHead, docsList;
+        TextBox docSearch;
+        string docKind="all";
+        readonly List<Button> kindChips=new List<Button>();
         Dictionary<string,object> panes;
         string panesFile, panesHash;
         // AI summary of this document's sections (HistoryFolder\summaries\<text hash>.json), or null.
@@ -66,7 +79,10 @@ namespace Urtzi {
         internal List<SideCard> SideCards {get{return cards;}}
         internal Dictionary<string,object> Panes {get{return panes;}}
         internal StackPanel LeftList {get{return leftList;}}
-        internal void ShowTopics(bool topics) { showTopics=topics; BuildLeft(); }
+        internal void ShowTopics(bool topics) { leftChoice=topics ? "topics" : "outline"; BuildLeft(); }
+        internal void ShowDocs() { leftChoice="docs"; BuildLeft(); }
+        internal TextBox DocSearch {get{return docSearch;}}
+        internal StackPanel DocsList {get{return docsList;}}
 
         void InitPanes(DockPanel frame,DockPanel tools) {
             panesButton=Tool("곁 칸",delegate { panesWanted=!panesWanted; FitPanes(); });
@@ -81,6 +97,9 @@ namespace Urtzi {
             leftEdge=new Border {BorderBrush=Hex("#c9d2ce"),BorderThickness=new Thickness(0,0,1,0),Child=left,Visibility=Visibility.Collapsed};
             DockPanel.SetDock(leftEdge,Dock.Left); frame.Children.Add(leftEdge);
             var tabs=new StackPanel {Orientation=Orientation.Horizontal,Margin=new Thickness(8,8,8,6)};
+            docsTab=new Button {Content="문서",Padding=new Thickness(12,1,12,1),Margin=new Thickness(0,0,4,0),ToolTip="고정한 문서와 최근 문서. 찾기 칸과 종류로 거를 수 있습니다."};
+            docsTab.Click+=delegate { ShowDocs(); };
+            tabs.Children.Add(docsTab);
             outlineTab=new Button {Content="목차",Padding=new Thickness(12,1,12,1),Margin=new Thickness(0,0,4,0),ToolTip="문서의 제목 순서. 누르면 그 자리로 갑니다."};
             topicTab=new Button {Content="주제",Padding=new Thickness(12,1,12,1),ToolTip="같은 낱말을 나누는 문단끼리 묶었습니다. 문서 순서와 상관없이 모입니다."};
             outlineTab.Click+=delegate { ShowTopics(false); };
@@ -88,6 +107,7 @@ namespace Urtzi {
             tabs.Children.Add(outlineTab); tabs.Children.Add(topicTab);
             DockPanel.SetDock(tabs,Dock.Top); left.Children.Add(tabs);
             leftList=new StackPanel {Margin=new Thickness(6,0,6,10)};
+            BuildDocsHead();
             leftScroll=new ScrollViewer {Content=leftList,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,Focusable=false};
             left.Children.Add(leftScroll);
 
@@ -122,7 +142,8 @@ namespace Urtzi {
                     panesFile=file; panesHash=TextHash(engine.Plain ?? ""); aiSummary=LoadSummary(panesHash);
                 } catch(Exception e) { panes=null; status.Text="곁 칸을 만들지 못했습니다: "+e.Message; }
             }
-            if(panes!=null) { BuildLeft(); BuildCards(); }
+            if(panes!=null) BuildCards();
+            BuildLeft();
             FitPanes();
         }
 
@@ -133,9 +154,14 @@ namespace Urtzi {
             if(leftEdge==null) return;
             bool any=panesWanted && panes!=null;
             double room=ActualWidth-(ChatOpen ? 400 : 0);
-            var leftWant=any && ActualWidth>=1000 ? Visibility.Visible : Visibility.Collapsed;
+            var leftWant=LeftPaneWanted ? Visibility.Visible : Visibility.Collapsed;
             var rightWant=any && room>=1100 ? Visibility.Visible : Visibility.Collapsed;
-            if(leftEdge.Visibility!=leftWant) leftEdge.Visibility=leftWant;
+            if(leftEdge.Visibility!=leftWant) {
+                leftEdge.Visibility=leftWant;
+                if(leftWant==Visibility.Visible && leftList.Children.Count==0) BuildLeft();
+                // The start page shows every recent file only when this list is not beside it.
+                if(onStart && !refittingStart) { refittingStart=true; try { view.OpenStart(StartJson()); } finally { refittingStart=false; } }
+            }
             if(rightEdge.Visibility!=rightWant) { rightEdge.Visibility=rightWant; panesLaidKey=null; }
             if(panesButton!=null) panesButton.FontWeight=panesWanted ? FontWeights.Bold : FontWeights.Normal;
             PlacePanes();
@@ -149,12 +175,17 @@ namespace Urtzi {
         void BuildLeft() {
             if(leftList==null) return;
             leftList.Children.Clear(); outlineButtons.Clear(); outlineCurrent=-2;
-            outlineTab.FontWeight=showTopics ? FontWeights.Normal : FontWeights.Bold;
-            topicTab.FontWeight=showTopics ? FontWeights.Bold : FontWeights.Normal;
+            string mode=LeftMode;
+            docsTab.FontWeight=mode=="docs" ? FontWeights.Bold : FontWeights.Normal;
+            outlineTab.FontWeight=mode=="outline" ? FontWeights.Bold : FontWeights.Normal;
+            topicTab.FontWeight=mode=="topics" ? FontWeights.Bold : FontWeights.Normal;
+            outlineTab.Visibility=topicTab.Visibility=panes==null ? Visibility.Collapsed : Visibility.Visible;
             outlineStarts=new int[0]; panesLaidKey=null;
+            if(mode=="docs") { leftList.Children.Add(docsHead); leftList.Children.Add(docsList); RefreshDocList(); }
             if(panes==null) return;
             var outline=PaneList(panes,"outline").OfType<Dictionary<string,object>>().ToList();
             outlineStarts=outline.Select(h=>PaneInt(h,"start")).ToArray();
+            if(mode=="docs") return;
             if(!showTopics) {
                 if(outline.Count==0) { leftList.Children.Add(Hint("제목이 없는 문서입니다. 주제 탭에서 내용끼리 묶어 볼 수 있습니다.")); return; }
                 int top=outline.Min(h=>PaneInt(h,"level"));
@@ -193,6 +224,132 @@ namespace Urtzi {
             return new Button {Content=new TextBlock {Text=text,TextWrapping=TextWrapping.Wrap,FontSize=size,FontWeight=weight},
                 Background=Brushes.Transparent,BorderThickness=new Thickness(0),HorizontalContentAlignment=HorizontalAlignment.Left,
                 Padding=new Thickness(4,2,4,2),Cursor=Cursors.Hand,Focusable=true};
+        }
+
+        // ------------------------------------------------------------ left: 문서 (pinned and recent)
+        void BuildDocsHead() {
+            docsHead=new StackPanel {Margin=new Thickness(0,0,0,6)};
+            var go=new WrapPanel {Margin=new Thickness(0,0,0,6)};
+            var open=SmallButton("열기"); open.ToolTip="문서 열기 (Ctrl+O)"; open.Click+=delegate { Choose(); }; go.Children.Add(open);
+            var plan=SmallButton("일정"); plan.Click+=delegate { GoPlan(); }; go.Children.Add(plan);
+            var board=SmallButton("연구 보드"); board.ToolTip="메모 기록(연구 보드)을 엽니다."; board.Click+=delegate { OpenBoard(); }; go.Children.Add(board);
+            docsHead.Children.Add(go);
+            docSearch=new TextBox {Margin=new Thickness(0,0,0,4),ToolTip="이름 일부로 거르기"};
+            docSearch.TextChanged+=delegate { RefreshDocList(); };
+            docsHead.Children.Add(docSearch);
+            var chips=new WrapPanel();
+            foreach(var pair in new[]{new[]{"all","전체"},new[]{"web","웹"},new[]{"doc","문서"},new[]{"sheet","표"},new[]{"board","보드"}}) {
+                string key=pair[0];
+                var chip=new Button {Content=pair[1],Tag=key,Padding=new Thickness(7,0,7,0),Margin=new Thickness(0,0,3,3),FontSize=11.5,Background=Brushes.Transparent};
+                chip.Click+=delegate { docKind=key; RefreshDocList(); };
+                kindChips.Add(chip); chips.Children.Add(chip);
+            }
+            docsHead.Children.Add(chips);
+            docsList=new StackPanel();
+        }
+        void OpenBoard() {
+            string mem=LoadSettings().memory;
+            string log=String.IsNullOrEmpty(mem) ? null : Path.Combine(mem,"log.jsonl");
+            if(log==null || !File.Exists(log)) { status.Text="아직 메모 기록이 없습니다. AI 칸이나 대화에서 메모를 남기면 연구 보드가 생깁니다."; return; }
+            ReadFile(log);
+        }
+        // web: pages sent from Chrome; board: memory logs; sheet: tables; doc: everything else.
+        static string DocGroup(string path) {
+            string ext=Path.GetExtension(path ?? "").ToLowerInvariant();
+            try {
+                string web=Path.GetFullPath(ChromeHost.SaveFolder).TrimEnd('\\','/')+Path.DirectorySeparatorChar;
+                if(path.StartsWith(web,StringComparison.OrdinalIgnoreCase)) return "web";
+            } catch(Exception) {}
+            if(ext==".jsonl") return "board";
+            if(ext==".xlsx" || ext==".csv") return "sheet";
+            return "doc";
+        }
+        static readonly Regex SavedPrefix=new Regex(@"^\d{4}-\d{2}-\d{2} \d{4} ");
+        // The name to show: without the extension and without the date a sent page's name starts with.
+        internal static string DocTitle(string path,string name) {
+            string t=Path.GetFileNameWithoutExtension(name ?? Path.GetFileName(path ?? ""));
+            t=SavedPrefix.Replace(t,"");
+            return t.Length>0 ? t : (name ?? "");
+        }
+        static string DayGroup(string opened,DateTime today) {
+            DateTime t;
+            if(!DateTime.TryParseExact(opened ?? "","yyyy-MM-dd'T'HH:mm",CultureInfo.InvariantCulture,DateTimeStyles.None,out t)) return "이전";
+            int days=(int)(today.Date-t.Date).TotalDays;
+            return days<=0 ? "오늘" : days==1 ? "어제" : days<7 ? "이번 주" : "이전";
+        }
+        static List<string> Pinned() { var p=LoadSettings().pinned; return p==null ? new List<string>() : p.Where(x=>!String.IsNullOrEmpty(x)).ToList(); }
+        internal void SetPinned(string path,bool pin) {
+            var settings=LoadSettings();
+            var list=settings.pinned ?? new List<string>();
+            list.RemoveAll(x=>String.Equals(x,path,StringComparison.OrdinalIgnoreCase));
+            if(pin) list.Insert(0,path);
+            settings.pinned=list;
+            try { SaveSettings(settings); } catch(Exception e) { status.Text="고정을 저장하지 못했습니다: "+e.Message; }
+            RefreshDocList();
+        }
+        // The list: pinned first, then recent files by day (오늘, 어제, 이번 주, 이전), filtered by the
+        // search text and the kind chip; files that are gone are gathered at the end.
+        internal void RefreshDocList() {
+            if(docsList==null) return;
+            docsList.Children.Clear();
+            foreach(var chip in kindChips) chip.FontWeight=(string)chip.Tag==docKind ? FontWeights.Bold : FontWeights.Normal;
+            string find=(docSearch.Text ?? "").Trim();
+            var pinned=Pinned();
+            var recent=Recent.Load();
+            Func<string,string,bool> keep=(path,name)=>
+                (docKind=="all" || DocGroup(path)==docKind) &&
+                (find.Length==0 || (name ?? "").IndexOf(find,StringComparison.OrdinalIgnoreCase)>=0 || DocTitle(path,name).IndexOf(find,StringComparison.OrdinalIgnoreCase)>=0);
+            var gone=new List<RecentEntry>();
+            int shown=0;
+            var pins=pinned.Where(p=>keep(p,Path.GetFileName(p))).ToList();
+            if(pins.Count>0) {
+                docsList.Children.Add(GroupLabel("고정됨"));
+                foreach(var pinPath in pins) { docsList.Children.Add(DocRow(pinPath,Path.GetFileName(pinPath),null,true,!File.Exists(pinPath))); shown++; }
+            }
+            string group=null;
+            DateTime today=DateTime.Now;
+            foreach(var e in recent) {
+                if(pinned.Any(p=>String.Equals(p,e.path,StringComparison.OrdinalIgnoreCase)) || !keep(e.path,e.name)) continue;
+                bool exists=false;
+                try { exists=File.Exists(e.path); } catch(Exception) {}
+                if(!exists) { gone.Add(e); continue; }
+                if(shown>=200) break;
+                string g=DayGroup(e.opened,today);
+                if(g!=group) { group=g; docsList.Children.Add(GroupLabel(g)); }
+                docsList.Children.Add(DocRow(e.path,e.name,e.opened,false,false)); shown++;
+            }
+            if(shown==0 && gone.Count==0) docsList.Children.Add(Hint(find.Length>0 || docKind!="all" ? "맞는 문서가 없습니다." : "아직 연 문서가 없습니다. 문서를 열면 여기에 남습니다."));
+            if(gone.Count>0) {
+                var tidy=SmallButton("없는 파일 "+gone.Count+"개 정리");
+                tidy.ToolTip=String.Join("\n",gone.Take(20).Select(x=>x.path));
+                tidy.Margin=new Thickness(0,8,0,0);
+                tidy.Click+=delegate { foreach(var x in gone) Recent.Remove(x.path); RefreshDocList(); if(onStart) ShowStart(); };
+                docsList.Children.Add(tidy);
+            }
+        }
+        static TextBlock GroupLabel(string text) { return new TextBlock {Text=text,FontSize=11,FontWeight=FontWeights.Bold,Foreground=Hex("#66716c"),Margin=new Thickness(4,8,0,2)}; }
+        FrameworkElement DocRow(string path,string name,string opened,bool pinned,bool missing) {
+            string group=DocGroup(path);
+            string kind=group=="web" ? "웹" : group=="board" ? "보드" : group=="sheet" ? "표" : Path.GetExtension(path).TrimStart('.').ToUpperInvariant();
+            var b=FlatButton(DocTitle(path,name),12.5,FontWeights.Normal);
+            b.Margin=new Thickness(0,0,0,1);
+            if(missing) b.Foreground=Hex("#8a8f8c");
+            if(currentPath!=null && String.Equals(currentPath,path,StringComparison.OrdinalIgnoreCase)) b.Background=Hex("#dbe7e2");
+            DateTime t;
+            string when=DateTime.TryParseExact(opened ?? "","yyyy-MM-dd'T'HH:mm",CultureInfo.InvariantCulture,DateTimeStyles.None,out t) ? t.ToString("M월 d일 HH:mm",CultureInfo.InvariantCulture) : "";
+            b.ToolTip=(name ?? Path.GetFileName(path))+"\n"+kind+(when.Length>0 ? " · "+when : "")+(missing ? " · 파일을 찾을 수 없음" : "")+"\n"+path;
+            b.Click+=delegate {
+                if(!File.Exists(path)) { status.Text="파일을 찾을 수 없습니다: "+path; return; }
+                ReadFile(path);
+            };
+            var menu=new ContextMenu();
+            var pin=new MenuItem {Header=pinned ? "고정 풀기" : "맨 위에 고정"}; pin.Click+=delegate { SetPinned(path,!pinned); }; menu.Items.Add(pin);
+            var reveal=new MenuItem {Header="탐색기에서 보기"};
+            reveal.Click+=delegate { if(File.Exists(path) && Confirm==null) Process.Start(new ProcessStartInfo("explorer.exe","/select,\""+path+"\"") {UseShellExecute=false}); };
+            menu.Items.Add(reveal);
+            if(!pinned) { var drop=new MenuItem {Header="목록에서 빼기"}; drop.Click+=delegate { Recent.Remove(path); RefreshDocList(); }; menu.Items.Add(drop); }
+            b.ContextMenu=menu;
+            return b;
         }
 
         // ------------------------------------------------------------ right: the AI's column
@@ -314,7 +471,7 @@ namespace Urtzi {
                     if(on) { Canvas.SetLeft(shown.ui,10); Canvas.SetTop(shown.ui,y); }
                 }
             }
-            if(LeftPaneShown && !showTopics) {
+            if(LeftPaneShown && LeftMode=="outline") {
                 int current=-1;
                 for(int i=0;i<outlineTops.Length;i++) if(outlineTops[i]>=0 && outlineTops[i]<=scroll+60) current=i;
                 if(current!=outlineCurrent) {

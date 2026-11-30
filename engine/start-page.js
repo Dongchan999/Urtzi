@@ -2,7 +2,9 @@
 // the engine lays out like any other document. Links use the urtzi: scheme and are
 // handled by the host (open a file, open the file dialog, forget a recent entry).
 //
-//   UrtziStart.html({ version, now, recent:[{path, name, kind, opened, progress, page, pages, missing}], plan? })
+//   UrtziStart.html({ version, now, recent:[{path, name, kind, opened, progress, page, pages, missing}], plan?, sideList? })
+//   sideList: the window shows the recent list in its left pane; the page then shows only the
+//   documents left part-way (이어 읽기) instead of every recent file, so it stays one screen long.
 //   plan: the schedule log text (plan.jsonl); when given, a "오늘" section (engine/planner.js) comes first.
 //
 // Everything that comes from the host is escaped. Output depends only on the input.
@@ -76,6 +78,11 @@
     return '';
   }
 
+  // Read part of the way: neither just opened nor finished.
+  function partWay(item) {
+    if (item.pages > 0 && item.page >= 0) return item.page > 0 && item.page < item.pages - 1;
+    return typeof item.progress === 'number' && item.progress > 0.02 && item.progress < 0.97;
+  }
   function recentCard(item, now) {
     const kind = kindOf(item), k = KINDS[kind];
     const meta = [when(item.opened, now), progressOf(item)].filter(Boolean).join('　·　');
@@ -131,6 +138,14 @@
       '<p class="hint">Ctrl+O　·　파일을 이 창에 끌어다 놓아도 됩니다</p></a>');
     if (today) out.push(today.html);
 
+    const present = recent.filter((r) => !r.missing);
+    if (data.sideList) {
+      const going = present.filter(partWay).slice(0, 3);
+      if (going.length) {
+        out.push('<h2>이어 읽기</h2><section class="grid">' + going.map((r) => recentCard(r, now)).join('') + '</section>');
+        out.push('<p class="manage">최근 문서 전체는 왼쪽 목록에 있습니다. 찾기 칸에 이름 일부를 치면 걸러집니다.</p>');
+      } else out.push('<h2>최근 문서</h2><p class="empty">' + (recent.length ? '읽다 만 문서가 없습니다. 최근 문서는 왼쪽 목록에 있습니다.' : '아직 연 문서가 없습니다. 문서를 열면 읽던 위치와 함께 왼쪽 목록에 남습니다.') + '</p>');
+    } else {
     out.push('<h2>최근 문서</h2>');
     if (recent.length) {
       out.push('<section class="grid">' + recent.map((r) => recentCard(r, now)).join('') + '</section>');
@@ -138,12 +153,18 @@
     } else {
       out.push('<p class="empty">아직 연 문서가 없습니다. 문서를 열면 읽던 위치와 함께 여기에 남습니다.</p>');
     }
+    }
 
-    out.push('<h2>예제</h2><section class="grid">');
-    for (const e of EXAMPLES)
-      out.push('<a class="ex" href="' + esc(link('example', { file: e.file })) + '" style="kin:example">' +
-        '<p class="t">' + esc(e.title) + '</p><p class="n">' + esc(e.note) + '</p></a>');
-    out.push('</section>');
+    // Examples: cards for someone starting out; one line of links once five documents have been read.
+    if (present.length >= 5) {
+      out.push('<h2>예제</h2><p class="keys">' + EXAMPLES.map((e) => '<a href="' + esc(link('example', { file: e.file })) + '">' + esc(e.title) + '</a>').join('　·　') + '</p>');
+    } else {
+      out.push('<h2>예제</h2><section class="grid">');
+      for (const e of EXAMPLES)
+        out.push('<a class="ex" href="' + esc(link('example', { file: e.file })) + '" style="kin:example">' +
+          '<p class="t">' + esc(e.title) + '</p><p class="n">' + esc(e.note) + '</p></a>');
+      out.push('</section>');
+    }
 
     out.push('<h2>단축키</h2><p class="keys">Ctrl+O 열기　·　Ctrl+F 본문 찾기　·　Ctrl+휠 확대·축소　·　Alt+← 뒤로　·　Alt+Home 시작 화면</p>');
     out.push('<p class="foot">Urtzi ' + esc(data.version || '') + '　·　최근 목록과 읽던 위치는 이 PC에만 저장됩니다.</p>');
@@ -151,7 +172,7 @@
     return out.join('');
   }
 
-  const api = { html, examples: EXAMPLES.map((e) => Object.assign({}, e)), link, shortFolder, when };
+  const api = { html, partWay, examples: EXAMPLES.map((e) => Object.assign({}, e)), link, shortFolder, when };
   if (root) root.UrtziStart = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : this);

@@ -19,6 +19,8 @@ namespace Urtzi {
         public string notify;
         // A font file the person chose (FontChoice.cs) and its face in a collection; null = Windows' fonts.
         public string font; public int fontIndex;
+        // Documents pinned at the top of the left pane's list.
+        public List<string> pinned;
         // True when memory is the default folder (Documents\Urtzi); not saved, so the default can move.
         [ScriptIgnore] public bool memoryIsDefault;
     }
