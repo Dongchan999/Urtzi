@@ -97,7 +97,7 @@ namespace Urtzi {
             label.Text="설정"; Title="설정 · Urtzi";
             currentTextBytes=null; currentName=null; encodingButton.Visibility=Visibility.Collapsed;
             if(!again) status.Text="AI가 할 수 있는 일은 이 화면에서 사람이 정합니다　·　Alt+← 뒤로";
-            view.SetFocusCue(false); view.Focus(); UpdateEditButton();
+            view.SetFocusCue(false); view.Focus(); UpdateEditButton(); RefreshPanes();
         }
 
         // ------------------------------------------------------------ what the page shows

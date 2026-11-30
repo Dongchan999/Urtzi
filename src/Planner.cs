@@ -70,7 +70,7 @@ namespace Urtzi {
             label.Text="일정 · 할 일"; Title="일정 · Urtzi";
             currentTextBytes=null; currentName=null; encodingButton.Visibility=Visibility.Collapsed;
             if(!again) status.Text="확정한 항목만 알림이 옵니다　·　AI 제안은 확정을 눌러야 일정이 됩니다　·　Alt+← 뒤로";
-            view.SetFocusCue(false); view.Focus(); UpdateEditButton();
+            view.SetFocusCue(false); view.Focus(); UpdateEditButton(); RefreshPanes();
         }
         void RefreshAfterPlan() { if(onStart) ShowStart(); else if(onPlan) ShowPlan(); }
 

@@ -157,7 +157,8 @@ namespace Urtzi {
                 imports="PASS: DOCX figures, chart, table scroll, selection and pagination; PDF original pages, page resume, text view, bounded workers and failure handling; search, zoom and reading-position restore.";
             }
             VerifyChrome(output);
-            File.WriteAllText(log,"PASS: native file open; start screen, links, recent list, back/forward; TXT editing and saving in the original encoding; research board decisions and evidence links; settings, Claude Desktop connection, leases and API key; AI chat with attachments, grades, tools, reader worker, static web pages and Excel; schedule, tasks, reminders (once, only confirmed, Windows schedule kept), dates from documents, today on the start screen, folder search; a chosen font file measures and draws (= its own advance widths, also in Urtzi.exe --mcp --font); file kinds from bytes (renamed files, old .hwp refused with a reason), Hangul HWPX with the parts not read listed; Chrome/Edge connection (native messaging only for Urtzi's extension, pages saved without scripts); Urtzi.exe --mcp without Node (same line breaks as Node, sheets, report/resolve, root jail); WPF bitmap; centered reading; width round trip; field columns; Korean drag and copy; Unicode; scroll; incremental solve; viewport; empty document; TXT decoding and literal text."+Environment.NewLine+imports,Encoding.UTF8);
+            VerifyPanes(output);
+            File.WriteAllText(log,"PASS: native file open; start screen, links, recent list, back/forward; TXT editing and saving in the original encoding; research board decisions and evidence links; side panes (outline, topics, the AI's column: citations, notes to confirm, dates and key sentences beside their paragraphs); settings, Claude Desktop connection, leases and API key; AI chat with attachments, grades, tools, reader worker, static web pages and Excel; schedule, tasks, reminders (once, only confirmed, Windows schedule kept), dates from documents, today on the start screen, folder search; a chosen font file measures and draws (= its own advance widths, also in Urtzi.exe --mcp --font); file kinds from bytes (renamed files, old .hwp refused with a reason), Hangul HWPX with the parts not read listed; Chrome/Edge connection (native messaging only for Urtzi's extension, pages saved without scripts); Urtzi.exe --mcp without Node (same line breaks as Node, sheets, report/resolve, root jail); WPF bitmap; centered reading; width round trip; field columns; Korean drag and copy; Unicode; scroll; incremental solve; viewport; empty document; TXT decoding and literal text."+Environment.NewLine+imports,Encoding.UTF8);
         }
         static void VerifyWrap(DocumentView view,Engine engine,FontBook fonts) {
             const string prefix="가나다라마바", tail="끝", address="host/abcdefghijklmno";
@@ -1113,6 +1114,40 @@ namespace Urtzi {
                     Require(window.TextView.Selected=="첫 줄\n둘째 줄과 셋째","읽기 화면이 저장한 글을 보여 줌");
                 } finally {window.Close();}
             } finally {File.Delete(file);}
+        }
+        // Side panes: outline and topics on the left, the AI's column of cards on the right.
+        static void VerifyPanes(string output) {
+            string file=Path.Combine(output,"panes-"+Guid.NewGuid().ToString("N").Substring(0,8)+".html");
+            var body=new StringBuilder("<h1>대한민국</h1><h2>역사</h2><p>고구려 고분군은 2004년 유네스코 세계유산위원회에서 세계유산으로 공식 등재되었다.</p>");
+            for(int i=0;i<30;i++) body.Append("<p>채움 문단 "+i+"번은 길이를 늘리려고 넣었다.</p>");
+            body.Append("<h2>사회</h2><p>개성 역사유적지구는 2013년 유네스코 세계유산위원회에서 세계유산으로 등재되었다.</p><p>회의는 2026년 12월 3일 오후 3시에 서울에서 열린다.</p>");
+            File.WriteAllText(file,"<!doctype html><meta charset=utf-8><body>"+body+"</body>",new UTF8Encoding(false));
+            string log=Path.Combine(Reader.LoadSettings().memory,"log.jsonl");
+            Directory.CreateDirectory(Path.GetDirectoryName(log));
+            string note="pn"+Guid.NewGuid().ToString("N").Substring(0,6);
+            var window=TestReader(file); window.Width=1700; window.Height=900; window.Show();
+            try {
+                WaitFor(window,()=>window.Panes!=null && window.LeftPaneShown && window.CardsShown);
+                Require(window.LeftList.Children.Count==3,"곁 칸: 목차 "+window.LeftList.Children.Count);
+                Require(window.SideCards.Any(k=>k.kind=="date") && window.SideCards.Any(k=>k.kind=="key"),"곁 칸: 일정 후보와 핵심 문장 카드");
+                window.ShowTopics(true); Require(window.LeftList.Children.Count>=2,"곁 칸: 주제");
+                window.TextView.SelectAll(); string all=window.TextView.Selected;
+                int at=all.IndexOf("개성 역사유적지구",StringComparison.Ordinal);
+                string answer="개성도 등재되었습니다〔"+at+"-"+(at+9)+"〕.";
+                window.AddCitationCards(answer,file,new System.Collections.Generic.List<int[]>{new[]{at,at+9}},new System.Collections.Generic.List<string>{all.Substring(at,9)},new System.Collections.Generic.List<int>{answer.IndexOf('〔')});
+                Require(window.SideCards.Any(k=>k.kind=="cite" && k.text=="개성도 등재되었습니다."),"곁 칸: AI 인용 카드");
+                // a note the AI proposed about this file: a card to confirm, recorded as the person's decision
+                File.AppendAllText(log,"{\"v\":1,\"seq\":900001,\"type\":\"note.propose\",\"id\":\""+note+"\",\"by\":\"ai\",\"text\":\"세계유산 두 곳\",\"topic\":\"유산\",\"evidence\":[{\"file\":"+new JavaScriptSerializer().Serialize(file)+",\"start\":"+at+",\"end\":"+(at+9)+",\"quote\":\"q\"}]}\n",new UTF8Encoding(false));
+                window.ShowStart(); Require(window.Panes==null && !window.LeftPaneShown && !window.CardsShown,"시작 화면에는 곁 칸 없음");
+                window.FollowLink(new Uri(file).AbsoluteUri);
+                WaitFor(window,()=>window.Panes!=null && window.SideCards.Any(k=>k.noteId==note));
+                var card=window.SideCards.First(k=>k.noteId==note);
+                Require(card.status=="proposed" && window.SideCards.Any(k=>k.kind=="cite"),"곁 칸: 메모 제안 카드, 인용은 다시 열어도 남음");
+                window.Confirm=q=>true; window.DecideNote(card,true);
+                Require(File.ReadAllText(log,Encoding.UTF8).Contains("\"type\":\"note.accept\",\"by\":\"human\",\"via\":\"app\",\"id\":\""+note+"\""),"곁 칸: 확정은 사람의 결정으로 기록");
+                Require(window.SideCards.Any(k=>k.noteId==note && k.status=="accepted"),"곁 칸: 확정한 메모 카드");
+                window.Width=760; WaitFor(window,()=>!window.CardsShown && !window.LeftPaneShown);
+            } finally { window.Close(); File.Delete(file); }
         }
         static void VerifyPlainText(string output,DocumentView view) {
             const string source="  똠방각하\t<&amp;>  \r\n\r\n<script>그대로</script>\r끝\n";

@@ -62,11 +62,13 @@ namespace Urtzi {
             DockPanel.SetDock(status,Dock.Bottom); frame.Children.Add(status);
             bar.Orientation=Orientation.Vertical;bar.Width=16; bar.SmallChange=32; bar.Focusable=false;
             InitChat(frame);
+            InitPanes(frame,tools);
             DockPanel.SetDock(bar,Dock.Right); frame.Children.Add(bar);
             stage.Children.Add(view);stage.Children.Add(paperScroll);frame.Children.Add(stage);
             view.ScrollChanged=delegate(double y,double max) {
                 updatingBar=true;bar.Maximum=max; bar.ViewportSize=view.ActualHeight; bar.LargeChange=Math.Max(1,view.ActualHeight-30);
                 bar.Value=y; bar.IsEnabled=max>0; updatingBar=false;
+                PanesScrolled(y,max);
             };
             bar.ValueChanged+=delegate { if(updatingBar) return; if(editing) editor.SetScroll(bar.Value); else view.SetScroll(bar.Value); };
             view.Report=delegate(string msg) { status.Text=msg; };
@@ -98,6 +100,7 @@ namespace Urtzi {
                 if(e.Key==Key.A && Keyboard.Modifiers==(ModifierKeys.Control|ModifierKeys.Shift)) {ToggleChat(); e.Handled=true; return;}
                 if(e.Key==Key.D && Keyboard.Modifiers==(ModifierKeys.Control|ModifierKeys.Shift)) {GoPlan(); e.Handled=true; return;}
                 if(e.Key==Key.E && Keyboard.Modifiers==(ModifierKeys.Control|ModifierKeys.Shift)) {RevealOpenFile(); e.Handled=true; return;}
+                if(e.Key==Key.L && Keyboard.Modifiers==(ModifierKeys.Control|ModifierKeys.Shift)) {panesWanted=!panesWanted; FitPanes(); e.Handled=true; return;}
                 // Typing in the chat box: reader shortcuts (Ctrl+A, arrows, Alt+←) stay out of the way.
                 if(ChatFocused) return;
                 if(HistoryKey(e)) return;
@@ -217,6 +220,7 @@ namespace Urtzi {
                 }
                 currentPath=path;historyKey=key;position=saved;
                 onStart=false; onSettings=false; onPlan=false; shownResource=null; boardLog=ext==".jsonl" ? path : null; Recent.Add(path); UpdateEditButton();
+                RefreshPanes();
                 ShowPendingRange(sheet==null);
                 if(kindNote!=null) status.Text=kindNote+"　·　"+status.Text;
                 // A page sent from Chrome lives in the document folder; say where, so it can be found again.

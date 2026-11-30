@@ -1,0 +1,337 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
+using System.Web.Script.Serialization;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+
+namespace Urtzi {
+    // A card in the right pane, beside the paragraph it is about.
+    sealed class SideCard {
+        public string kind, title, text, quote, noteId, status, by;
+        public int start, end, index=-1;
+        public FrameworkElement ui;
+        public double top=-1, placed;
+    }
+
+    // Side panes beside a document (engine/side-panes.js).
+    // Left, for the person going through the document: 목차 (headings, the one being read is
+    // marked) and 주제 (paragraphs that share words, grouped with the engine's kin grouping,
+    // wherever they are in the document).
+    // Right, the AI's column: cards beside the paragraphs they are about. The AI's citations
+    // from the chat and the notes it proposed (confirmed or held here by the person), and,
+    // without any AI, date candidates and key sentences from the reader worker on this PC.
+    // Every card can bring its source text into view; nothing is decided without a click.
+    sealed partial class Reader {
+        const double LeftWidth=250, CardsWidth=280, CardGap=8;
+        static readonly JavaScriptSerializer PanesJson=new JavaScriptSerializer {MaxJsonLength=int.MaxValue};
+        Border leftEdge, rightEdge;
+        StackPanel leftList;
+        ScrollViewer leftScroll;
+        Button outlineTab, topicTab, panesButton;
+        Canvas cardCanvas;
+        TextBlock cardHint;
+        bool panesWanted=true, showTopics;
+        Dictionary<string,object> panes;
+        string panesFile;
+        readonly List<SideCard> cards=new List<SideCard>();
+        readonly List<Button> outlineButtons=new List<Button>();
+        int[] outlineStarts=new int[0];
+        double[] outlineTops=new double[0];
+        int outlineCurrent=-2;
+        string panesLaidKey;
+        double lastScrollMax;
+        // The AI's citations from chat answers, by file, for this session.
+        readonly Dictionary<string,List<SideCard>> aiCites=new Dictionary<string,List<SideCard>>(StringComparer.OrdinalIgnoreCase);
+
+        internal bool LeftPaneShown {get{return leftEdge!=null && leftEdge.Visibility==Visibility.Visible;}}
+        internal bool CardsShown {get{return rightEdge!=null && rightEdge.Visibility==Visibility.Visible;}}
+        internal List<SideCard> SideCards {get{return cards;}}
+        internal Dictionary<string,object> Panes {get{return panes;}}
+        internal StackPanel LeftList {get{return leftList;}}
+        internal void ShowTopics(bool topics) { showTopics=topics; BuildLeft(); }
+
+        void InitPanes(DockPanel frame,DockPanel tools) {
+            panesButton=Tool("곁 칸",delegate { panesWanted=!panesWanted; FitPanes(); });
+            panesButton.ToolTip="왼쪽 목차·주제와 오른쪽 AI 칸 보이기/숨기기 (Ctrl+Shift+L)";
+            DockPanel.SetDock(panesButton,Dock.Right); tools.Children.Add(panesButton);
+
+            var left=new DockPanel {Width=LeftWidth,Background=Hex("#f3f5f2"),LastChildFill=true};
+            leftEdge=new Border {BorderBrush=Hex("#c9d2ce"),BorderThickness=new Thickness(0,0,1,0),Child=left,Visibility=Visibility.Collapsed};
+            DockPanel.SetDock(leftEdge,Dock.Left); frame.Children.Add(leftEdge);
+            var tabs=new StackPanel {Orientation=Orientation.Horizontal,Margin=new Thickness(8,8,8,6)};
+            outlineTab=new Button {Content="목차",Padding=new Thickness(12,1,12,1),Margin=new Thickness(0,0,4,0),ToolTip="문서의 제목 순서. 누르면 그 자리로 갑니다."};
+            topicTab=new Button {Content="주제",Padding=new Thickness(12,1,12,1),ToolTip="같은 낱말을 나누는 문단끼리 묶었습니다. 문서 순서와 상관없이 모입니다."};
+            outlineTab.Click+=delegate { ShowTopics(false); };
+            topicTab.Click+=delegate { ShowTopics(true); };
+            tabs.Children.Add(outlineTab); tabs.Children.Add(topicTab);
+            DockPanel.SetDock(tabs,Dock.Top); left.Children.Add(tabs);
+            leftList=new StackPanel {Margin=new Thickness(6,0,6,10)};
+            leftScroll=new ScrollViewer {Content=leftList,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,Focusable=false};
+            left.Children.Add(leftScroll);
+
+            var right=new DockPanel {Width=CardsWidth,Background=Hex("#f7f6f1"),LastChildFill=true};
+            rightEdge=new Border {BorderBrush=Hex("#c9d2ce"),BorderThickness=new Thickness(1,0,0,0),Child=right,Visibility=Visibility.Collapsed};
+            DockPanel.SetDock(rightEdge,Dock.Right); frame.Children.Add(rightEdge);
+            var head=new DockPanel {Margin=new Thickness(10,8,8,2)};
+            var talk=new Button {Content="AI 대화",Padding=new Thickness(8,1,8,1),ToolTip="AI와 대화 (Ctrl+Shift+A)"};
+            talk.Click+=delegate { ToggleChat(); };
+            DockPanel.SetDock(talk,Dock.Right); head.Children.Add(talk);
+            head.Children.Add(new TextBlock {Text="AI 칸",FontSize=15,FontWeight=FontWeights.Bold,Foreground=Hex("#204b4a"),VerticalAlignment=VerticalAlignment.Center});
+            DockPanel.SetDock(head,Dock.Top); right.Children.Add(head);
+            cardHint=new TextBlock {TextWrapping=TextWrapping.Wrap,FontSize=11,Foreground=Hex("#66716c"),Margin=new Thickness(10,0,10,6)};
+            DockPanel.SetDock(cardHint,Dock.Top); right.Children.Add(cardHint);
+            cardCanvas=new Canvas {ClipToBounds=true};
+            right.Children.Add(cardCanvas);
+            SizeChanged+=delegate { FitPanes(); };
+        }
+
+        // After a document opens (or an app page is shown): rebuild both panes for it.
+        void RefreshPanes() {
+            panes=null; panesFile=null; panesLaidKey=null; outlineCurrent=-2;
+            cards.Clear(); if(cardCanvas!=null) cardCanvas.Children.Clear();
+            string file=OpenFileOrNull();
+            if(file!=null && leftEdge!=null) {
+                try {
+                    panes=PanesJson.DeserializeObject(engine.SidePanes(LocalNow().Substring(0,10))) as Dictionary<string,object>;
+                    panesFile=file;
+                } catch(Exception e) { panes=null; status.Text="곁 칸을 만들지 못했습니다: "+e.Message; }
+            }
+            if(panes!=null) { BuildLeft(); BuildCards(); }
+            FitPanes();
+        }
+
+        // Shown when wanted, a document is open and the window is wide enough: the outline from
+        // 1000px (the default 850px window keeps the whole width for the document), the cards
+        // from 1100px beside an open chat.
+        void FitPanes() {
+            if(leftEdge==null) return;
+            bool any=panesWanted && panes!=null;
+            double room=ActualWidth-(ChatOpen ? 400 : 0);
+            var leftWant=any && ActualWidth>=1000 ? Visibility.Visible : Visibility.Collapsed;
+            var rightWant=any && room>=1100 ? Visibility.Visible : Visibility.Collapsed;
+            if(leftEdge.Visibility!=leftWant) leftEdge.Visibility=leftWant;
+            if(rightEdge.Visibility!=rightWant) { rightEdge.Visibility=rightWant; panesLaidKey=null; }
+            if(panesButton!=null) panesButton.FontWeight=panesWanted ? FontWeights.Bold : FontWeights.Normal;
+            PlacePanes();
+        }
+
+        static int PaneInt(Dictionary<string,object> d,string key) { object v; return d!=null && d.TryGetValue(key,out v) && v!=null ? Convert.ToInt32(v,CultureInfo.InvariantCulture) : -1; }
+        static string PaneText(Dictionary<string,object> d,string key) { object v; return d!=null && d.TryGetValue(key,out v) && v!=null ? Convert.ToString(v,CultureInfo.InvariantCulture) : ""; }
+        static object[] PaneList(Dictionary<string,object> d,string key) { object v; return d!=null && d.TryGetValue(key,out v) ? v as object[] ?? new object[0] : new object[0]; }
+
+        // ------------------------------------------------------------ left: 목차 · 주제
+        void BuildLeft() {
+            if(leftList==null) return;
+            leftList.Children.Clear(); outlineButtons.Clear(); outlineCurrent=-2;
+            outlineTab.FontWeight=showTopics ? FontWeights.Normal : FontWeights.Bold;
+            topicTab.FontWeight=showTopics ? FontWeights.Bold : FontWeights.Normal;
+            outlineStarts=new int[0]; panesLaidKey=null;
+            if(panes==null) return;
+            var outline=PaneList(panes,"outline").OfType<Dictionary<string,object>>().ToList();
+            outlineStarts=outline.Select(h=>PaneInt(h,"start")).ToArray();
+            if(!showTopics) {
+                if(outline.Count==0) { leftList.Children.Add(Hint("제목이 없는 문서입니다. 주제 탭에서 내용끼리 묶어 볼 수 있습니다.")); return; }
+                int top=outline.Min(h=>PaneInt(h,"level"));
+                foreach(var h in outline) {
+                    int start=PaneInt(h,"start"), level=Math.Max(0,PaneInt(h,"level")-top);
+                    var b=FlatButton(PaneText(h,"text"),level==0 ? 13.5 : 12.5,level==0 ? FontWeights.SemiBold : FontWeights.Normal);
+                    b.Margin=new Thickness(level*12,0,0,1);
+                    b.Click+=delegate { view.ScrollToOffset(start); view.Focus(); };
+                    outlineButtons.Add(b); leftList.Children.Add(b);
+                }
+                panesLaidKey=null; PlacePanes();
+            } else {
+                var topics=PaneList(panes,"topics").OfType<Dictionary<string,object>>().ToList();
+                if(topics.Count==0) { leftList.Children.Add(Hint("함께 묶을 만큼 낱말이 겹치는 문단이 없습니다.")); return; }
+                leftList.Children.Add(Hint("같은 낱말을 나누는 문단끼리 묶었습니다(이 PC에서, AI 없이). 누르면 그 문단이 선택됩니다."));
+                foreach(var t in topics) {
+                    var box=new StackPanel {Margin=new Thickness(0,4,0,8)};
+                    box.Children.Add(new TextBlock {Text=PaneText(t,"label"),FontWeight=FontWeights.Bold,FontSize=13.5,Foreground=Hex("#204b4a"),TextWrapping=TextWrapping.Wrap});
+                    var sections=PaneList(t,"sections").Select(section=>Convert.ToString(section,CultureInfo.InvariantCulture)).ToArray();
+                    box.Children.Add(new TextBlock {Text=PaneInt(t,"count")+"곳"+(sections.Length>0 ? " · "+String.Join(", ",sections.Take(4))+(sections.Length>4 ? " …" : "") : ""),
+                        FontSize=11,Foreground=Hex("#66716c"),TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,0,0,2)});
+                    foreach(var item in PaneList(t,"items").OfType<Dictionary<string,object>>()) {
+                        int s=PaneInt(item,"start"), e=PaneInt(item,"end");
+                        var b=FlatButton(PaneText(item,"text"),12,FontWeights.Normal);
+                        b.Margin=new Thickness(6,0,0,1);
+                        b.ToolTip=PaneText(item,"section");
+                        b.Click+=delegate { view.ShowRange(s,e,null); view.Focus(); };
+                        box.Children.Add(b);
+                    }
+                    leftList.Children.Add(box);
+                }
+            }
+        }
+        static TextBlock Hint(string text) { return new TextBlock {Text=text,TextWrapping=TextWrapping.Wrap,FontSize=11.5,Foreground=Hex("#66716c"),Margin=new Thickness(2,2,2,8)}; }
+        static Button FlatButton(string text,double size,FontWeight weight) {
+            return new Button {Content=new TextBlock {Text=text,TextWrapping=TextWrapping.Wrap,FontSize=size,FontWeight=weight},
+                Background=Brushes.Transparent,BorderThickness=new Thickness(0),HorizontalContentAlignment=HorizontalAlignment.Left,
+                Padding=new Thickness(4,2,4,2),Cursor=Cursors.Hand,Focusable=true};
+        }
+
+        // ------------------------------------------------------------ right: the AI's column
+        void BuildCards() {
+            cards.Clear(); cardCanvas.Children.Clear(); panesLaidKey=null;
+            if(panes==null) return;
+            foreach(var c in PaneList(panes,"cards").OfType<Dictionary<string,object>>()) {
+                string kind=PaneText(c,"kind");
+                if(kind=="date") cards.Add(new SideCard {kind="date",start=PaneInt(c,"start"),end=PaneInt(c,"end"),index=PaneInt(c,"index"),title=PaneText(c,"title"),text=PaneText(c,"when"),quote=PaneText(c,"quote"),by="local"});
+                else if(kind=="key") cards.Add(new SideCard {kind="key",start=PaneInt(c,"start"),end=PaneInt(c,"end"),text=PaneText(c,"text"),by="local"});
+            }
+            string mem=LoadSettings().memory;
+            if(!String.IsNullOrEmpty(mem) && panesFile!=null) {
+                string log=Path.Combine(mem,"log.jsonl");
+                try {
+                    if(File.Exists(log)) foreach(var n in ((object[])PanesJson.DeserializeObject(engine.MemoryFor(ReadLog(log),panesFile))).OfType<Dictionary<string,object>>())
+                        cards.Add(new SideCard {kind="note",noteId=PaneText(n,"id"),status=PaneText(n,"status"),by=PaneText(n,"by"),title=PaneText(n,"topic"),text=PaneText(n,"text"),quote=PaneText(n,"quote"),start=PaneInt(n,"start"),end=PaneInt(n,"end")});
+                } catch(Exception e) { status.Text="메모 기록을 읽을 수 없습니다: "+e.Message; }
+            }
+            List<SideCard> cites;
+            if(panesFile!=null && aiCites.TryGetValue(panesFile,out cites)) cards.AddRange(cites);
+            string plain=engine.Plain ?? "";
+            cards.RemoveAll(bad=>bad.start<0 || bad.end<bad.start || bad.end>plain.Length);
+            // Reading order; at one place the AI's cards come first, then notes, dates, key sentences.
+            cards.Sort((a,b)=>a.start!=b.start ? a.start.CompareTo(b.start) : Rank(a).CompareTo(Rank(b)));
+            foreach(var card in cards) { card.ui=CardUi(card); cardCanvas.Children.Add(card.ui); card.ui.Measure(new Size(CardsWidth-20,double.PositiveInfinity)); }
+            int ai=cards.Count(fromAi=>fromAi.kind=="cite" || (fromAi.kind=="note" && fromAi.by=="ai"));
+            cardHint.Text=ai>0 ? "AI가 인용한 자리와 제안한 메모가 그 문단 옆에 있습니다. 제안은 확정을 눌러야 기억이 됩니다."
+                : "이 PC의 읽기 일꾼이 찾은 날짜와 핵심 문장입니다. AI 대화에서 근거를 인용하거나 메모를 제안하면 그 문단 옆에 나타납니다.";
+            PlacePanes();
+        }
+        static int Rank(SideCard k) { return k.kind=="cite" ? 0 : k.kind=="note" ? 1 : k.kind=="date" ? 2 : 3; }
+
+        FrameworkElement CardUi(SideCard k) {
+            string head, back, edge;
+            switch(k.kind) {
+                case "cite": head="AI가 인용한 곳"; back="#e8f0fb"; edge="#9db5d8"; break;
+                case "note": head=k.status=="accepted" ? "확정한 메모 · "+k.title : (k.by=="ai" ? "AI 메모 제안 · " : "메모 제안 · ")+k.title; back=k.status=="accepted" ? "#eef5ec" : "#fff4dc"; edge=k.status=="accepted" ? "#9cc39a" : "#e0b65a"; break;
+                case "date": head="일정 후보 · "+When(k.text)+" (이 PC)"; back="#f1efe8"; edge="#cfc8b4"; break;
+                default: head="핵심 문장 (이 PC의 읽기 일꾼)"; back="#ffffff"; edge="#d9dedb"; break;
+            }
+            var stack=new StackPanel();
+            stack.Children.Add(new TextBlock {Text=head,FontSize=11,FontWeight=FontWeights.Bold,Foreground=Hex("#4c5a55"),TextWrapping=TextWrapping.Wrap});
+            string body=k.kind=="date" ? k.title : k.text;
+            if(!String.IsNullOrEmpty(body)) stack.Children.Add(new TextBlock {Text=Shorten(body,220),FontSize=12.5,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,2,0,0)});
+            if(k.kind=="cite" && !String.IsNullOrEmpty(k.quote))
+                stack.Children.Add(new TextBlock {Text="“"+Shorten(k.quote,90)+"”",FontSize=11,Foreground=Hex("#5a6661"),TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,2,0,0)});
+            var row=new WrapPanel {Margin=new Thickness(0,4,0,0)};
+            if(k.kind=="note" && k.status=="proposed") {
+                var yes=SmallButton("확정"); yes.Click+=delegate { DecideNote(k,true); }; row.Children.Add(yes);
+                var hold=SmallButton("보류"); hold.Click+=delegate { DecideNote(k,false); }; row.Children.Add(hold);
+            }
+            if(k.kind=="date") { var add=SmallButton("일정에 넣기"); add.Click+=delegate { AddDateCard(k); }; row.Children.Add(add); }
+            if(row.Children.Count>0) stack.Children.Add(row);
+            var card=new Border {Child=stack,Background=Hex(back),BorderBrush=Hex(edge),BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(6),
+                Padding=new Thickness(8,6,8,6),Width=CardsWidth-20,Cursor=Cursors.Hand,ToolTip="누르면 문서의 그 자리가 선택됩니다"};
+            card.MouseLeftButtonUp+=delegate(object sender,MouseButtonEventArgs e) {
+                if(e.OriginalSource is DependencyObject && InsideButton((DependencyObject)e.OriginalSource)) return;
+                if(!view.ShowRange(k.start,k.end,k.kind=="cite" || k.kind=="note" ? k.quote : null)) status.Text="문서가 바뀌어 그 글을 찾지 못했습니다.";
+                e.Handled=true;
+            };
+            card.Measure(new Size(CardsWidth-20,double.PositiveInfinity));
+            return card;
+        }
+        static bool InsideButton(DependencyObject d) {
+            for(;d!=null;d=d is Visual ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d)) if(d is Button) return true;
+            return false;
+        }
+        static Button SmallButton(string text) { return new Button {Content=text,Padding=new Thickness(8,0,8,0),Margin=new Thickness(0,0,4,0),FontSize=12}; }
+        static string When(string iso) {
+            DateTime t;
+            if(DateTime.TryParseExact(iso,"yyyy-MM-dd'T'HH:mm",CultureInfo.InvariantCulture,DateTimeStyles.None,out t)) return t.ToString("yyyy-MM-dd HH:mm",CultureInfo.InvariantCulture);
+            return iso;
+        }
+
+        // Cards follow the document: each sits at its paragraph's height (in the document, so
+        // scrolling only moves them), pushed down when the one above is in the way.
+        void PlacePanes() {
+            if(panes==null || leftEdge==null || (!LeftPaneShown && !CardsShown)) return;
+            double scroll=view.Scroll, zoomNow=zoom<=0 ? 1 : zoom;
+            string key=lastScrollMax.ToString("R",CultureInfo.InvariantCulture)+"|"+view.ActualWidth.ToString("R",CultureInfo.InvariantCulture)+"|"+zoomNow.ToString("R",CultureInfo.InvariantCulture)+"|"+cards.Count+"|"+outlineStarts.Length;
+            if(key!=panesLaidKey) {
+                panesLaidKey=key;
+                var offsets=outlineStarts.Concat(cards.Select(card=>card.start)).ToArray();
+                double[] tops=offsets.Length==0 ? new double[0] :
+                    ((object[])PanesJson.DeserializeObject(engine.Tops(PanesJson.Serialize(offsets)))).Select(v=>Convert.ToDouble(v,CultureInfo.InvariantCulture)).ToArray();
+                outlineTops=tops.Take(outlineStarts.Length).ToArray();
+                double below=double.NegativeInfinity;
+                for(int i=0;i<cards.Count;i++) {
+                    var k=cards[i]; k.top=tops[outlineStarts.Length+i];
+                    double want=k.top<0 ? below+CardGap : k.top*zoomNow-12;
+                    k.placed=Math.Max(want,below+CardGap);
+                    below=k.placed+(k.ui==null ? 40 : k.ui.DesiredSize.Height);
+                }
+            }
+            if(CardsShown) {
+                double shift=cardCanvas.TranslatePoint(new Point(0,0),stage).Y, height=cardCanvas.ActualHeight;
+                foreach(var shown in cards) {
+                    double y=shown.placed-scroll*zoomNow-shift, h=shown.ui.DesiredSize.Height;
+                    bool on=y+h>-40 && y<height+40;
+                    shown.ui.Visibility=on ? Visibility.Visible : Visibility.Collapsed;
+                    if(on) { Canvas.SetLeft(shown.ui,10); Canvas.SetTop(shown.ui,y); }
+                }
+            }
+            if(LeftPaneShown && !showTopics) {
+                int current=-1;
+                for(int i=0;i<outlineTops.Length;i++) if(outlineTops[i]>=0 && outlineTops[i]<=scroll+60) current=i;
+                if(current!=outlineCurrent) {
+                    if(outlineCurrent>=0 && outlineCurrent<outlineButtons.Count) outlineButtons[outlineCurrent].Background=Brushes.Transparent;
+                    outlineCurrent=current;
+                    if(current>=0 && current<outlineButtons.Count) { outlineButtons[current].Background=Hex("#dbe7e2"); outlineButtons[current].BringIntoView(); }
+                }
+            }
+        }
+        internal void PanesScrolled(double y,double max) { lastScrollMax=max; PlacePanes(); }
+
+        // ------------------------------------------------------------ actions on cards
+        internal void DecideNote(SideCard k,bool accept) {
+            string mem=LoadSettings().memory;
+            if(String.IsNullOrEmpty(mem)) return;
+            string message=(accept ? "이 메모를 확정할까요?" : "이 메모를 보류할까요?\n연구 보드에서 빠지고, 기록에는 보류로 남습니다.")+"\n\n“"+Shorten(k.text,300)+"”\n\n"+k.title+" · "+(k.by=="ai" ? "AI 제안" : "사람이 적은 메모");
+            bool yes=Confirm!=null ? Confirm(message) :
+                MessageBox.Show(this,message,"메모 · "+k.noteId,MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes;
+            if(!yes) return;
+            try { AppendLogEvent(Path.Combine(mem,"log.jsonl"),new Dictionary<string,object> {{"type",accept ? "note.accept" : "note.reject"},{"by","human"},{"via","app"},{"id",k.noteId}}); }
+            catch(Exception e) { status.Text="기록하지 못했습니다: "+e.Message; return; }
+            status.Text=k.noteId+" 메모를 "+(accept ? "확정했습니다." : "보류했습니다.");
+            BuildCards();
+        }
+        void AddDateCard(SideCard k) {
+            var all=PaneList(panes,"candidates");
+            if(k.index<0 || k.index>=all.Length || panesFile==null) { status.Text="그 날짜를 찾지 못했습니다."; return; }
+            var c=(Dictionary<string,object>)all[k.index];
+            var f=PlanDialog(new Dictionary<string,object>{{"kind","event"},{"title",PaneText(c,"title")},{"start",PaneText(c,"start")}},false);
+            if(f==null) return;
+            var ev=new Dictionary<string,object>{{"file",panesFile},{"name",Path.GetFileName(panesFile)},{"start",k.start},{"end",k.end},{"quote",k.quote}};
+            AddPlanItem(f,"human",null,new object[]{ev});
+            status.Text="문서의 날짜로 “"+(string)f["title"]+"”을(를) 일정에 넣었습니다.";
+        }
+
+        // Chat answers: each 〔start-end〕 citation in the open document becomes a card beside it,
+        // with the AI's sentence that cites it.
+        internal void AddCitationCards(string answer,string file,List<int[]> ranges,List<string> quotes,List<int> at) {
+            if(file==null || ranges.Count==0) return;
+            List<SideCard> list;
+            if(!aiCites.TryGetValue(file,out list)) { list=new List<SideCard>(); aiCites[file]=list; }
+            for(int i=0;i<ranges.Count;i++)
+                list.Add(new SideCard {kind="cite",by="ai",start=ranges[i][0],end=ranges[i][1],quote=quotes[i],text=CiteSentence(answer,at[i])});
+            if(list.Count>60) list.RemoveRange(0,list.Count-60);
+            if(panesFile!=null && String.Equals(panesFile,file,StringComparison.OrdinalIgnoreCase)) BuildCards();
+        }
+        // The sentence of the answer around a citation mark, without the marks.
+        internal static string CiteSentence(string answer,int index) {
+            int from=index, to=index;
+            while(from>0 && ".!?。\n".IndexOf(answer[from-1])<0) from--;
+            while(to<answer.Length && ".!?。\n".IndexOf(answer[to])<0) to++;
+            if(to<answer.Length) to++;
+            string s=Regex.Replace(answer.Substring(from,to-from),@"〔\d{1,9}\s*[-–]\s*\d{1,9}〕","").Trim();
+            return s.Length>0 ? s : "AI 답의 근거";
+        }
+    }
+}

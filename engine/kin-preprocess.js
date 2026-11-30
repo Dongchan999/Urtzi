@@ -42,6 +42,8 @@
     }
     return cards.map(c => Object.assign({}, c, {kin:byId.get(c.id).kin || null}));
   }
-  if (root) root.UrtziKin = {inferKin};
-  if (typeof module !== 'undefined' && module.exports) module.exports = {inferKin};
+  // terms: the words a card is compared by (side-panes.js labels topics with them).
+  function termList(text) { return Array.from(terms(text)); }
+  if (root) root.UrtziKin = {inferKin, terms:termList};
+  if (typeof module !== 'undefined' && module.exports) module.exports = {inferKin, terms:termList};
 })(typeof window !== 'undefined' ? window : this);

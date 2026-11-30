@@ -454,6 +454,7 @@ namespace Urtzi {
             if(file==null) return;
             var row=new WrapPanel {Margin=new Thickness(0,0,24,6)};
             int n=0;
+            var ranges=new List<int[]>(); var quotes=new List<string>(); var at=new List<int>();
             foreach(Match m in CitationPattern.Matches(answer)) {
                 int start, end;
                 if(!Int32.TryParse(m.Groups[1].Value,out start) || !Int32.TryParse(m.Groups[2].Value,out end) || end<=start || end>text.Length) continue;
@@ -462,9 +463,12 @@ namespace Urtzi {
                     ToolTip="“"+(quote.Length>120 ? quote.Substring(0,119)+"…" : quote)+"”"};
                 b.Click+=delegate { ShowEvidence(file,s,e,quote); };
                 row.Children.Add(b);
+                ranges.Add(new[]{s,e}); quotes.Add(quote); at.Add(m.Index);
                 if(n>=12) break;
             }
             if(n>0) { chatList.Children.Add(row); chatScroll.ScrollToEnd(); }
+            // The same citations as cards beside their paragraphs in the AI's column (SidePanes.cs).
+            AddCitationCards(answer,file,ranges,quotes,at);
         }
         // Files found by search_documents in this turn, shown as open buttons under the answer.
         readonly List<string> chatFound=new List<string>();

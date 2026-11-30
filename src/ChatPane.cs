@@ -130,6 +130,7 @@ namespace Urtzi {
                 if(!String.IsNullOrWhiteSpace(SafeSelection()) && chatAttach.Count==0) chatPending.Text="선택한 글이 있습니다. \"선택한 글 붙이기\"로 함께 보낼 수 있습니다.";
                 chatInput.Focus();
             } else view.Focus();
+            FitPanes();
         }
         string SafeSelection() { try { return onStart || onSettings || editing ? "" : view.Selected; } catch(Exception) { return ""; } }
 

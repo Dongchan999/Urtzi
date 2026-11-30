@@ -103,6 +103,46 @@ var nativeDocument = (function (engine) {
     var plain = doc ? doc.plainText : '';
     return JSON.stringify(UrtziPlan.candidates(UrtziReader.report(plain, { dates: 60 }), plain, today));
   }
+  // Side panes (engine/side-panes.js): outline, topics and the right pane's local cards.
+  function sidePanes(today) {
+    var plain = doc ? doc.plainText || '' : '', heads = [];
+    try { heads = UrtziWeb.headings(engine, doc); } catch (e) { heads = []; }
+    var report = UrtziReader.report(plain, { headings: heads, sentences: 6, dates: 60 });
+    var candidates = [];
+    try { candidates = UrtziPlan.candidates(report, plain, today); } catch (e) { candidates = []; }
+    var panes = UrtziSide.panes(plain, heads, report, candidates);
+    panes.candidates = candidates;
+    return JSON.stringify(panes);
+  }
+  // Notes in the memory log whose evidence is in this file (rejected ones left out), for the
+  // right pane: id, status, who proposed it, text and the evidence range.
+  function memoryFor(logText, file) {
+    var want = String(file || '').toLowerCase(), out = [];
+    UrtziMemory.replay(logText).notes.forEach(function (n) {
+      if (n.status === 'rejected') return;
+      n.evidence.forEach(function (e, i) {
+        if (!e || String(e.file || '').toLowerCase() !== want || typeof e.start !== 'number' || typeof e.end !== 'number') return;
+        out.push({ id: n.id, status: n.status, by: n.by, topic: n.topic, text: n.text, evidence: i, start: e.start, end: e.end, quote: e.quote || '' });
+      });
+    });
+    return JSON.stringify(out);
+  }
+  // Where each source offset is drawn (y of its line, -1 if not drawn), in one pass.
+  function tops(offsetsJson) {
+    var offsets = JSON.parse(offsetsJson), order = offsets.map(function (o, i) { return i; });
+    order.sort(function (a, b) { return offsets[a] - offsets[b]; });
+    var sorted = order.map(function (i) { return offsets[i]; }), found = sorted.map(function () { return -1; });
+    for (var k = 0; k < commands.length; k++) {
+      var c = commands[k];
+      if (!c || c.offset == null || !c.text) continue;
+      var lo = 0, hi = sorted.length;
+      while (lo < hi) { var mid = (lo + hi) >> 1; if (sorted[mid] < c.offset) lo = mid + 1; else hi = mid; }
+      for (var j = lo; j < sorted.length && sorted[j] < c.offset + c.text.length; j++) if (found[j] < 0 || c.y < found[j]) found[j] = c.y;
+    }
+    var out = offsets.map(function () { return -1; });
+    order.forEach(function (i, j) { out[i] = found[j] >= 0 ? found[j] : locate(offsets[i], false); });
+    return JSON.stringify(out);
+  }
   function memorySearch(logText, query, limit) { return JSON.stringify(UrtziMemory.search(logText, query, limit)); }
   function openText(source) {
     const next = engine.loadDocument('<body style="padding:24px;font-family:Malgun Gothic;line-height:1.65"></body>');
@@ -239,5 +279,5 @@ var nativeDocument = (function (engine) {
     }
     return JSON.stringify(tables);
   }
-  return { open, openStart, openSettings, openBoard, openPlan, fontLoad, fontFaces, fontUse, fontWidth, fileKind, openHwpx, hwpxSkipped: hwpxSkippedJson, planCall, planCandidates, memoryNote, memoryEvent, memoryWithout, memorySearch, reportCurrent, reportText, webRead, openSheet, sheetCells, openText, openWord, imageSources, accessibleTables, layout, viewport, nearest, scrollTable, step, locate, linkAt };
+  return { sidePanes, tops, memoryFor, open, openStart, openSettings, openBoard, openPlan, fontLoad, fontFaces, fontUse, fontWidth, fileKind, openHwpx, hwpxSkipped: hwpxSkippedJson, planCall, planCandidates, memoryNote, memoryEvent, memoryWithout, memorySearch, reportCurrent, reportText, webRead, openSheet, sheetCells, openText, openWord, imageSources, accessibleTables, layout, viewport, nearest, scrollTable, step, locate, linkAt };
 })(UrtziEngine);

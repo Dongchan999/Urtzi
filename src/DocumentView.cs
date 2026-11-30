@@ -158,6 +158,11 @@ namespace Urtzi {
             }
             InvalidateVisual(); return true;
         }
+        // Bring a source offset to the top of the view (outline links), without selecting.
+        public void ScrollToOffset(int index) {
+            double y=engine.Locate(index,true);
+            if(y>=0) SetScroll(y-48);
+        }
         public void OpenWord(List<WordSection> sections) {
             engine.OpenWord(sections);
             ResetDocument();

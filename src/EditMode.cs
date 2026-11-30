@@ -48,7 +48,7 @@ namespace Urtzi {
             editor.UpdateLayout();
             editor.Open(engine.Plain ?? "");
             label.Text=Path.GetFileName(currentPath)+" · 편집 중";
-            UpdateEditButton(); editor.FocusInput();
+            UpdateEditButton(); editor.FocusInput(); RefreshPanes();
         }
         // Returns false when the user cancels. Asks before dropping unsaved changes.
         internal bool LeaveEditor(bool ask) {
@@ -60,7 +60,7 @@ namespace Urtzi {
             }
             editing=false; editor.Visibility=Visibility.Collapsed; view.Visibility=Visibility.Visible; encodingButton.IsEnabled=true;
             string name; ShowDecoded(currentTextBytes,Path.GetFileName(currentPath),TextFile.Read(currentTextBytes,currentCodePage,out name),name);
-            UpdateEditButton();
+            UpdateEditButton(); RefreshPanes();
             return true;
         }
         // Writes through a temporary file in the same folder, then replaces the original.

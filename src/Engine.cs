@@ -65,7 +65,7 @@ namespace Urtzi {
                     while(e.MoveNext()) words.Add((string)e.Current);
                     return JsString(json.Serialize(words));
                 });
-                Run("urtzi-engine.js", 1); Run("urtzi-chart.js",4); Run("word-pages.js", 2); Run("start-page.js",5); Run("urtzi-edit.js",6); Run("native-document.js", 3); Run("native-edit.js",7); Run("memory-board.js",8); Run("settings-page.js",9); Run("web-page.js",10); Run("reader-worker.js",11); Run("sheet-reader.js",12); Run("planner.js",13); Run("font-metrics.js",14); Run("file-kind.js",15); Run("hwpx-reader.js",16);
+                Run("urtzi-engine.js", 1); Run("urtzi-chart.js",4); Run("word-pages.js", 2); Run("start-page.js",5); Run("urtzi-edit.js",6); Run("native-document.js", 3); Run("native-edit.js",7); Run("memory-board.js",8); Run("settings-page.js",9); Run("web-page.js",10); Run("reader-worker.js",11); Run("sheet-reader.js",12); Run("planner.js",13); Run("font-metrics.js",14); Run("file-kind.js",15); Run("hwpx-reader.js",16); Run("kin-preprocess.js",17); Run("side-panes.js",18);
                 api = Property(global, "nativeDocument");
             } catch(EntryPointNotFoundException e) { Dispose(); throw MissingRuntime(e); }
               catch { Dispose(); throw; }
@@ -167,6 +167,10 @@ namespace Urtzi {
         public string FileKind(string infoJson) { return Str(Call("fileKind",JsString(infoJson))); }
         // A Hangul HWPX document (engine/hwpx-reader.js): lays it out; returns the plain text. HwpxSkipped: what was not read.
         public void OpenHwpx(string partsJson,string title) { Plain=Str(Call("openHwpx",JsString(partsJson),JsString(title))); Images.Clear(); CaptureTables(true); }
+        // Side panes (engine/side-panes.js): outline, topics, local cards; Tops: y of source offsets.
+        public string SidePanes(string today) { return Str(Call("sidePanes",JsString(today))); }
+        public string MemoryFor(string log,string file) { return Str(Call("memoryFor",JsString(log),JsString(file))); }
+        public string Tops(string offsetsJson) { return Str(Call("tops",JsString(offsetsJson))); }
         public string HwpxSkipped() { return Str(Call("hwpxSkipped")); }
         public string FontLoad(string base64,int index) { return Str(Call("fontLoad",JsString(base64),Num(index))); }
         public string FontFaces(string base64) { return Str(Call("fontFaces",JsString(base64))); }
