@@ -150,6 +150,14 @@ var nativeDocument = (function (engine) {
     try { heads = UrtziWeb.headings(engine, doc); } catch (e) { heads = []; }
     return { plain: plain, list: UrtziSide.sections(plain, heads) };
   }
+  // Document map (doc-map.js) of the open document; summaryJson: the AI summary kept on this PC, or ''.
+  function docMap(summaryJson) {
+    var plain = doc ? doc.plainText || '' : '', heads = [];
+    try { heads = UrtziWeb.headings(engine, doc); } catch (e) { heads = []; }
+    var summary = null;
+    try { summary = summaryJson ? JSON.parse(summaryJson) : null; } catch (e) { summary = null; }
+    return JSON.stringify(UrtziMap.build(plain, heads, { summary: summary }));
+  }
   function summaryRequest(budget) { var c = currentSections(); return JSON.stringify(UrtziSide.summaryRequest(c.plain, c.list, budget || 60000)); }
   function readSummary(answer) { var c = currentSections(); return JSON.stringify(UrtziSide.readSummary(answer, c.plain, c.list)); }
   // Notes in the memory log whose evidence is in this file (rejected ones left out), for the
@@ -317,5 +325,5 @@ var nativeDocument = (function (engine) {
     }
     return JSON.stringify(tables);
   }
-  return { examples, sidePanes, tops, memoryFor, summaryRequest, readSummary, open, openStart, openSettings, openBoard, openPlan, fontLoad, fontFaces, fontUse, fontWidth, fileKind, openHwpx, hwpxSkipped: hwpxSkippedJson, planCall, planCandidates, memoryNote, memoryEvent, memoryWithout, memorySearch, reportCurrent, reportText, webRead, openSheet, sheetCells, openText, openWord, imageSources, accessibleTables, layout, viewport, nearest, scrollTable, step, locate, linkAt };
+  return { docMap, examples, sidePanes, tops, memoryFor, summaryRequest, readSummary, open, openStart, openSettings, openBoard, openPlan, fontLoad, fontFaces, fontUse, fontWidth, fileKind, openHwpx, hwpxSkipped: hwpxSkippedJson, planCall, planCandidates, memoryNote, memoryEvent, memoryWithout, memorySearch, reportCurrent, reportText, webRead, openSheet, sheetCells, openText, openWord, imageSources, accessibleTables, layout, viewport, nearest, scrollTable, step, locate, linkAt };
 })(UrtziEngine);

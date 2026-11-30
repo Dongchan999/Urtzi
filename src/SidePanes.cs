@@ -128,6 +128,11 @@ namespace Urtzi {
                 ToolTip="장마다 2~3줄 요약을 AI에게 맡깁니다(누를 때만, 확인을 받고). 요약의 문장마다 문서의 근거가 붙고, 근거가 문서에 없는 문장은 버립니다. 결과는 이 PC에 저장되어 같은 문서면 다시 보내지 않습니다."};
             summarizeButton.Click+=delegate { SummarizeDocument(); };
             DockPanel.SetDock(summarizeButton,Dock.Right); head.Children.Add(summarizeButton);
+            mapButton=new Button {Content="지도",Padding=new Thickness(8,1,8,1),Margin=new Thickness(0,0,4,0),
+                ToolTip="문서 지도(실험): 장을 상자로, 장 순서·같은 낱말·같은 숫자를 선으로 (Ctrl+Shift+M). 설정에서 끌 수 있습니다.",
+                Visibility=MapEnabled ? Visibility.Visible : Visibility.Collapsed};
+            mapButton.Click+=delegate { OpenMap(); };
+            DockPanel.SetDock(mapButton,Dock.Right); head.Children.Add(mapButton);
             head.Children.Add(new TextBlock {Text="AI 칸",FontSize=15,FontWeight=FontWeights.Bold,Foreground=Hex("#204b4a"),VerticalAlignment=VerticalAlignment.Center});
             DockPanel.SetDock(head,Dock.Top); right.Children.Add(head);
             cardHint=new TextBlock {TextWrapping=TextWrapping.Wrap,FontSize=11,Foreground=Hex("#66716c"),Margin=new Thickness(10,0,10,6)};

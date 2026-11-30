@@ -104,13 +104,15 @@
   // paragraph ends into pieces of about 2500 characters. Sections with almost no text of
   // their own (a heading right before its first sub-heading) are left out.
   var PIECE = 2500, MIN_BODY = 60;
-  function sections(plain, headings) {
+  // minBody: the least text a section needs to be kept (60 for summary cards; the map keeps every heading).
+  function sections(plain, headings, minBody) {
     plain = String(plain || '');
+    var least = typeof minBody === 'number' ? minBody : MIN_BODY;
     headings = (headings || []).slice().sort(function (a, b) { return a.start - b.start; });
     var out = [];
     function add(title, level, start, bodyStart, end) {
       var body = plain.slice(bodyStart, end).replace(/\s+/g, ' ').trim();
-      if (body.length >= MIN_BODY) out.push({ index: out.length, title: title, level: level, start: start, bodyStart: bodyStart, end: end });
+      if (body.length >= least) out.push({ index: out.length, title: title, level: level, start: start, bodyStart: bodyStart, end: end });
     }
     if (headings.length) {
       if (headings[0].start > 0) add('', 0, 0, 0, headings[0].start);

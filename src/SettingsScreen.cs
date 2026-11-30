@@ -21,6 +21,8 @@ namespace Urtzi {
         public string font; public int fontIndex;
         // Documents pinned at the top of the left pane's list.
         public List<string> pinned;
+        // Experimental features the person turned off (the document map).
+        public bool mapOff;
         // True when memory is the default folder (Documents\Urtzi); not saved, so the default can move.
         [ScriptIgnore] public bool memoryIsDefault;
     }
@@ -124,7 +126,7 @@ namespace Urtzi {
             } catch(Exception e) { claude["error"]=e.Message; }
             var data=new Dictionary<string,object> {
                 {"version",Version},{"now",DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'",CultureInfo.InvariantCulture)},
-                {"documents",s.documents},{"memory",s.memory},{"memoryDefault",s.memoryIsDefault},{"notify",s.notify},{"font",FontInfo(s)},{"chrome",ChromeInfo()},
+                {"documents",s.documents},{"memory",s.memory},{"memoryDefault",s.memoryIsDefault},{"notify",s.notify},{"map",!s.mapOff},{"font",FontInfo(s)},{"chrome",ChromeInfo()},
                 {"mcp",new Dictionary<string,object>{{"script",McpScript},{"exists",File.Exists(McpScript)}}},
                 {"serverReady",File.Exists(McpExecutable)},
                 {"claude",claude},
@@ -382,6 +384,14 @@ namespace Urtzi {
                         else return;
                         SaveSettings(s); ResetReminderSink(); SyncReminders(true);
                         status.Text=s.notify=="windows" ? "Windows 알림을 씁니다." : "Urtzi가 켜져 있을 때만 알립니다.";
+                        break;
+                    }
+                    case "map": {
+                        args.TryGetValue("on",out value);
+                        s.mapOff=value!="1"; SaveSettings(s);
+                        if(mapButton!=null) mapButton.Visibility=s.mapOff ? Visibility.Collapsed : Visibility.Visible;
+                        if(s.mapOff && MapView!=null) MapView.Close();
+                        status.Text=s.mapOff ? "문서 지도를 껐습니다." : "문서 지도를 켰습니다. 문서를 연 뒤 AI 칸의 \"지도\"나 Ctrl+Shift+M.";
                         break;
                     }
                     case "propose-mode": {

@@ -23,6 +23,7 @@ namespace Urtzi {
             new[]{"Ctrl+Shift+D","일정 · 할 일"},
             new[]{"Ctrl+Shift+L","곁 칸 (문서 목록·목차, AI 칸)"},
             new[]{"Ctrl+Shift+E","열린 파일을 탐색기에서 보기"},
+            new[]{"Ctrl+Shift+M","문서 지도 (실험, 설정에서 끔)"},
             new[]{"←/→ · PgUp/PgDn","PDF 원본 지면에서 쪽 넘기기"},
             new[]{"Esc","찾기 닫기 · 자동 스크롤 멈춤 · 읽기 작업 취소"},
             new[]{"F1","이 목록"},

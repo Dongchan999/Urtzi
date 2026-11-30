@@ -1137,6 +1137,9 @@ namespace Urtzi {
                 Require(window.Icon!=null,"창 아이콘(마스코트)");
                 window.ToggleKeys(); Require(window.KeysShown && Reader.Shortcuts.Length>=12,"단축키 목록"); window.ToggleKeys(); Require(!window.KeysShown,"단축키 목록 닫기");
                 Require(window.ShowExamples(false)==9,"예제 메뉴");
+                window.OpenMap();
+                Require(window.LastMap!=null && window.MapView!=null && ((object[])window.LastMap["nodes"]).Length>=3,"문서 지도");
+                window.MapView.Close();
                 Require(window.LeftList.Children.Count==3,"곁 칸: 목차 "+window.LeftList.Children.Count);
                 Require(window.SideCards.Any(k=>k.kind=="date") && window.SideCards.Count(k=>k.kind=="section" && k.by=="local")==2,"곁 칸: 다가오는 날짜 카드와 장별 요약 카드(이 PC)");
                 window.ShowTopics(true); Require(window.LeftList.Children.Count>=2,"곁 칸: 주제");

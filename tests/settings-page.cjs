@@ -81,3 +81,12 @@ const chromeOff = S.html({ claude: {}, chrome: { browsers: [], id: 'x', saveTo: 
 assert(/urtzi:chrome-on/.test(chromeOff) && /Documents\/Urtzi\/웹에서 보낸 페이지에 저장/.test(chromeOff) && /Claude Desktop과 문서 폴더 검색에는 보이지 않습니다/.test(chromeOff));
 assert(!/보이지 않습니다/.test(S.html({ claude: {}, chrome: { browsers: [], id: 'x', saveTo: 'D:/docs/웹에서 보낸 페이지', inDocuments: true } })));
 console.log('PASS settings page states, links, escaping, lease times, bridge layout and links, start page link, font choice, chrome connection');
+
+// 실험 기능: the document map is on unless turned off; the link flips it.
+{
+  const on = S.html({ map: true }), off = S.html({ map: false });
+  assert(on.includes('문서 지도') && on.includes('urtzi:map?on=0'));
+  assert(off.includes('urtzi:map?on=1'));
+  assert(S.html({}).includes('urtzi:map?on=0'), 'on by default');
+  console.log('PASS settings: experimental document map toggle');
+}
