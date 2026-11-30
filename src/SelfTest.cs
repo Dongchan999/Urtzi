@@ -1173,6 +1173,12 @@ namespace Urtzi {
                 window.SetPinned(file,true);
                 Require(window.DocsList.Children[0] is System.Windows.Controls.TextBlock && ((System.Windows.Controls.TextBlock)window.DocsList.Children[0]).Text=="고정됨" && listed(),"맨 위에 고정");
                 window.SetPinned(file,false);
+                // 선택: check it and take it off the list (the file stays)
+                window.SelectDocs(true);
+                Require(window.DocsList.Children.OfType<System.Windows.Controls.CheckBox>().Any(),"선택: 체크 상자");
+                window.PickDoc(file,true); window.RemovePickedDocs();
+                Require(!window.RecentList().Any(r=>String.Equals(r.path,file,StringComparison.OrdinalIgnoreCase)) && File.Exists(file),"선택한 문서를 목록에서 빼기(파일은 그대로)");
+                window.SelectDocs(false);
                 window.TextView.SelectAll(); Require(window.TextView.Selected.Contains("왼쪽 목록"),"시작 화면: 최근 격자 대신 왼쪽 목록 안내와 이어 읽기");
                 window.FollowLink(new Uri(file).AbsoluteUri);
                 WaitFor(window,()=>window.Panes!=null && window.SideCards.Any(k=>k.noteId==note));

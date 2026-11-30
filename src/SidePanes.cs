@@ -55,6 +55,12 @@ namespace Urtzi {
         StackPanel docsHead, docsList;
         TextBox docSearch;
         string docKind="all";
+        // 선택: check boxes on the list, to take several files off it, or empty it.
+        bool docSelecting;
+        readonly HashSet<string> docPicked=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        readonly List<string> docVisible=new List<string>();
+        Button selectButton, removePicked;
+        internal bool DocSelecting {get{return docSelecting;}}
         readonly List<Button> kindChips=new List<Button>();
         Dictionary<string,object> panes;
         string panesFile, panesHash;
@@ -233,6 +239,8 @@ namespace Urtzi {
             var open=SmallButton("열기"); open.ToolTip="문서 열기 (Ctrl+O)"; open.Click+=delegate { Choose(); }; go.Children.Add(open);
             var plan=SmallButton("일정"); plan.Click+=delegate { GoPlan(); }; go.Children.Add(plan);
             var board=SmallButton("연구 보드"); board.ToolTip="메모 기록(연구 보드)을 엽니다."; board.Click+=delegate { OpenBoard(); }; go.Children.Add(board);
+            selectButton=SmallButton("선택"); selectButton.ToolTip="여러 문서를 골라 목록에서 빼거나, 목록을 비웁니다. 파일은 지우지 않습니다.";
+            selectButton.Click+=delegate { SelectDocs(!docSelecting); }; go.Children.Add(selectButton);
             docsHead.Children.Add(go);
             docSearch=new TextBox {Margin=new Thickness(0,0,0,4),ToolTip="이름 일부로 거르기"};
             docSearch.TextChanged+=delegate { RefreshDocList(); };
@@ -289,9 +297,45 @@ namespace Urtzi {
         }
         // The list: pinned first, then recent files by day (오늘, 어제, 이번 주, 이전), filtered by the
         // search text and the kind chip; files that are gone are gathered at the end.
+        internal void SelectDocs(bool on) {
+            docSelecting=on; docPicked.Clear();
+            if(selectButton!=null) selectButton.Content=on ? "선택 끝" : "선택";
+            RefreshDocList();
+        }
+        internal void PickDoc(string path,bool pick) { if(pick) docPicked.Add(path); else docPicked.Remove(path); UpdatePicked(); }
+        void UpdatePicked() {
+            if(removePicked==null) return;
+            removePicked.Content="선택한 "+docPicked.Count+"개 빼기"; removePicked.IsEnabled=docPicked.Count>0;
+        }
+        // Take the chosen files off the list (and off the pins); the files themselves stay.
+        internal void RemovePickedDocs() {
+            if(docPicked.Count==0) return;
+            var pins=Pinned();
+            foreach(var path in docPicked.ToList()) {
+                Recent.Remove(path);
+                if(pins.Any(p=>String.Equals(p,path,StringComparison.OrdinalIgnoreCase))) SetPinned(path,false);
+            }
+            status.Text="목록에서 "+docPicked.Count+"개를 뺐습니다. 파일은 그대로입니다.";
+            docPicked.Clear(); RefreshDocList(); if(onStart) ShowStart();
+        }
+        internal void ClearRecentDocs() {
+            string message="최근 문서 목록을 모두 비울까요?\n고정한 문서, 읽던 위치, 파일 자체는 그대로 남습니다.";
+            bool yes=Confirm!=null ? Confirm(message) : MessageBox.Show(this,message,"Urtzi",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes;
+            if(!yes) return;
+            Recent.Clear(); status.Text="최근 문서 목록을 비웠습니다.";
+            docPicked.Clear(); RefreshDocList(); if(onStart) ShowStart();
+        }
         internal void RefreshDocList() {
             if(docsList==null) return;
-            docsList.Children.Clear();
+            docsList.Children.Clear(); docVisible.Clear();
+            if(docSelecting) {
+                var bar=new WrapPanel {Margin=new Thickness(0,2,0,4)};
+                removePicked=SmallButton(""); removePicked.Click+=delegate { RemovePickedDocs(); }; bar.Children.Add(removePicked);
+                var all=SmallButton("모두 선택"); all.Click+=delegate { foreach(var p in docVisible) docPicked.Add(p); RefreshDocList(); }; bar.Children.Add(all);
+                var clear=SmallButton("목록 전체 비우기"); clear.Click+=delegate { ClearRecentDocs(); }; bar.Children.Add(clear);
+                docsList.Children.Add(bar);
+                UpdatePicked();
+            }
             foreach(var chip in kindChips) chip.FontWeight=(string)chip.Tag==docKind ? FontWeights.Bold : FontWeights.Normal;
             string find=(docSearch.Text ?? "").Trim();
             var pinned=Pinned();
@@ -301,10 +345,19 @@ namespace Urtzi {
                 (find.Length==0 || (name ?? "").IndexOf(find,StringComparison.OrdinalIgnoreCase)>=0 || DocTitle(path,name).IndexOf(find,StringComparison.OrdinalIgnoreCase)>=0);
             var gone=new List<RecentEntry>();
             int shown=0;
+            // The same name from two folders (an example in two versions): add the folder to tell them apart.
+            var titles=new Dictionary<string,int>(StringComparer.OrdinalIgnoreCase);
+            foreach(var x in pinned.Select(p=>DocTitle(p,Path.GetFileName(p))).Concat(recent.Where(r=>keep(r.path,r.name)).Select(r=>DocTitle(r.path,r.name)))) {
+                int n; titles.TryGetValue(x,out n); titles[x]=n+1;
+            }
+            Func<string,string,string> shownTitle=(path,name)=>{
+                string t=DocTitle(path,name); int n;
+                return titles.TryGetValue(t,out n) && n>1 ? t+" · "+ShortFolder(path) : t;
+            };
             var pins=pinned.Where(p=>keep(p,Path.GetFileName(p))).ToList();
             if(pins.Count>0) {
                 docsList.Children.Add(GroupLabel("고정됨"));
-                foreach(var pinPath in pins) { docsList.Children.Add(DocRow(pinPath,Path.GetFileName(pinPath),null,true,!File.Exists(pinPath))); shown++; }
+                foreach(var pinPath in pins) { docsList.Children.Add(DocRow(pinPath,Path.GetFileName(pinPath),shownTitle(pinPath,Path.GetFileName(pinPath)),null,true,!File.Exists(pinPath))); docVisible.Add(pinPath); shown++; }
             }
             string group=null;
             DateTime today=DateTime.Now;
@@ -316,7 +369,7 @@ namespace Urtzi {
                 if(shown>=200) break;
                 string g=DayGroup(e.opened,today);
                 if(g!=group) { group=g; docsList.Children.Add(GroupLabel(g)); }
-                docsList.Children.Add(DocRow(e.path,e.name,e.opened,false,false)); shown++;
+                docsList.Children.Add(DocRow(e.path,e.name,shownTitle(e.path,e.name),e.opened,false,false)); docVisible.Add(e.path); shown++;
             }
             if(shown==0 && gone.Count==0) docsList.Children.Add(Hint(find.Length>0 || docKind!="all" ? "맞는 문서가 없습니다." : "아직 연 문서가 없습니다. 문서를 열면 여기에 남습니다."));
             if(gone.Count>0) {
@@ -328,10 +381,22 @@ namespace Urtzi {
             }
         }
         static TextBlock GroupLabel(string text) { return new TextBlock {Text=text,FontSize=11,FontWeight=FontWeights.Bold,Foreground=Hex("#66716c"),Margin=new Thickness(4,8,0,2)}; }
-        FrameworkElement DocRow(string path,string name,string opened,bool pinned,bool missing) {
+        // Last two folders of a path: "Urtzi_0_7_7\examples".
+        static string ShortFolder(string path) {
+            var parts=(Path.GetDirectoryName(path) ?? "").Split(new[]{'\\','/'},StringSplitOptions.RemoveEmptyEntries);
+            return String.Join("\\",parts.Skip(Math.Max(0,parts.Length-2)));
+        }
+        FrameworkElement DocRow(string path,string name,string title,string opened,bool pinned,bool missing) {
             string group=DocGroup(path);
             string kind=group=="web" ? "웹" : group=="board" ? "보드" : group=="sheet" ? "표" : Path.GetExtension(path).TrimStart('.').ToUpperInvariant();
-            var b=FlatButton(DocTitle(path,name),12.5,FontWeights.Normal);
+            if(docSelecting) {
+                var box=new CheckBox {Content=new TextBlock {Text=title,TextWrapping=TextWrapping.Wrap,FontSize=12.5},IsChecked=docPicked.Contains(path),
+                    Margin=new Thickness(4,2,0,2),ToolTip=path};
+                box.Checked+=delegate { PickDoc(path,true); };
+                box.Unchecked+=delegate { PickDoc(path,false); };
+                return box;
+            }
+            var b=FlatButton(title,12.5,FontWeights.Normal);
             b.Margin=new Thickness(0,0,0,1);
             if(missing) b.Foreground=Hex("#8a8f8c");
             if(currentPath!=null && String.Equals(currentPath,path,StringComparison.OrdinalIgnoreCase)) b.Background=Hex("#dbe7e2");
