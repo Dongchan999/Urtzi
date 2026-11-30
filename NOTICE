@@ -3,6 +3,9 @@ Copyright 2026 Dongchan Shin and Urtzi contributors
 
 Original author: Dongchan Shin
 Development began on November 25, 2026.
+Built with Anthropic's Claude: the author set the principles, direction and priorities
+through discussion, tested each version on Windows and contributed fixes; much of the
+code was written by Claude (see Co-Authored-By lines in the commit history).
 
 This product is licensed under the Apache License, Version 2.0 (see LICENSE).
 
