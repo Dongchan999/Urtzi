@@ -30,10 +30,37 @@ var nativeDocument = (function (engine) {
     if (width) return Math.max(760, Math.min(2400, width));
     return captured ? 1280 : 760;
   }
+  // Chrome reports `margin: 0 auto` as the pixels it worked out for its own width (612.5px
+  // each side on a 1905px window). Kept as pixels, they squeeze the column when Urtzi's
+  // window is narrower (a 145px strip). So, for pages from Chrome only: lay the page out
+  // once at Chrome's width and turn equal side margins that exactly centre a block in its
+  // parent back into auto margins, with the block's width as its maximum.
+  function restoreAutoMargins(d, width) {
+    engine.layoutDocument(d, width, measure, { budget: 0, readingWidth: width });
+    let changed = 0;
+    (function walk(box) {
+      const kids = box.children || [];
+      const inner = box.w - box.cs.padding[1] - box.cs.padding[3] - 2 * box.cs.borderWidth;
+      if (!box.cs.flexRow && !box.grid && box.cs.layout === 'flow') for (const k of kids) {
+        const cs = k.cs, m = cs.margin;
+        if (!k.node || k.kind === 'text' || cs.floatSide || cs.width != null || cs.autoLeft || cs.autoRight) continue;
+        if (m[1] >= 8 && Math.abs(m[1] - m[3]) < 1 && Math.abs(k.w + m[1] + m[3] - inner) < 2) {
+          m[1] = 0; m[3] = 0; cs.autoLeft = true; cs.autoRight = true;
+          cs.maxWidth = typeof cs.maxWidth === 'number' ? Math.min(cs.maxWidth, k.w) : k.w;
+          changed++;
+        }
+      }
+      for (const k of kids) walk(k);
+    })(d.rootBox);
+    return changed;
+  }
   function useDocument(next) {
     doc = next;
     readingWidth = pageWidth(next);
     widths = new Map(); commands = []; pages = []; shifts={};
+    if (readingWidth !== 760 && next.rootBox && !next.sections) {
+      try { restoreAutoMargins(next, readingWidth); } catch (e) { /* keep the page as saved */ }
+    }
     return doc.plainText;
   }
   function open(html) { return useDocument(engine.loadDocument(html, { selectable:true,tableView:typeof UrtziChart!=='undefined'?UrtziChart.tableView:null })); }

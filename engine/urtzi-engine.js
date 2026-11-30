@@ -527,6 +527,10 @@
     }
     return {vector:true,w,h,vb:vb || [0,0,w,h],shapes,warnings};
   }
+  // Warning bars under a drawing; an icon-sized one (narrower than 48px, e.g. a <use> sprite
+  // icon from a web page) gets none, so a row of icons does not become a row of bars.
+  // The warnings stay in doc.warnings either way.
+  function shownWarnings(pic) { return pic.dw >= 48 ? pic.warnings : []; }
   function paintVector(pic,x,y,dl) {
     const vb=pic.vb, scale=Math.min(pic.dw/vb[2],pic.dh/vb[3]);
     const ox=x+(pic.dw-scale*vb[2])/2-scale*vb[0], oy=y+(pic.dh-scale*vb[3])/2-scale*vb[1];
@@ -542,7 +546,7 @@
       dl.push(c);
     }
     let top=y+pic.dh;
-    for (const message of pic.warnings) {
+    for (const message of shownWarnings(pic)) {
       dl.push({t:'rect',x,y:top,w:pic.dw,h:21,fill:'#fff1d3',stroke:'#ab7634',sw:1,r:0});
       dl.push({t:'text',x:x+5,y:top+10,text:'SVG 경고 · '+message,font:'400 12px Malgun Gothic',color:'#683c13',svgClip:[x,top,pic.dw,21]});
       top+=22;
@@ -957,7 +961,7 @@
       box.replaced.dh = (box.replaced.h && rw ? box.replaced.h*box.replaced.dw/rw : Math.round(box.replaced.dw * 0.56));
       if (box.replaced.vector) {
         box.replaced.dh = rw ? box.replaced.h * box.replaced.dw / rw : 0;
-        y += 22 * box.replaced.warnings.length;
+        y += 22 * shownWarnings(box.replaced).length;
       }
       y += box.replaced.dh;
     } else if (cs.flexRow && box.children.length) {

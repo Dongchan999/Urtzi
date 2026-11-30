@@ -63,3 +63,39 @@ console.log('PASS inline image, left/right float, single flex row, flex minimum 
   assert(old > 1200 && old <= 1280, 'older captures: 1280');
   console.log('PASS pages from Chrome use the width Chrome laid them out at');
 }
+
+// Chrome reports `margin: 0 auto` as pixels for its own width; on open they become auto again,
+// so the column stays its width and centred in a narrower window instead of a thin strip.
+{
+  const fs = require('fs'), path = require('path'), vm = require('vm');
+  const ctx = { console, measureNative: (font, w) => Array.from(w).length * 8, isLetter: (n) => /\p{L}/u.test(String.fromCodePoint(n)) ? 1 : 0,
+    clusterNative: (w) => JSON.stringify(Array.from(w)) };
+  vm.createContext(ctx);
+  for (const f of ['urtzi-engine.js', 'urtzi-chart.js', 'word-pages.js', 'native-document.js'])
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'engine', f), 'utf8'), ctx, { filename: f });
+  const nd = vm.runInContext('nativeDocument', ctx);
+  const page = (margin) => '<html><head><meta name="urtzi-captured" content="x"><meta name="urtzi-width" content="1900"></head>' +
+    '<body style="margin:0"><div style="margin:' + margin + ';padding:0px 20px 0px 20px"><p style="margin:0">' + 'word '.repeat(300) + '</p></div></body></html>';
+  const span = (html, width) => {
+    nd.open(html);
+    const words = JSON.parse(nd.layout(width)).commands.filter((c) => c.text === 'word');
+    const left = Math.min(...words.map((c) => c.x)), right = Math.max(...words.map((c) => c.x + c.width));
+    return { left, right };
+  };
+  const narrow = span(page('0px 610px 0px 610px'), 1300);
+  assert(narrow.right - narrow.left > 600 && narrow.right - narrow.left <= 640, 'column keeps its width: ' + JSON.stringify(narrow));
+  assert(Math.abs(narrow.left - (1300 - 680) / 2 - 20) < 2, 'and stays centred');
+  // unequal margins are the page's own: kept as they are
+  const kept = span(page('0px 900px 0px 300px'), 1900);
+  assert.equal(Math.round(kept.left), 320);
+  console.log('PASS margin:auto from Chrome restored');
+}
+
+// An icon-sized SVG that Urtzi cannot draw (a <use> sprite) gets no warning bar.
+{
+  const icon = paint('<p>a<svg width="16" height="16" viewBox="0 0 16 16"><use href="#i"></use></svg>b</p>', 760);
+  assert(!icon.some((c) => c.text && c.text.startsWith('SVG 경고')), 'no bar under an icon');
+  const big = paint('<svg width="200" height="100" viewBox="0 0 200 100"><use href="#i"></use></svg>', 760);
+  assert(big.some((c) => c.text && c.text.startsWith('SVG 경고')), 'a drawing still says what was not drawn');
+  console.log('PASS no warning bars under icons');
+}
