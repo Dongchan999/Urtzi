@@ -45,6 +45,7 @@ namespace Urtzi {
             var plan=Tool("일정",delegate {GoPlan();}); plan.ToolTip="일정 · 할 일 · 알림 (Ctrl+Shift+D) · 문서를 연 채 누르면 문서 속 날짜를 찾아 줌"; DockPanel.SetDock(plan,Dock.Right); tools.Children.Add(plan);
             var ai=Tool("AI 대화",delegate {ToggleChat();}); ai.ToolTip="AI와 대화 (Ctrl+Shift+A) · 문서나 선택한 글을 붙여 물을 수 있음"; DockPanel.SetDock(ai,Dock.Right); tools.Children.Add(ai);
             InitEditing(tools);
+            AddKeysButton(tools);
             InitSettings(tools);
             var ask=Tool("선택 질문",delegate {AskSelection();}); DockPanel.SetDock(ask,Dock.Right); tools.Children.Add(ask);
             InitGrade(tools);
@@ -73,6 +74,7 @@ namespace Urtzi {
             bar.Orientation=Orientation.Vertical;bar.Width=16; bar.SmallChange=32; bar.Focusable=false;
             InitChat(frame);
             InitPanes(frame,tools);
+            StyleToolbar(tools);
             DockPanel.SetDock(bar,Dock.Right); frame.Children.Add(bar);
             stage.Children.Add(view);stage.Children.Add(paperScroll);frame.Children.Add(stage);
             view.ScrollChanged=delegate(double y,double max) {
@@ -111,6 +113,7 @@ namespace Urtzi {
                 if(e.Key==Key.D && Keyboard.Modifiers==(ModifierKeys.Control|ModifierKeys.Shift)) {GoPlan(); e.Handled=true; return;}
                 if(e.Key==Key.E && Keyboard.Modifiers==(ModifierKeys.Control|ModifierKeys.Shift)) {RevealOpenFile(); e.Handled=true; return;}
                 if(e.Key==Key.L && Keyboard.Modifiers==(ModifierKeys.Control|ModifierKeys.Shift)) {panesWanted=!panesWanted; FitPanes(); e.Handled=true; return;}
+                if(e.Key==Key.F1 && Keyboard.Modifiers==ModifierKeys.None) {ToggleKeys(); e.Handled=true; return;}
                 // Typing in the chat box: reader shortcuts (Ctrl+A, arrows, Alt+←) stay out of the way.
                 if(ChatFocused) return;
                 if(HistoryKey(e)) return;

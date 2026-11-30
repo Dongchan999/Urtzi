@@ -169,7 +169,8 @@
       out.push('</section>');
     }
 
-    out.push('<h2>단축키</h2><p class="keys">Ctrl+O 열기　·　Ctrl+F 본문 찾기　·　Ctrl+휠 확대·축소　·　Alt+← 뒤로　·　Alt+Home 시작 화면</p>');
+    // The keys live in the top bar's 단축키 button (F1); one line here points there.
+    out.push('<p class="keys">단축키는 위쪽 막대의 <b>단축키</b> 버튼이나 F1에 모여 있습니다.</p>');
     out.push('<p class="foot">Urtzi ' + esc(data.version || '') + '　·　최근 목록과 읽던 위치는 이 PC에만 저장됩니다.</p>');
     out.push('</body></html>');
     return out.join('');
