@@ -1,6 +1,6 @@
 <img src="assets/mascot.png" width="160" align="right" alt="Urtzi 고양이">
 
-# Urtzi 0.9.1 · Windows Native Preview
+# Urtzi 0.9.2 · Windows Native Preview
 
 원작자: **Dongchan Shin** · 개발 시작: 2026년 11월 25일 · Apache License 2.0 · [English README](README.en.md)
 
@@ -57,7 +57,7 @@ Urtzi는 Dongchan Shin이 Anthropic의 Claude와 함께 만들었습니다. 엔�
 - **메모와 연구 보드**: AI가 메모를 제안하면 사람이 확정해야 기억이 됩니다. 모든 결정이 기록에 남습니다(`docs/MEMORY.md`).
 - **일정**: 문서 속 날짜를 일정 후보로, 할 일과 알림(Windows 알림). 확정은 사람이(Ctrl+Shift+D, `docs/PLAN.md`).
 - **명령줄과 MCP**: 창 없이 JSON으로 배치·질의(`cli/urtzi.js`), Claude Desktop 같은 AI 앱이 쓰는 MCP 서버(`Urtzi.exe --mcp`).
-- **개발자 도구**: 배치 스냅샷과 비교(`urtzi snapshot`·`urtzi check`, CI에서 배치가 바뀌면 실패), 배치 들여다보기(앱의 **F12**, 명령줄 `query --inspect x,y`), SVG로 그리기(`render --svg`), npm 패키지 준비(`package.json`, `npx urtzi`), TypeScript 선언(`types/`), 형식 호환 약속(`docs/SCHEMA.md`).
+- **개발자 도구**: 배치 스냅샷과 비교(`urtzi snapshot`·`urtzi check`, CI에서 배치가 바뀌면 실패), 배치 들여다보기(앱의 **F12**, 명령줄 `query --inspect x,y`), SVG로 그리기(`render --svg`), npm 패키지 준비(`package.json`, `npx urtzi`), TypeScript 선언(`types/`), 형식 호환 약속(`docs/SCHEMA.md`), 결정성 시험 세트(`conformance/`, 다른 언어로 옮긴 엔진이 같은 결과를 내는지 확인), 영어 구조 안내(`docs/ARCHITECTURE.md`).
 
 판마다 무엇이 바뀌었는지는 [`CHANGELOG.md`](CHANGELOG.md)에 있습니다.
 

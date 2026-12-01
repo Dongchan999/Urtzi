@@ -50,6 +50,8 @@ npx urtzi-mcp --root ~/Documents                        # MCP server for AI agen
 - **Library**: `require('urtzi')` is the engine (`loadDocument`, `layoutDocument`, `paintDocument`, `solveStep`); `urtzi/inspect`, `urtzi/cli`, `urtzi/snapshot`, `urtzi/svg`. TypeScript declarations are in `types/`.
 - **Formats and compatibility** (`docs/SCHEMA.md`): every result has a `schema` name. Before 1.0, within one name, listed fields are not renamed or removed; new fields may appear; layout numbers may change between engine versions (that is what `engine` and `urtzi check` are for). Same engine, input, width and measure give byte-identical results.
 - **Measuring**: the default measure is an approximate, deterministic table (identical everywhere, but not your real font). `--font` reads advance widths from a font file, so the same file gives the same breaks in every host.
+- **Architecture** (`docs/ARCHITECTURE.md`): the engine, the pure modules around it, and the three hosts (Windows app, command line, MCP) that run the same files.
+- **Conformance** (`conformance/`): twelve documents and the exact layout this engine gives them at 320 and 760 px. A port or fork is "Urtzi compatible" when every line matches (`node conformance/compare.js your-snapshot.json`).
 - **Inputs**: HTML, SVG, TXT, XLSX and HWPX on the command line; DOCX and PDF only in the Windows app. No scripts run; nothing is fetched except an `http(s)` address you give to `render` (static HTML only).
 
 ## The Windows app
