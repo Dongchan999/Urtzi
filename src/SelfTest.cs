@@ -823,6 +823,9 @@ namespace Urtzi {
                     window.ChatProvider.SelectedIndex=3;
                     WaitFor(window,()=>window.ChatModel.Text=="gemma3:1b");
                     Require(window.ChatModel.ContextMenu!=null && window.ChatModel.ContextMenu.Items.Count==2,"설치된 모델 목록");
+                    window.CheckLocal();
+                    WaitFor(window,()=>window.LocalCheck!=null && window.LocalCheck.StartsWith("연결됨",StringComparison.Ordinal));
+                    Require(window.LocalCheckOk && window.LocalCheck.Contains("모델 2개") && window.LocalCheck.Contains("gemma3:1b"),"설정의 연결 확인 결과");
                     // a model without tools: asked again without them
                     window.ChatInput.Text="안녕"; window.SendChat();
                     WaitFor(window,()=>window.ChatTurns.Count==2);

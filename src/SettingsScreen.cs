@@ -138,7 +138,7 @@ namespace Urtzi {
                 {"serverReady",File.Exists(McpExecutable)},
                 {"claude",claude},
                 {"rules",RulesSummary(s)},
-                {"key",KeySummary()},{"geminiKey",File.Exists(ProviderKey("Gemini"))},{"openaiKey",File.Exists(ProviderKey("OpenAI"))},{"anthropicKey",File.Exists(ProviderKey("Anthropic"))},{"localUrl",LocalUrl(s)},{"localOnPc",OnThisPc(LocalUrl(s))},
+                {"key",KeySummary()},{"geminiKey",File.Exists(ProviderKey("Gemini"))},{"openaiKey",File.Exists(ProviderKey("OpenAI"))},{"anthropicKey",File.Exists(ProviderKey("Anthropic"))},{"localUrl",LocalUrl(s)},{"localOnPc",OnThisPc(LocalUrl(s))},{"localCheck",LocalCheck},{"localCheckOk",LocalCheckOk},
                 {"board",new Dictionary<string,object>{{"exists",s.memory!=null && File.Exists(Path.Combine(s.memory,"log.jsonl"))}}}};
             return new JavaScriptSerializer().Serialize(data);
         }

@@ -106,16 +106,22 @@ namespace Urtzi {
                 Note(e is OperationCanceledException ? "Ollama가 응답하지 않습니다 ("+url+"). Ollama가 켜져 있는지 확인하세요." : e.Message);
             }
         }
-        // 설정 → 연결 확인
+        // 설정 → 연결 확인: the answer goes on the settings page itself, under the Ollama line (the
+        // status bar at the bottom of the window was easy to miss), and in the status bar.
+        internal string LocalCheck;
+        internal bool LocalCheckOk;
         internal async void CheckLocal() {
             string url=LocalUrl(LoadSettings());
-            status.Text="Ollama 확인 중 · "+url;
+            Action<string,bool> say=(text,ok)=>{ LocalCheck=text; LocalCheckOk=ok; status.Text=text; if(onSettings) ShowSettings(); status.Text=text; };
+            say("확인 중… ("+url+")",true);
             try {
                 string[] models;
                 using(var wait=new CancellationTokenSource(TimeSpan.FromSeconds(5))) models=await LocalModels(url,wait.Token);
-                status.Text="Ollama 연결됨 ("+url+(OnThisPc(url) ? ", 이 PC" : ", 다른 컴퓨터")+") · 모델 "+models.Length+"개"+(models.Length>0 ? ": "+String.Join(", ",models.Take(6))+(models.Length>6 ? " …" : "") : " · ollama pull 로 모델을 받으세요");
-            } catch(OperationCanceledException) { status.Text="Ollama가 응답하지 않습니다 ("+url+"). Ollama가 켜져 있는지 확인하세요."; }
-              catch(Exception e) { status.Text=e.Message; }
+                say("연결됨 · "+url+(OnThisPc(url) ? " (이 PC)" : " (다른 컴퓨터)")+" · 받은 모델 "+models.Length+"개"+
+                    (models.Length>0 ? ": "+String.Join(", ",models.Take(8))+(models.Length>8 ? " …" : "")+". AI 대화창에서 공급자를 Ollama로 고르세요." :
+                        ". 아직 모델이 없습니다. 명령 프롬프트에서 예를 들어 ollama pull qwen3:4b 로 받은 뒤 다시 확인하세요."),models.Length>0);
+            } catch(OperationCanceledException) { say("응답 없음 · "+url+" · Ollama가 켜져 있는지(작업 표시줄 아이콘), 주소가 맞는지 확인하세요.",false); }
+              catch(Exception e) { say(e.Message,false); }
         }
         static readonly Regex Thinking=new Regex(@"<think>[\s\S]*?</think>\s*",RegexOptions.IgnoreCase);
 
