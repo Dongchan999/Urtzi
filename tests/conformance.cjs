@@ -16,7 +16,8 @@ assert(expected.entries.length >= 24 && expected.entries.every((e) => e.converge
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'urtzi-conf-'));
 const other = JSON.parse(JSON.stringify(expected));
 const e = other.entries.find((x) => x.file.endsWith('01-korean-wrap.html') && x.width === 320);
-e.lines[1][2] += 1; e.layout = '0000000000000000';
+// A port may carry over a stale hash even though its coordinates changed.
+e.lines[1][2] += 1;
 fs.writeFileSync(path.join(tmp, 'same.json'), JSON.stringify(expected));
 fs.writeFileSync(path.join(tmp, 'other.json'), JSON.stringify(other));
 assert.equal(node('conformance/compare.js', path.join(tmp, 'same.json')).status, 0);

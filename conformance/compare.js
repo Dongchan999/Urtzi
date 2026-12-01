@@ -8,6 +8,7 @@
 // same as `urtzi check`: the first changed line, its source offset, the text before and after.
 'use strict';
 const fs = require('fs');
+const { isDeepStrictEqual } = require('util');
 const path = require('path');
 const S = require('../cli/snapshot.js');
 
@@ -28,7 +29,7 @@ const got = new Map(actual.entries.map((e) => [key(e), e]));
 const results = expected.entries.map((e) => {
   const a = got.get(key(e));
   if (!a) return { file: e.file, width: e.width, status: 'missing' };
-  if (a.layout === e.layout) return { file: e.file, width: e.width, status: 'same', layout: a.layout };
+  if (a.layout === e.layout && a.height === e.height && isDeepStrictEqual(a.lines, e.lines) && isDeepStrictEqual(a.overflow, e.overflow)) return { file: e.file, width: e.width, status: 'same', layout: a.layout };
   const r = { file: e.file, width: e.width, status: 'changed', layout: a.layout, was: e.layout, sourceChanged: a.source !== e.source };
   if (a.height !== e.height) r.height = { was: e.height, now: a.height };
   if (a.lines.length !== e.lines.length) r.lineCount = { was: e.lines.length, now: a.lines.length };
