@@ -32,7 +32,7 @@ It was built with Anthropic's Claude. The author set the principles (determinist
 
 ## Sponsorship
 
-Sponsorship is welcome and appreciated. It does **not** come with support or feature requests. The money goes to Urtzi's future development costs and to starting other projects. Sponsorship is through GitHub Sponsors (the Sponsor button on the repository).
+Sponsorship is welcome and appreciated. It does **not** come with support or feature requests. The money goes to Urtzi's future development costs and to starting other projects. Sponsorship is through [Ko-fi](https://ko-fi.com/aspecttools) for now (also behind the Sponsor button on the repository); GitHub Sponsors will be added once approved.
 
 ## For developers
 

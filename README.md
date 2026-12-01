@@ -42,7 +42,7 @@ Urtzi는 Dongchan Shin이 Anthropic의 Claude와 함께 만들었습니다. 엔�
 
 ## 후원
 
-후원은 고맙게 받습니다. 다만 **후원해도 지원(AS)이나 기능 요청은 받지 않습니다.** 후원금은 Urtzi의 앞으로의 개발비와, 다른 프로젝트를 시작할 때 쓰겠습니다. 후원은 GitHub Sponsors로 받습니다(저장소 위의 Sponsor 버튼).
+후원은 고맙게 받습니다. 다만 **후원해도 지원(AS)이나 기능 요청은 받지 않습니다.** 후원금은 Urtzi의 앞으로의 개발비와, 다른 프로젝트를 시작할 때 쓰겠습니다. 후원은 지금 [Ko-fi](https://ko-fi.com/aspecttools)로 받습니다(저장소 위의 Sponsor 버튼에도 있습니다). GitHub Sponsors는 신청이 승인되면 함께 받겠습니다.
 
 ## 시작하기
 
