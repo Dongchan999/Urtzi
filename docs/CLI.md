@@ -3,8 +3,8 @@
 창 없이 공통 엔진을 실행해 배치 결과를 JSON으로 출력합니다. Node.js 18 이상이면 Windows·macOS·Linux에서 같은 결과를 냅니다. 설치할 패키지는 없습니다.
 
 ```
-node cli/urtzi.js render <파일> [--width 760] [--commands] [--pretty]
-node cli/urtzi.js query  <파일> [--width 760] --at N | --find 글자 | --region x,y,w,h | --overflow
+node cli/urtzi.js render <파일> [--width 760] [--commands] [--pretty] [--svg 파일.svg | --svg -]
+node cli/urtzi.js query  <파일> [--width 760] --at N | --find 글자 | --region x,y,w,h | --overflow | --inspect x,y
 node cli/urtzi.js outline <파일> [--width 760]
 node cli/urtzi.js resolve <파일> <urtzi://주소> [--quote 글귀]
 node cli/urtzi.js board  <카드.json> [--width 900] [--explain]

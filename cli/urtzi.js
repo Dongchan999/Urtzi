@@ -2,7 +2,7 @@
 // Urtzi command-line host. Runs the shared engine without a window and prints
 // the layout as JSON (schema "urtzi.layout/1"). Node.js 18+; no packages.
 //
-//   node cli/urtzi.js render <file> [--width 760] [--commands] [--pretty]
+//   node cli/urtzi.js render <file> [--width 760] [--commands] [--pretty] [--svg out.svg | --svg -]
 //   node cli/urtzi.js query  <file> [--width 760] (--at N | --find TEXT | --region x,y,w,h | --overflow | --inspect x,y)
 //   node cli/urtzi.js outline <file> [--width 760]
 //   node cli/urtzi.js resolve <file> <urtzi://address> [--quote TEXT]
@@ -28,7 +28,7 @@ const C = require(path.join(ROOT, 'engine', 'urtzi-chart.js'));
 
 const SCHEMA = 'urtzi.layout/1';
 const BOARD_SCHEMA = 'urtzi.board/1';
-const CLI_VERSION = '0.8.9';
+const CLI_VERSION = '0.9.0';
 const OUTLINE_SCHEMA = 'urtzi.outline/1';
 const RESOLVE_SCHEMA = 'urtzi.resolve/1';
 const MAX_SOLVE_ROUNDS = 400;
@@ -501,6 +501,7 @@ function parse(argv) {
     else if (a === '--reading-width') o.readingWidth = Number(v());
     else if (a === '--no-reading-width') o.readingWidth = 0;
     else if (a === '--commands') o.commands = true;
+    else if (a === '--svg') o.svg = v();
     else if (a === '--pretty') o.pretty = true;
     else if (a === '--measure') o.measure = v();
     else if (a === '--font') o.font = v();
@@ -705,6 +706,14 @@ function main(argv) {
   const finish = (src) => {
     if (o.cmd === 'board') return { json: board(o.file, o), pretty: o.pretty };
     const r = render(src, o);
+    if (o.cmd === 'render' && o.svg) {
+      // the paint commands as an SVG file; the JSON says where it went (cli/svg.js)
+      const svg = require('./svg.js').toSvg(r.commands, { width: o.width, height: r.out.height, images: r.doc.imageSources, title: r.out.source.name });
+      if (o.svg === '-') return { text: svg.replace(/\n$/, '') };
+      fs.writeFileSync(o.svg, svg);
+      return { json: { schema: SCHEMA + '#svg', svg: path.resolve(o.svg), bytes: Buffer.byteLength(svg), width: o.width, height: r.out.height,
+        source: r.out.source, measure: r.out.measure }, pretty: o.pretty };
+    }
     const out = o.cmd === 'render' ? r.out : o.cmd === 'outline' ? outline(r) : o.cmd === 'resolve' ? resolve(r, o.address, o.quote) :
       o.cmd === 'report' ? report(r, o) : query(r, o);
     return { json: out, pretty: o.pretty };

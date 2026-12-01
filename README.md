@@ -1,8 +1,8 @@
 <img src="assets/mascot.png" width="160" align="right" alt="Urtzi 고양이">
 
-# Urtzi 0.8.9 · Windows Native Preview
+# Urtzi 0.9.0 · Windows Native Preview
 
-원작자: **Dongchan Shin** · 개발 시작: 2026년 11월 25일 · Apache License 2.0
+원작자: **Dongchan Shin** · 개발 시작: 2026년 11월 25일 · Apache License 2.0 · [English README](README.en.md)
 
 Urtzi는 글을 직접 배치해 그리는 **결정적 배치 엔진**과, 그 엔진으로 만든 Windows용 **문서 읽기 앱**입니다. 같은 글, 같은 폭, 같은 글꼴이면 언제 어디서 그려도 줄바꿈과 위치가 똑같습니다. 화면의 글자마다 원문의 몇 번째 글자인지가 붙어 있어서, AI가 "이 문서의 이 자리"를 정확히 가리키고 사람이 눌러서 확인할 수 있습니다. AI는 제안만 하고, 결정과 허락은 사람이 합니다.
 
@@ -43,10 +43,21 @@ Urtzi는 Dongchan Shin이 Anthropic의 Claude와 함께 만들었습니다. 엔�
 - **메모와 연구 보드**: AI가 메모를 제안하면 사람이 확정해야 기억이 됩니다. 모든 결정이 기록에 남습니다(`docs/MEMORY.md`).
 - **일정**: 문서 속 날짜를 일정 후보로, 할 일과 알림(Windows 알림). 확정은 사람이(Ctrl+Shift+D, `docs/PLAN.md`).
 - **명령줄과 MCP**: 창 없이 JSON으로 배치·질의(`cli/urtzi.js`), Claude Desktop 같은 AI 앱이 쓰는 MCP 서버(`Urtzi.exe --mcp`).
+- **개발자 도구**: 배치 스냅샷과 비교(`urtzi snapshot`·`urtzi check`, CI에서 배치가 바뀌면 실패), 배치 들여다보기(앱의 **F12**, 명령줄 `query --inspect x,y`), SVG로 그리기(`render --svg`), npm 패키지 준비(`package.json`, `npx urtzi`), TypeScript 선언(`types/`), 형식 호환 약속(`docs/SCHEMA.md`).
 
 판마다 무엇이 바뀌었는지는 [`CHANGELOG.md`](CHANGELOG.md)에 있습니다.
 
 ## 명령줄 도구 (창 없이 JSON)
+
+```
+node cli/urtzi.js render 문서.html --width 360             # 배치를 JSON으로 (urtzi.layout/1)
+node cli/urtzi.js snapshot site/ --width 360,760           # 배치 스냅샷 (docs/SNAPSHOT.md)
+node cli/urtzi.js check --text                             # 바뀌었으면 종료 코드 1, 첫 바뀐 줄과 원문 위치
+node cli/urtzi.js query 문서.html --inspect 120,340        # 그 점의 상자들과 줄, 줄이 거기서 끝난 까닭
+node cli/urtzi.js render 문서.html --svg 문서.svg          # SVG로 그리기
+```
+
+이 폴더에서 `npm install <폴더>`나 `npm pack`으로 만든 파일을 설치하면 `npx urtzi …`, `npx urtzi-mcp …`로 같은 명령을 씁니다. 라이브러리로는 `require('urtzi')`(엔진), `urtzi/inspect`, `urtzi/snapshot`, `urtzi/svg`. npm에는 아직 올리지 않았습니다. `npm test`는 Node 시험을 모두 돌립니다.
 
 `node cli/urtzi.js render 문서.html --width 760`은 창 없이 공통 엔진으로 배치해 줄 위치·원문 위치·넘침·경고를 JSON(`urtzi.layout/1`)으로 출력합니다. `query`로 원문 위치의 글자 상자(`--at`), 찾은 글자의 화면 상자(`--find`), 영역의 글(`--region`), 넘친 곳(`--overflow`)을 묻고, `board`로 카드 JSON의 보드 배치와 설명을 받습니다. Node.js 18 이상이면 Windows·macOS·Linux에서 같은 결과가 나옵니다. HTML·SVG·TXT를 읽으며 DOCX·PDF는 Windows 호스트 전용입니다. 기본 글자 폭은 어느 호스트에서나 같은 근사 측정기이므로 실제 서체의 줄바꿈과 다를 수 있습니다. 자세한 형식은 `docs/CLI.md`와 `schema/urtzi.layout-1.schema.json`에 있습니다.
 
@@ -238,6 +249,7 @@ Windows 10/11 데스크톱의 .NET Framework 4.8 및 시스템 Chakra.dll을 대
 - 캔버스 게임이나 스크립트로 움직이는 화면은 보낸 순간의 그림 한 장입니다. 누르거나 조작할 수 없습니다(스크립트를 실행하지 않음).
 - CSS는 일부 속성·선택자만 읽습니다. 바깥 스타일 파일과 웹 글꼴은 받지 않습니다(크롬 확장으로 보낸 페이지는 크롬의 계산값이 대신 담깁니다).
 - 세로쓰기, 오른쪽에서 왼쪽으로 쓰는 글(아랍어·히브리어), 양방향 편집은 지원하지 않습니다.
+- 배치 들여다보기(F12, `query --inspect`)는 HTML·텍스트·웹 문서만 됩니다(Word 문서는 쪽 배치가 따로라 안 됨). 줄이 끝난 까닭은 원문 줄바꿈·문단 끝·폭 부족 세 가지로만 나눕니다. 스냅샷 비교는 Urtzi 배치가 바뀌었는지를 보는 도구이지 브라우저와 같은지를 보는 도구가 아니고, SVG 출력은 글자 모양을 SVG를 여는 프로그램이 그려서 근사 측정기를 쓰면 글자 간격이 실제와 다릅니다.
 - 명령줄·MCP의 기본 글자 폭은 근사값이라 실제 서체의 줄바꿈과 다를 수 있습니다(`--font`로 글꼴 파일을 주면 맞춰집니다).
 
 **웹**
@@ -262,7 +274,7 @@ Windows 10/11 데스크톱의 .NET Framework 4.8 및 시스템 Chakra.dll을 대
 
 **검증과 배포**
 - 원작자 한 사람이 비전공자로서 Claude와 함께 만들고, 실사용 검증도 아직 그 한 사람의 PC에서만 했습니다. 전문적인 보안 감사나 코드 검토를 받은 적이 없습니다. 0.8.6(곁 칸, 문서 목록, 모음, 장 요약, 문서 지도 포함)은 Windows 자가 테스트를 통과했고(0.8.7은 그 위의 사용자 수정, 0.8.8은 Windows에서 실행 확인, 0.8.8의 탭·카드·지도 선과 0.8.9의 Ollama 실제 연결은 확인 중), 0.7.2는 위키백과 문서로 화면을 확인했습니다. 0.7.3의 위쪽 버튼 위치, 0.7.4의 블로그 본문 폭, 0.7.5의 카드 줄과 확장 0.3.4, 0.7.7의 장별 요약 카드, 0.8.0의 왼쪽 문서 목록·시작 화면·flex 줄바꿈·확장 0.3.5는 Windows 확인 전이고, 크롬 확장으로 실제 사이트를 보낸 결과도 아직 확인 중입니다.
-- npm 패키지, 영어 문서, 설치 프로그램이 없습니다. 압축을 풀고 직접 빌드합니다.
+- npm 패키지는 준비만 했고(`package.json`) 아직 올리지 않았습니다. 영어 문서는 `README.en.md` 하나뿐이고, 나머지 문서와 앱 화면은 한국어입니다. 설치 프로그램이 없어 압축을 풀고 직접 빌드합니다.
 - 지원(AS)과 응답 약속이 없습니다. 고치는 속도도 원작자의 사정을 따릅니다.
 - 출력 스키마(`urtzi.layout/1` 등)는 이름만 붙었고, 판 사이 호환 약속은 아직 하지 않습니다.
 

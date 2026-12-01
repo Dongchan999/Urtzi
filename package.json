@@ -1,0 +1,79 @@
+{
+  "name": "urtzi",
+  "version": "0.9.0",
+  "description": "A deterministic layout engine: the same text, width and font give the same lines everywhere, and every glyph keeps its offset in the source. Command line, layout snapshots for CI, an inspector, an MCP server for AI agents.",
+  "license": "Apache-2.0",
+  "author": "Dongchan Shin",
+  "keywords": [
+    "layout",
+    "text layout",
+    "line breaking",
+    "deterministic",
+    "korean",
+    "hangul",
+    "snapshot",
+    "visual regression",
+    "mcp"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "main": "engine/urtzi-engine.js",
+  "types": "types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./types/index.d.ts",
+      "default": "./engine/urtzi-engine.js"
+    },
+    "./cli": {
+      "types": "./types/cli.d.ts",
+      "default": "./cli/urtzi.js"
+    },
+    "./snapshot": {
+      "types": "./types/cli.d.ts",
+      "default": "./cli/snapshot.js"
+    },
+    "./svg": {
+      "types": "./types/cli.d.ts",
+      "default": "./cli/svg.js"
+    },
+    "./inspect": {
+      "types": "./types/inspect.d.ts",
+      "default": "./engine/inspect.js"
+    },
+    "./font-metrics": "./engine/font-metrics.js",
+    "./chart": "./engine/urtzi-chart.js",
+    "./package.json": "./package.json"
+  },
+  "bin": {
+    "urtzi": "cli/urtzi.js",
+    "urtzi-mcp": "mcp/urtzi-mcp.js"
+  },
+  "files": [
+    "engine/urtzi-engine.js",
+    "engine/urtzi-chart.js",
+    "engine/inspect.js",
+    "engine/font-metrics.js",
+    "engine/file-kind.js",
+    "engine/sheet-reader.js",
+    "engine/hwpx-reader.js",
+    "engine/reader-worker.js",
+    "engine/kin-preprocess.js",
+    "engine/planner.js",
+    "engine/memory-board.js",
+    "engine/urtzi-edit.js",
+    "engine/web-page.js",
+    "cli/",
+    "schema/",
+    "types/",
+    "docs/",
+    "README.en.md",
+    "LICENSE",
+    "NOTICE",
+    "CHANGELOG.md",
+    "mcp/"
+  ],
+  "scripts": {
+    "test": "node tests/run-node-tests.cjs"
+  }
+}
