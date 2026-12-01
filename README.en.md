@@ -71,6 +71,7 @@ The full, current list is in Korean in [README.md](README.md#한계와-부족한
 - **Formats**: no legacy .hwp/.doc/.xls, encrypted documents or PowerPoint. DOCX and PDF only in the Windows app.
 - **App**: Windows 10/11 only. No screen-reader document tree.
 - **Verification**: one non-major author with Claude; real-world testing on the author's two PCs (a Ryzen AI 9 HX 370 mini PC with 32 GB and an external RTX 5060 Ti, and a low-end Intel N100 mini PC with 16 GB); no professional security audit or code review. Paid-API situations (heavy use, rate limits, cost) are untested; Ollama was tested only with fake responses.
+- **Unsigned executable**: `Urtzi.exe` is not code-signed — there is no money for a signing certificate. Windows SmartScreen may warn ("unknown publisher") and antivirus software may flag it. If that worries you, build it yourself from the source with `Test-Urtzi.cmd` (it uses only the compiler that ships with Windows).
 - **Distribution**: not published to npm; no installer; Korean documentation first (this file is the only English one). Before 1.0 the format promise is narrow (see `docs/SCHEMA.md`).
 
 ## License
