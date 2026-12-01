@@ -88,6 +88,7 @@ namespace Urtzi {
             chatProvider.SelectedIndex=prefs.chatProvider=="Anthropic" ? 1 : prefs.chatProvider=="Gemini" ? 2 : prefs.chatProvider==LocalProvider ? 3 : 0;
             chatModel=new TextBox {Text=ModelFor((string)chatProvider.SelectedItem,prefs),ToolTip="모델 ID",VerticalContentAlignment=VerticalAlignment.Center};
             chatProvider.SelectionChanged+=delegate {
+                chatModel.ContextMenu=null;
                 chatSensitiveOk.Clear(); chatModel.Text=ModelFor((string)chatProvider.SelectedItem,LoadSettings());
                 if(IsLocal((string)chatProvider.SelectedItem)) FillLocalModels(); else chatModel.ToolTip="모델 ID";
             };
@@ -132,6 +133,7 @@ namespace Urtzi {
             bool show=open ?? !ChatOpen;
             chatPane.Visibility=show ? Visibility.Visible : Visibility.Collapsed;
             if(show) {
+                if(IsLocal((string)chatProvider.SelectedItem)) FillLocalModels();
                 // A selection made before opening is offered right away.
                 if(!String.IsNullOrWhiteSpace(SafeSelection()) && chatAttach.Count==0) chatPending.Text="선택한 글이 있습니다. \"선택한 글 붙이기\"로 함께 보낼 수 있습니다.";
                 chatInput.Focus();

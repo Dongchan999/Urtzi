@@ -1829,6 +1829,7 @@ function skyTop(sk) { let m = 0; for (let i = 0; i < sk.length; i++) if (sk[i].t
       if (!rl.converged) pending = true;
       energy = { before: rl.E0, after: rl.E, evals: rl.evals, converged: rl.converged, n: rl.n };
     }
+    if (changed) delete doc.__inspect;
     return { evals, changed, converged: !pending, energy };
   }
 
@@ -1996,6 +1997,7 @@ function skyTop(sk) { let m = 0; for (let i = 0; i < sk.length; i++) if (sk[i].t
   function layoutDocument(doc, width, measure, opts) {
     const t = now();
     LAYOUT_OPTS = opts || {};
+    delete doc.__inspect;
     doc.width = width;
     const b = doc.rootBox;
     const readingWidth = LAYOUT_OPTS.readingWidth;

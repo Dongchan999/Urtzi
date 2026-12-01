@@ -81,13 +81,16 @@ namespace Urtzi {
         }
         // AI 대화 with Ollama chosen: the installed models on the model box (tooltip, right-click to
         // pick); the first one when the box is empty.
+        int localModelRequest;
         internal async void FillLocalModels() {
             if(chatModel==null) return;
+            int request=++localModelRequest;
+            chatModel.ContextMenu=null;
             string url=LocalUrl(LoadSettings());
             try {
                 string[] models;
                 using(var wait=new CancellationTokenSource(TimeSpan.FromSeconds(5))) models=await LocalModels(url,wait.Token);
-                if(!IsLocal((string)chatProvider.SelectedItem)) return;
+                if(request!=localModelRequest || !IsLocal((string)chatProvider.SelectedItem)) return;
                 var menu=new System.Windows.Controls.ContextMenu();
                 foreach(var m in models) {
                     var item=new System.Windows.Controls.MenuItem {Header=m};
@@ -101,7 +104,7 @@ namespace Urtzi {
                 else if(chatModel.Text.Trim().Length==0) chatModel.Text=models[0];
                 else if(!models.Contains(chatModel.Text.Trim(),StringComparer.OrdinalIgnoreCase)) Note("모델 칸의 "+chatModel.Text.Trim()+"은(는) Ollama에 없습니다. 모델 칸을 오른쪽 클릭해 설치된 모델을 고르세요.");
             } catch(Exception e) {
-                if(!IsLocal((string)chatProvider.SelectedItem)) return;
+                if(request!=localModelRequest || !IsLocal((string)chatProvider.SelectedItem)) return;
                 chatModel.ToolTip="모델 이름 (Ollama에 연결하지 못함)";
                 Note(e is OperationCanceledException ? "Ollama가 응답하지 않습니다 ("+url+"). Ollama가 켜져 있는지 확인하세요." : e.Message);
             }

@@ -57,6 +57,7 @@ namespace Urtzi {
 
         void ShowInspected(string json) {
             inspectJson=json;
+            if(json==null) { inspectText.Text=Legend(); return; }
             Dictionary<string,object> data;
             try { data=new JavaScriptSerializer {MaxJsonLength=int.MaxValue}.DeserializeObject(json) as Dictionary<string,object>; } catch(Exception e) { inspectText.Text="읽지 못했습니다: "+e.Message; return; }
             if(data==null) return;

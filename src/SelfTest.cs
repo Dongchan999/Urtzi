@@ -840,8 +840,18 @@ namespace Urtzi {
                     int before=sent.Count;
                     window.ChatInput.Text="둘째가 어디 있어?"; window.SendChat();
                     WaitFor(window,()=>window.ChatTurns.Count==4);
-                    Require(sent.Count==before+2 && sent[before].Contains("\"tools\"") && sent[before+1].Contains("\"role\":\"tool\"") && sent[before+1].Contains("\"start\":7"),"Ollama 도구 호출과 결과");
+                    Require(sent.Count==before+2 && sent[before].Contains("\"tools\""),"Ollama 도구 요청 횟수");
+                    var followUp=json.Deserialize<System.Collections.Generic.Dictionary<string,object>>(sent[before+1]);
+                    var messages=(System.Collections.IEnumerable)followUp["messages"];
+                    var result=messages.Cast<System.Collections.Generic.Dictionary<string,object>>().Last();
+                    Require(Object.Equals(result["role"],"tool") && Object.Equals(result["tool_name"],"find_in_open_document"),"Ollama 검색 결과 전달");
+                    var search=(System.Collections.Generic.Dictionary<string,object>)json.DeserializeObject((string)result["content"]);
+                    var hits=(object[])search["hits"];
+                    var hit=(System.Collections.Generic.Dictionary<string,object>)hits.Single();
+                    Require(Object.Equals(hit["start"],7) && Object.Equals(hit["end"],9),"Ollama 검색 결과 위치");
                     Require(window.ChatTurns[3].text=="둘째는 〔7-9〕에 있습니다" && Reader.LoadSettings().localModel=="qwen3:4b" && Reader.LoadSettings().chatProvider==Reader.LocalProvider,"Ollama 답과 모델 기억");
+                    window.ChatProvider.SelectedIndex=0;
+                    Require(window.ChatModel.ContextMenu==null,"Cloud provider must clear the local model menu");
                     // another computer's address is not "this PC"
                     var s=Reader.LoadSettings(); s.localUrl="http://192.168.0.7:11434"; Reader.SaveSettings(s);
                     Require(!Reader.StaysOnPc(Reader.LocalProvider),"다른 컴퓨터 주소는 민감 문서를 물음");
@@ -1208,8 +1218,11 @@ namespace Urtzi {
                 Require(window.ShowExamples(false)==9,"예제 메뉴");
                 // F12: outlines, and a click shows the boxes and the line there (no text selected)
                 window.ToggleInspector(); Require(window.InspectorShown,"배치 들여다보기 켜기");
-                string inspected=window.TextView.InspectPoint(new System.Windows.Point(80,60));
-                Require(inspected.Contains("\"boxes\"") && window.InspectText.Contains("상자 (바깥 → 안)") && window.InspectText.Contains("body") && window.TextView.Selected.Length==0,"배치 들여다보기: 상자와 줄");
+                window.UpdateLayout(); window.TextView.RemeasureNow();
+                var heading=window.TextView.CurrentFrame.commands.First(c=>c.text=="대한민국");
+                var point=new Point(heading.x+heading.width/2,heading.y-window.TextView.Scroll+1);
+                string inspected=window.TextView.InspectPoint(point);
+                Require(inspected.Contains("\"boxes\"") && window.InspectText.Contains("상자 (바깥 → 안)") && window.InspectText.Contains("대한민국") && window.TextView.Selected.Length==0,"배치 들여다보기: 상자와 줄");
                 window.ToggleInspector(); Require(!window.InspectorShown,"배치 들여다보기 끄기");
                 window.OpenMap();
                 Require(window.LastMap!=null && window.MapView!=null && ((object[])window.LastMap["nodes"]).Length>=3,"문서 지도");
@@ -1246,7 +1259,11 @@ namespace Urtzi {
                 window.SectionNote(history);
                 string logged=File.ReadAllText(log,Encoding.UTF8);
                 Require(logged.Contains("\"via\":\"summary-card\"") && logged.Contains("고구려 고분군이 세계유산이 되었다."),"메모로: 요약을 근거와 함께 메모로");
-                window.ShowStart(); Require(window.Panes==null && window.LeftPaneShown && !window.CardsShown,"시작 화면: 왼쪽은 문서 목록, AI 칸은 없음");
+                window.ToggleInspector();
+                window.TextView.InspectPoint(point);
+                window.ShowStart();
+                Require(window.InspectorShown && window.InspectText.StartsWith("파란 테두리"),"F12 clears the old inspection on navigation");
+                window.ToggleInspector(); Require(window.Panes==null && window.LeftPaneShown && !window.CardsShown,"시작 화면: 왼쪽은 문서 목록, AI 칸은 없음");
                 // the left list: this file under 오늘, found by part of its name, pinned to the top
                 string title=Reader.DocTitle(file,Path.GetFileName(file));
                 Func<bool> listed=()=>window.DocsList.Children.OfType<System.Windows.Controls.Button>().Any(b=>b.Content is System.Windows.Controls.TextBlock && ((System.Windows.Controls.TextBlock)b.Content).Text==title);

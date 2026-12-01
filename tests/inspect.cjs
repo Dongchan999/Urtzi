@@ -35,6 +35,12 @@ assert(f.boxes.length > 0 && f.boxes.every((b) => b.depth > 0 && b.y <= 60)); as
 // a second layout at another width is not served from the cache
 E.layoutDocument(doc, 200, measure, { budget: 0 });
 assert.notEqual(I.at(doc, plain, 60, 35).boxes[1].x, 50);
+// Same viewport and document height, different measured advances.
+const resizedFont = E.loadDocument('<p>Hello</p>', { selectable: true });
+for (const advance of [6, 10]) {
+  E.layoutDocument(resizedFont, 400, (font, text) => advance * text.length, { budget: 0 });
+  assert.equal(I.boxes(resizedFont).lines[0].w, 5 * advance);
+}
 // command line: query --inspect
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'urtzi-inspect-'));
 const file = path.join(tmp, 'a.html');

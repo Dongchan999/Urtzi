@@ -165,6 +165,7 @@ namespace Urtzi {
                 AutoScrollStep(Mouse.GetPosition(this),dt);
             };
             SizeChanged+=delegate { if(opened) { resize.Stop(); resize.Start(); } };
+            MouseLeave+=delegate { if(inspecting) { hoverAt=new Point(-99,-99); hoverBox=hoverLine=null; InvalidateVisual(); } };
             LostMouseCapture+=delegate { dragging=false; activeBar=null;dragScroll.Stop(); StopAutoScroll(); };
             Unloaded+=delegate { resize.Stop();solver.Stop();dragScroll.Stop();StopAutoScroll(); };
         }
@@ -238,6 +239,7 @@ namespace Urtzi {
             var peer=System.Windows.Automation.Peers.UIElementAutomationPeer.FromElement(this) as ReaderPeer;
             if(peer!=null)peer.Reset();
             searchTerm=null; match=-1;
+            if(inspecting && Inspected!=null) Inspected(null);
             opened=true; anchor=caret=0; scroll=0; laidWidth=-1;
             Reflow(true);
         }
@@ -245,20 +247,27 @@ namespace Urtzi {
         void Reflow(bool restart) {
             double width=Math.Max(1,Math.Floor(ActualWidth));
             if(restart && laidWidth==width) { SetScroll(scroll); return; }
+            outlineKey=null; hoverBox=hoverLine=null; hoverAt=new Point(-99,-99);
             frame=engine.VisibleLayout(width,scroll,ActualHeight); laidWidth=width;
             paint=new PaintIndex(frame.commands); SetScroll(scroll);
             if(restart) solver.Start();
         }
+        internal Frame CurrentFrame { get { return frame; } }
         internal void RemeasureNow() { Reflow(true); }
         internal void Stop() {
             opened=false; resize.Stop(); solver.Stop(); dragScroll.Stop(); StopAutoScroll();
         }
         public void SetScroll(double y) {
             double max=frame==null ? 0 : Math.Max(0,frame.height-ActualHeight);
+            double previous=scroll;
             scroll=Math.Max(0,Math.Min(max,y));
             if(frame!=null && (scroll<frame.from || scroll+ActualHeight>frame.to)) {
                 frame=engine.Viewport(scroll,ActualHeight);
                 paint=new PaintIndex(frame.commands);
+            }
+            if(inspecting && scroll!=previous) {
+                hoverAt=new Point(-99,-99); hoverBox=hoverLine=null;
+                if(IsMouseOver) HoverInspect(Mouse.GetPosition(this));
             }
             if(ScrollChanged!=null) ScrollChanged(scroll,max);
             InvalidateVisual();

@@ -221,7 +221,6 @@ var nativeDocument = (function (engine) {
     return [c.y - margin, c.y + (c.h || 0) + margin];
   }
   function layout(width, top, height) {
-    if (doc) delete doc.__inspect;
     if (doc.sections) commands = wordPages.layout(doc, Number(width), measure);
     else {
       engine.layoutDocument(doc, Number(width), measure, { budget: 0, readingWidth: readingWidth });
@@ -286,7 +285,6 @@ var nativeDocument = (function (engine) {
   function step() {
     if (doc.sections) return 0;
     const result = engine.solveStep(doc, { budget: 32, timeMs: 3 });
-    if (result.changed) delete doc.__inspect;
     return (result.changed ? 1 : 0) + (result.converged ? 0 : 2);
   }
   function locate(offset,reveal) {
