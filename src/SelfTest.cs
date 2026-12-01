@@ -239,9 +239,15 @@ namespace Urtzi {
             using(var window=new System.Windows.Interop.HwndSource(settings)){
                 var container=new System.Windows.Controls.Grid();container.Children.Add(view);window.RootVisual=container;
                 var reader=(ReaderPeer)System.Windows.Automation.Peers.UIElementAutomationPeer.CreatePeerForElement(view);
-                var peer=(GridPeer)reader.GetChildren()[0];var cells=peer.GetChildren();
+                var tables=reader.GetChildren();
+                Require(tables!=null && tables.Count>0,"UIA table: no tables (engine "+engine.Tables().Length+")");
+                var peer=(GridPeer)tables[0];var cells=peer.GetChildren();
+                // every value, so a failure on another PC says which part differs
+                string seen="tables="+tables.Count+" rows="+peer.RowCount+" cols="+peer.ColumnCount+" colHeaders="+peer.GetColumnHeaders().Length+
+                    " rowHeaders="+peer.GetRowHeaders().Length+" item(4,2)="+(peer.RowCount>4 && peer.ColumnCount>2 ? (peer.GetItem(4,2)!=null).ToString() : "out of range")+" cells="+(cells==null ? -1 : cells.Count)+
+                    " last="+(cells==null || cells.Count==0 ? "-" : cells.Last().GetName())+" engineTables="+engine.Tables().Length;
                 Require(peer.RowCount==5 && peer.ColumnCount==3 && peer.GetColumnHeaders().Length==3 &&
-                    peer.GetRowHeaders().Length==4 && peer.GetItem(4,2)!=null && cells.Last().GetName()=="17","UIA table");
+                    peer.GetRowHeaders().Length==4 && peer.GetItem(4,2)!=null && cells.Count>0 && cells.Last().GetName()=="17","UIA table: "+seen);
                 container.Children.Remove(view);window.RootVisual=null;
             }
             Require(view.FindText("17",false,true) && view.Selected=="17","HTML 차트 원본 검색");
