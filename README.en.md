@@ -28,7 +28,7 @@ The author is **not a computer science major**. Urtzi began because he wanted to
 
 It was built with Anthropic's Claude. The author set the principles (deterministic results, source offsets for every glyph, people decide), the direction and the priorities, discussing them with Claude; Claude wrote much of the code. The author tested every version on his Windows PC and sent fixes back. The record is in `검증.md` (in Korean) and in the `Co-Authored-By: Claude` lines of the commits.
 
-**No support is promised.** It is not a commercial project. Questions and bug reports may go unanswered; development is slow and follows the author's own use. Total cost so far: 65 USD (OpenAI 30, Claude 30, Google AI Plus 5); no API tokens were bought. You may fork and continue it under the license, but the name "Urtzi" and the mascot (the author's cat) are not licensed: use another name for modified versions (see `NOTICE`).
+**No support is promised.** It is not a commercial project. Questions and bug reports may go unanswered; development is slow and follows the author's own use. Total cost so far: 65 USD (OpenAI 30, Claude 30, Google AI Plus 5); no API tokens were bought. Contributions need a DCO sign-off on every commit (`git commit -s`, see `CONTRIBUTING.md`); whether and when they are taken is not promised. You may fork and continue it under the license, but the name "Urtzi" and the mascot (the author's cat) are not licensed: use another name for modified versions (see `NOTICE`).
 
 ## For developers
 

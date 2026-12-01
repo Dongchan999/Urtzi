@@ -71,7 +71,8 @@
     "LICENSE",
     "NOTICE",
     "CHANGELOG.md",
-    "mcp/"
+    "mcp/",
+    "CONTRIBUTING.md"
   ],
   "scripts": {
     "test": "node tests/run-node-tests.cjs"
