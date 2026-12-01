@@ -8,6 +8,20 @@ Urtzi is a **deterministic layout engine** and a Windows **reading app** built o
 
 > **Limits first.** The [limits](#limits) are part of every release. Read what does not work before what does.
 
+## Who it is for
+
+- **Developers**: the same layout for the same input everywhere; a command line, an MCP server, layout snapshots for CI, an inspector, JSON formats with a stated promise. Built to be called as a tool by AI agents.
+- **Researchers**: every glyph keeps its source offset, so AI answers, summaries and notes carry evidence ("this place in this document"); sentences without evidence in the document are dropped; notes become memory only when a person confirms them.
+- **Workplaces where information security keeps AI out**: grade files and folders public, normal, sensitive or blocked; blocked documents go to no AI, sensitive ones only after a yes; with Ollama on your own PC nothing leaves it; outline, topics, section summaries and date finding work on the PC with no AI at all.
+- **Good-looking pages**: the engine decides line breaks and placement itself so text reads well — it started from wanting a nicer personal website.
+
+## Not goals
+
+- **Replacing Chrome or Firefox.** Matching every web standard is not the aim; pages that read well and exact source offsets are. That is why gaps such as grid and `position` have low priority.
+- **Running page scripts.** Left out on purpose, for security and determinism.
+- **Pixel-identical rendering.** Pages sent from Chrome follow Chrome's computed values, but the same picture is not promised.
+- **AI deciding on its own.** AI finds, reads and proposes; people confirm, grant and grade.
+
 ## Who made it, and how
 
 The author is **not a computer science major**. Urtzi began because he wanted to make his own website look nice: he wanted to decide where lines break instead of leaving it to the browser. The small layout engine became a reader for HTML, Word, PDF, Hangul and Excel files; because every glyph knew its place in the source, AI answers could carry exact evidence; notes, a research board, a schedule, side panes and a document map followed.
