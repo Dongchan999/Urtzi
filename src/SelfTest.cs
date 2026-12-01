@@ -62,7 +62,9 @@ namespace Urtzi {
                 VerifyWrap(view,engine,fonts);
                 VerifyCenteredReading(view,engine);
                 VerifyVector(view,engine);
-                VerifyHtmlTable(view,engine,output);
+                var tableView=new DocumentView(engine,fonts);
+                try { VerifyHtmlTable(tableView,engine,output); }
+                finally { tableView.Stop(); }
                 SizeView(view,800,420); view.Open(html);
                 Require(expected==engine.Plain,"문서 순서와 엔티티");
                 Frame a=engine.Layout(800),b=engine.Layout(320),c=engine.Layout(800);
@@ -89,15 +91,26 @@ namespace Urtzi {
                 Require(view.Hit(At(emoji,emoji.width*0.49))!=emoji.offset.Value+1,"서로게이트 쌍 내부 선택 방지");
                 string sample=Engine.Resource("first-light.html");
                 SizeView(view,728,810);view.Open(sample);
-                var wide=engine.Layout(728);var narrow=engine.Layout(320);
+                var narrow=engine.Layout(320);var wide=engine.Layout(728);
                 Func<Frame,string,Command> find=(f,t)=>f.commands.First(i=>i.text==t);
                 Require(find(wide,"06시").x<wide.commands.Last(i=>i.text=="06시").x && find(narrow,"06시").y<narrow.commands.Last(i=>i.text=="06시").y,"field 2열과 1열");
                 view.RemeasureNow(); view.UpdateLayout();
-                var image=new RenderTargetBitmap(728,810,96,96,PixelFormats.Pbgra32);image.Render(view);
+                var dpi=VisualTreeHelper.GetDpi(view);
+                int bitmapWidth=(int)Math.Ceiling(728*dpi.DpiScaleX);
+                int bitmapHeight=(int)Math.Ceiling(810*dpi.DpiScaleY);
+                var image=new RenderTargetBitmap(bitmapWidth,bitmapHeight,dpi.PixelsPerInchX,dpi.PixelsPerInchY,PixelFormats.Pbgra32);
+                image.Render(view);
                 var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(image));
                 using(var f=File.Create(Path.Combine(output,"native-preview.png"))) png.Save(f);
-                var pixels=new byte[728*810*4];image.CopyPixels(pixels,728*4,0);
-                Require(pixels.Where((v,i)=>i%4==3 && v>0).Count()>300000,"WPF 출력");
+                var pixels=new byte[bitmapWidth*bitmapHeight*4];image.CopyPixels(pixels,bitmapWidth*4,0);
+                int painted=0;
+                for(int i=3;i<pixels.Length;i+=4) if(pixels[i]>0) painted++;
+                string previewReport=String.Format(System.Globalization.CultureInfo.InvariantCulture,
+                    "WPF preview: {0}/{1} pixels, bitmap={2}x{3}, view={4}x{5} DIP, DPI={6}x{7}, commands={8}",
+                    painted,bitmapWidth*bitmapHeight,bitmapWidth,bitmapHeight,view.ActualWidth,view.ActualHeight,
+                    dpi.PixelsPerInchX,dpi.PixelsPerInchY,view.CurrentFrame.commands.Length);
+                File.WriteAllText(Path.Combine(output,"wpf-preview.txt"),previewReport,Encoding.UTF8);
+                Require((long)painted*728*810>300000L*bitmapWidth*bitmapHeight,previewReport);
                 view.Open("<p>"+String.Concat(Enumerable.Repeat("한글 문단 테스트 ",500))+"</p>");
                 Require(DocumentView.AutoScrollSpeed(DocumentView.AutoDeadZone)==0 && DocumentView.AutoScrollSpeed(-5)==0,"자동 스크롤: 시작점 근처는 멈춤");
                 Require(DocumentView.AutoScrollSpeed(100)>0 && DocumentView.AutoScrollSpeed(-100)<0 && DocumentView.AutoScrollSpeed(300)>DocumentView.AutoScrollSpeed(100),"자동 스크롤: 방향과 거리에 따른 속도");
@@ -231,13 +244,20 @@ namespace Urtzi {
                 view.Stop();
             }
         }
+        [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint="SendMessageW")]
+        static extern IntPtr SendAutomationMessage(IntPtr handle,uint message,IntPtr wParam,IntPtr lParam);
+
         static void VerifyHtmlTable(DocumentView view,Engine engine,string output) {
             var name=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"examples","chart-table.html");
             SizeView(view,620,600);view.Open(File.ReadAllText(name));view.RemeasureNow();
             Require(engine.Plain.Contains("4월\t12\t17"),"HTML 셀 복사 순서");
             var settings=new System.Windows.Interop.HwndSourceParameters("Urtzi table automation test"){Width=620,Height=600,WindowStyle=0};
             using(var window=new System.Windows.Interop.HwndSource(settings)){
-                var container=new System.Windows.Controls.Grid();container.Children.Add(view);window.RootVisual=container;
+                window.RootVisual=view;
+                view.UpdateLayout();
+                // Let WPF publish this HWND's root provider, as it does for an accessibility client.
+                SendAutomationMessage(window.Handle,0x003D,IntPtr.Zero,
+                    new IntPtr(System.Windows.Automation.Provider.AutomationInteropProvider.RootObjectId));
                 var reader=(ReaderPeer)System.Windows.Automation.Peers.UIElementAutomationPeer.CreatePeerForElement(view);
                 var report=new StringBuilder("UIA table · expected / actual");
                 bool passed=true;
@@ -259,15 +279,17 @@ namespace Urtzi {
                     check("columns","3",()=>peer.ColumnCount.ToString());
                     check("column headers","3",()=>peer.GetColumnHeaders().Length.ToString());
                     check("row headers","4",()=>peer.GetRowHeaders().Length.ToString());
-                    check("cell (4,2) among the cells","present",()=>cells.OfType<CellPeer>().Any(c=>4>=c.Row && 4<c.Row+c.RowSpan && 2>=c.Column && 2<c.Column+c.ColumnSpan) ? "present" : "<missing>");
+                    var target=cells==null ? null : cells.OfType<CellPeer>().FirstOrDefault(c=>c.Row==4 && c.Column==2);
+                    check("cell at (4,2) name","17",()=>target==null ? "<missing>" : target.GetName());
+                    check("cell spans","1 x 1",()=>target==null ? "<missing>" : target.RowSpan+" x "+target.ColumnSpan);
+                    check("column header providers","3",()=>peer.GetColumnHeaders().Count(h=>h!=null).ToString());
+                    check("row header providers","4",()=>peer.GetRowHeaders().Count(h=>h!=null).ToString());
                     check("GetItem(4,2)","present",()=>peer.GetItem(4,2)==null ? "<null>" : "present");
-                    check("column header providers","3",()=>peer.GetColumnHeaders().Count(x=>x!=null).ToString());
-                    report.AppendLine().Append("info UI Automation clients listening: ").Append(System.Windows.Automation.AutomationInteropProvider.ClientsAreListening);
                     check("last cell name","17",()=>cells==null || cells.Count==0 ? "<missing>" : cells.Last().GetName());
                 }
                 File.WriteAllText(Path.Combine(output,"uia-table.txt"),report.ToString(),Encoding.UTF8);
                 Require(passed,report.ToString());
-                container.Children.Remove(view);window.RootVisual=null;
+                window.RootVisual=null;
             }
             Require(view.FindText("17",false,true) && view.Selected=="17","HTML 차트 원본 검색");
             foreach(int width in new[]{250,620}){

@@ -26,43 +26,17 @@ namespace Urtzi {
             return tables;
         }
     }
-    // The table and its cells are not WPF elements: they are drawn by the engine. Their peers used
-    // to borrow an element that is never shown (new Grid(), new TextBlock()), and on some Windows
-    // builds (seen on 24H2 26100.4652) UI Automation would not wrap such peers: GetItem and the
-    // header lists gave null. They now stand on their own (AutomationPeer), like WPF's own item
-    // peers, and reach the window through the document's peer (their parent).
-    abstract class DrawnPeer:AutomationPeer {
-        protected override string GetAcceleratorKeyCore(){return "";}
-        protected override string GetAccessKeyCore(){return "";}
-        protected override string GetAutomationIdCore(){return "";}
-        protected override Rect GetBoundingRectangleCore(){return Rect.Empty;}
-        protected override Point GetClickablePointCore(){return new Point(double.NaN,double.NaN);}
-        protected override string GetHelpTextCore(){return "";}
-        protected override string GetItemStatusCore(){return "";}
-        protected override string GetItemTypeCore(){return "";}
-        protected override AutomationPeer GetLabeledByCore(){return null;}
-        protected override AutomationOrientation GetOrientationCore(){return AutomationOrientation.None;}
-        protected override bool HasKeyboardFocusCore(){return false;}
-        protected override bool IsContentElementCore(){return true;}
-        protected override bool IsControlElementCore(){return true;}
-        protected override bool IsEnabledCore(){return true;}
-        protected override bool IsKeyboardFocusableCore(){return false;}
-        protected override bool IsOffscreenCore(){return false;}
-        protected override bool IsPasswordCore(){return false;}
-        protected override bool IsRequiredForFormCore(){return false;}
-        protected override void SetFocusCore(){}
-    }
-    sealed class GridPeer:DrawnPeer,ITableProvider {
+    sealed class GridPeer:FrameworkElementAutomationPeer,ITableProvider {
         readonly AccessibleTable table;
         readonly List<CellPeer> cells;
-        internal GridPeer(AccessibleTable t){
+        internal GridPeer(AccessibleTable t):base(new Grid()){
             table=t;cells=t.cells.Select(c=>new CellPeer(this,c)).ToList();
         }
         protected override List<AutomationPeer> GetChildrenCore(){return cells.Cast<AutomationPeer>().ToList();}
         protected override string GetClassNameCore(){return "Table";}
         protected override string GetNameCore(){return table.name;}
         protected override AutomationControlType GetAutomationControlTypeCore(){return AutomationControlType.Table;}
-        public override object GetPattern(PatternInterface p){return p==PatternInterface.Table || p==PatternInterface.Grid?this:null;}
+        public override object GetPattern(PatternInterface p){return p==PatternInterface.Table || p==PatternInterface.Grid?this:base.GetPattern(p);}
         public int RowCount{get{return table.rows;}} public int ColumnCount{get{return table.cols;}}
         public RowOrColumnMajor RowOrColumnMajor{get{return RowOrColumnMajor.RowMajor;}}
         public IRawElementProviderSimple GetItem(int row,int column){
@@ -75,22 +49,20 @@ namespace Urtzi {
                 (row?index>=p.Row && index<p.Row+p.RowSpan:index>=p.Column && index<p.Column+p.ColumnSpan)))
                 .Select(p=>ProviderFromPeer(p)).ToArray();
         }
-        internal IRawElementProviderSimple Wrap(AutomationPeer p){return ProviderFromPeer(p);}
         public IRawElementProviderSimple[] GetColumnHeaders(){return Headers(false,-1);}
         public IRawElementProviderSimple[] GetRowHeaders(){return Headers(true,-1);}
     }
-    sealed class CellPeer:DrawnPeer,ITableItemProvider {
+    sealed class CellPeer:FrameworkElementAutomationPeer,ITableItemProvider {
         readonly GridPeer grid;
         internal readonly AccessibleCell Data;
-        internal CellPeer(GridPeer p,AccessibleCell c){grid=p;Data=c;}
-        protected override List<AutomationPeer> GetChildrenCore(){return null;}
+        internal CellPeer(GridPeer p,AccessibleCell c):base(new TextBlock()){grid=p;Data=c;}
         protected override string GetClassNameCore(){return "TableCell";}
         protected override string GetNameCore(){return Data.text;}
         protected override AutomationControlType GetAutomationControlTypeCore(){return Data.header?AutomationControlType.HeaderItem:AutomationControlType.DataItem;}
-        public override object GetPattern(PatternInterface p){return p==PatternInterface.TableItem || p==PatternInterface.GridItem?this:null;}
+        public override object GetPattern(PatternInterface p){return p==PatternInterface.TableItem || p==PatternInterface.GridItem?this:base.GetPattern(p);}
         public int Row{get{return Data.row;}} public int Column{get{return Data.col;}}
         public int RowSpan{get{return Data.depth;}} public int ColumnSpan{get{return Data.span;}}
-        public IRawElementProviderSimple ContainingGrid{get{return grid.Wrap(grid);}}
+        public IRawElementProviderSimple ContainingGrid{get{return ProviderFromPeer(grid);}}
         public IRawElementProviderSimple[] GetColumnHeaderItems(){return grid.Headers(false,Column);}
         public IRawElementProviderSimple[] GetRowHeaderItems(){return grid.Headers(true,Row);}
     }
