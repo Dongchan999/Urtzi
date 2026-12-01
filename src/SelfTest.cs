@@ -1206,6 +1206,11 @@ namespace Urtzi {
                 Require(window.Icon!=null,"창 아이콘(마스코트)");
                 window.ToggleKeys(); Require(window.KeysShown && Reader.Shortcuts.Length>=12,"단축키 목록"); window.ToggleKeys(); Require(!window.KeysShown,"단축키 목록 닫기");
                 Require(window.ShowExamples(false)==9,"예제 메뉴");
+                // F12: outlines, and a click shows the boxes and the line there (no text selected)
+                window.ToggleInspector(); Require(window.InspectorShown,"배치 들여다보기 켜기");
+                string inspected=window.TextView.InspectPoint(new System.Windows.Point(80,60));
+                Require(inspected.Contains("\"boxes\"") && window.InspectText.Contains("상자 (바깥 → 안)") && window.InspectText.Contains("body") && window.TextView.Selected.Length==0,"배치 들여다보기: 상자와 줄");
+                window.ToggleInspector(); Require(!window.InspectorShown,"배치 들여다보기 끄기");
                 window.OpenMap();
                 Require(window.LastMap!=null && window.MapView!=null && ((object[])window.LastMap["nodes"]).Length>=3,"문서 지도");
                 window.MapView.Close();

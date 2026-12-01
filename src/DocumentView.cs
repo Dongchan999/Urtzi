@@ -71,6 +71,69 @@ namespace Urtzi {
         public Action<double,double> ScrollChanged;
         public Action<string> Report;
         public Action<string> LinkClicked;
+        // F12 inspector (engine/inspect.js): outlines of boxes and lines over the page; the box
+        // under the mouse is marked; a click hands the boxes and line there (JSON) to Inspected
+        // instead of selecting text.
+        bool inspecting;
+        public Action<string> Inspected;
+        string outlineKey; InspectOutline outline;
+        Rect? hoverBox, hoverLine; Point hoverAt=new Point(-99,-99);
+        internal bool Inspecting {get{return inspecting;}}
+        internal void SetInspecting(bool on) { inspecting=on; outlineKey=null; hoverBox=hoverLine=null; Cursor=on ? Cursors.Cross : Cursors.IBeam; InvalidateVisual(); }
+        internal string InspectPoint(Point local) {
+            string json=engine.InspectAt(local.X,local.Y+scroll);
+            if(Inspected!=null) Inspected(json);
+            return json;
+        }
+        void HoverInspect(Point local) {
+            if(Math.Abs(local.X-hoverAt.X)<3 && Math.Abs(local.Y-hoverAt.Y)<3) return;
+            hoverAt=local;
+            try {
+                var data=new System.Web.Script.Serialization.JavaScriptSerializer().DeserializeObject(engine.InspectAt(local.X,local.Y+scroll)) as Dictionary<string,object>;
+                var boxes=data!=null && data.ContainsKey("boxes") ? data["boxes"] as object[] : null;
+                var last=boxes!=null && boxes.Length>0 ? boxes[boxes.Length-1] as Dictionary<string,object> : null;
+                hoverBox=last==null ? (Rect?)null : RectOf(last);
+                var line=data!=null && data.ContainsKey("line") ? data["line"] as Dictionary<string,object> : null;
+                hoverLine=line==null ? (Rect?)null : RectOf(line);
+            } catch(Exception) { hoverBox=hoverLine=null; }
+            InvalidateVisual();
+        }
+        static Rect RectOf(Dictionary<string,object> d) {
+            Func<string,double> n=k=>d.ContainsKey(k) && d[k]!=null ? Convert.ToDouble(d[k],System.Globalization.CultureInfo.InvariantCulture) : 0;
+            return new Rect(n("x"),n("y"),Math.Max(0,n("w")),Math.Max(0,n("h")));
+        }
+        public sealed class InspectOutline { public InspectRect[] boxes, lines; }
+        public sealed class InspectRect { public double x,y,w,h; public string kind; public int depth; }
+        static readonly Dictionary<string,Pen> OutlinePens=new Dictionary<string,Pen> {
+            {"block",new Pen(new SolidColorBrush(Color.FromArgb(150,70,120,220)),1)},
+            {"float",new Pen(new SolidColorBrush(Color.FromArgb(200,230,130,20)),1.4)},
+            {"flex",new Pen(new SolidColorBrush(Color.FromArgb(200,30,150,80)),1.4)},
+            {"picture",new Pen(new SolidColorBrush(Color.FromArgb(200,150,70,200)),1.2)},
+            {"table",new Pen(new SolidColorBrush(Color.FromArgb(200,20,140,150)),1.2)},
+            {"field",new Pen(new SolidColorBrush(Color.FromArgb(200,200,60,90)),1.2)}};
+        static readonly Brush LineFill=new SolidColorBrush(Color.FromArgb(28,240,200,40));
+        static readonly Brush HoverFill=new SolidColorBrush(Color.FromArgb(40,70,120,220));
+        static readonly Pen HoverPen=new Pen(new SolidColorBrush(Color.FromArgb(230,30,80,200)),2);
+        static readonly Pen HoverLinePen=new Pen(new SolidColorBrush(Color.FromArgb(230,220,120,0)),1.5);
+        void DrawInspector(DrawingContext dc) {
+            string key=scroll.ToString("R",System.Globalization.CultureInfo.InvariantCulture)+"|"+ActualHeight+"|"+(frame==null ? 0 : frame.height);
+            if(key!=outlineKey) {
+                outlineKey=key;
+                try { outline=new System.Web.Script.Serialization.JavaScriptSerializer {MaxJsonLength=int.MaxValue}.Deserialize<InspectOutline>(engine.InspectFrame(scroll,ActualHeight)); }
+                catch(Exception) { outline=null; }
+            }
+            dc.PushTransform(new TranslateTransform(0,-scroll));
+            if(outline!=null) {
+                if(outline.lines!=null) foreach(var l in outline.lines) dc.DrawRectangle(LineFill,null,new Rect(l.x,l.y,Math.Max(0,l.w),Math.Max(0,l.h)));
+                if(outline.boxes!=null) foreach(var b in outline.boxes) {
+                    Pen pen; if(b.kind==null || !OutlinePens.TryGetValue(b.kind,out pen)) pen=OutlinePens["block"];
+                    dc.DrawRectangle(null,pen,new Rect(b.x+.5,b.y+.5,Math.Max(0,b.w-1),Math.Max(0,b.h-1)));
+                }
+            }
+            if(hoverBox.HasValue) dc.DrawRectangle(HoverFill,HoverPen,hoverBox.Value);
+            if(hoverLine.HasValue) dc.DrawRectangle(null,HoverLinePen,hoverLine.Value);
+            dc.Pop();
+        }
         Point downAt;
         bool clickCandidate;
         public DocumentView(Engine engine,FontBook fonts) {
@@ -293,6 +356,7 @@ namespace Urtzi {
                 if(c.clipW>0) dc.Pop();
             });
             dc.Pop();
+            if(inspecting) DrawInspector(dc);
             if(autoScrolling) DrawAutoScrollMark(dc);
             if(showFocusCue && ActualWidth>4 && ActualHeight>4)
                 dc.DrawRectangle(null,new Pen(SystemColors.HighlightBrush,1){DashStyle=DashStyles.Dot},new Rect(2,2,ActualWidth-4,ActualHeight-4));
@@ -428,7 +492,9 @@ namespace Urtzi {
         }
         protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e) {
             base.OnMouseLeftButtonDown(e); Focus();
-            var point=e.GetPosition(this); activeBar=TableAt(point,true);
+            var point=e.GetPosition(this);
+            if(inspecting) { InspectPoint(point); e.Handled=true; return; }
+            activeBar=TableAt(point,true);
             if(activeBar!=null) {
                 double thumb=Thumb(activeBar),delta=point.X-activeBar.x-activeBar.shift/activeBar.range*(activeBar.w-thumb);
                 grip=delta>=0 && delta<=thumb ? delta : thumb/2;
@@ -442,6 +508,7 @@ namespace Urtzi {
             base.OnMouseMove(e);
             if(autoScrolling) return;
             var p=e.GetPosition(this);
+            if(inspecting) { HoverInspect(p); return; }
             if(activeBar!=null) DragBar(p.X);
             else if(dragging) {
                 if(Math.Abs(p.X-downAt.X)>4 || Math.Abs(p.Y-downAt.Y)>4) clickCandidate=false;

@@ -75,6 +75,7 @@ namespace Urtzi {
             bar.Orientation=Orientation.Vertical;bar.Width=16; bar.SmallChange=32; bar.Focusable=false;
             InitChat(frame);
             InitPanes(frame,tools);
+            InitInspector(frame);
             StyleToolbar(tools);
             DockPanel.SetDock(bar,Dock.Right); frame.Children.Add(bar);
             stage.Children.Add(view);stage.Children.Add(paperScroll);frame.Children.Add(stage);
@@ -115,6 +116,7 @@ namespace Urtzi {
                 if(e.Key==Key.E && Keyboard.Modifiers==(ModifierKeys.Control|ModifierKeys.Shift)) {RevealOpenFile(); e.Handled=true; return;}
                 if(e.Key==Key.L && Keyboard.Modifiers==(ModifierKeys.Control|ModifierKeys.Shift)) {panesWanted=!panesWanted; FitPanes(); e.Handled=true; return;}
                 if(e.Key==Key.F1 && Keyboard.Modifiers==ModifierKeys.None) {ToggleKeys(); e.Handled=true; return;}
+                if(e.Key==Key.F12 && Keyboard.Modifiers==ModifierKeys.None) {ToggleInspector(); e.Handled=true; return;}
                 if(e.Key==Key.M && Keyboard.Modifiers==(ModifierKeys.Control|ModifierKeys.Shift)) {OpenMap(); e.Handled=true; return;}
                 if(e.Key==Key.O && Keyboard.Modifiers==(ModifierKeys.Control|ModifierKeys.Shift)) {ToggleDocsOutline(); e.Handled=true; return;}
                 // Typing in the chat box: reader shortcuts (Ctrl+A, arrows, Alt+←) stay out of the way.

@@ -3,7 +3,7 @@
 // the layout as JSON (schema "urtzi.layout/1"). Node.js 18+; no packages.
 //
 //   node cli/urtzi.js render <file> [--width 760] [--commands] [--pretty]
-//   node cli/urtzi.js query  <file> [--width 760] (--at N | --find TEXT | --region x,y,w,h | --overflow)
+//   node cli/urtzi.js query  <file> [--width 760] (--at N | --find TEXT | --region x,y,w,h | --overflow | --inspect x,y)
 //   node cli/urtzi.js outline <file> [--width 760]
 //   node cli/urtzi.js resolve <file> <urtzi://address> [--quote TEXT]
 //   node cli/urtzi.js board  <cards.json> [--width 900] [--explain]
@@ -436,6 +436,11 @@ function query(r, opts) {
   attachFrags(lines, commands);
   const strip = (l) => ({ x: l.x, y: l.y, w: l.w, h: l.h, start: l.start, end: l.end, text: l.text });
   const base = { schema: SCHEMA + '#query', source: out.source, provenance: out.provenance, viewport: out.viewport, measure: out.measure };
+  if (opts.inspect) {
+    // The boxes under a point and the line there, with why it ends where it does (engine/inspect.js, F12 in the app).
+    const I = require('../engine/inspect.js');
+    return Object.assign(base, { inspect: I.at(r.doc, plain, opts.inspect[0], opts.inspect[1]) });
+  }
   if (opts.at != null) {
     const n = opts.at;
     if (!(n >= 0 && n < plain.length)) throw usage('--at must be within 0..' + (plain.length - 1));
@@ -463,7 +468,7 @@ function query(r, opts) {
     return Object.assign(base, { region: { x, y, w, h }, lines: hit.map(strip), text: hit.map((l) => l.text).join('\n') });
   }
   if (opts.overflow) return Object.assign(base, { overflow: out.overflow });
-  throw usage('query needs --at, --find, --region or --overflow');
+  throw usage('query needs --at, --find, --region, --overflow or --inspect');
 }
 
 // ---------------------------------------------------------------- board
@@ -502,6 +507,7 @@ function parse(argv) {
     else if (a === '--at') o.at = Number(v());
     else if (a === '--find') o.find = v();
     else if (a === '--region') o.region = v().split(',').map(Number);
+    else if (a === '--inspect') o.inspect = v().split(',').map(Number);
     else if (a === '--overflow') o.overflow = true;
     else if (a === '--explain') o.explain = true;
     else if (a === '--quote') o.quote = v();
@@ -514,6 +520,7 @@ function parse(argv) {
   if (!(o.width > 0 && o.width < 100000)) throw usage('--width must be a positive number');
   if (o.region && (o.region.length !== 4 || o.region.some((n) => !Number.isFinite(n)))) throw usage('--region is x,y,w,h');
   if (o.at != null && !Number.isInteger(o.at)) throw usage('--at must be an integer UTF-16 offset');
+  if (o.inspect && (o.inspect.length !== 2 || o.inspect.some((n) => !Number.isFinite(n)))) throw usage('--inspect is x,y (page coordinates)');
   return o;
 }
 

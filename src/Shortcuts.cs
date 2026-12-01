@@ -27,6 +27,7 @@ namespace Urtzi {
             new[]{"Ctrl+Shift+M","문서 지도 (실험, 설정에서 끔)"},
             new[]{"←/→ · PgUp/PgDn","PDF 원본 지면에서 쪽 넘기기"},
             new[]{"Esc","찾기 닫기 · 자동 스크롤 멈춤 · 읽기 작업 취소"},
+            new[]{"F12","배치 들여다보기 (상자·줄·여백, 누르면 자세히)"},
             new[]{"F1","이 목록"},
         };
         Button examplesButton;

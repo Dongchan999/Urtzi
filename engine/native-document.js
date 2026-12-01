@@ -221,6 +221,7 @@ var nativeDocument = (function (engine) {
     return [c.y - margin, c.y + (c.h || 0) + margin];
   }
   function layout(width, top, height) {
+    if (doc) delete doc.__inspect;
     if (doc.sections) commands = wordPages.layout(doc, Number(width), measure);
     else {
       engine.layoutDocument(doc, Number(width), measure, { budget: 0, readingWidth: readingWidth });
@@ -285,6 +286,7 @@ var nativeDocument = (function (engine) {
   function step() {
     if (doc.sections) return 0;
     const result = engine.solveStep(doc, { budget: 32, timeMs: 3 });
+    if (result.changed) delete doc.__inspect;
     return (result.changed ? 1 : 0) + (result.converged ? 0 : 2);
   }
   function locate(offset,reveal) {
@@ -303,6 +305,9 @@ var nativeDocument = (function (engine) {
     }
     return next ? next.y : -1;
   }
+  // F12 inspector (engine/inspect.js): the boxes and line under a point, and the outlines of a band.
+  function inspectAt(x, y) { return JSON.stringify(UrtziInspect.at(doc, doc && doc.plainText, Number(x), Number(y))); }
+  function inspectFrame(top, height) { return JSON.stringify(UrtziInspect.frame(doc, Number(top), Number(height))); }
   function imageSources() { return JSON.stringify(doc.imageSources || {}); }
   function accessibleTables(){
     const tables=[];
@@ -325,5 +330,5 @@ var nativeDocument = (function (engine) {
     }
     return JSON.stringify(tables);
   }
-  return { docMap, examples, sidePanes, tops, memoryFor, summaryRequest, readSummary, open, openStart, openSettings, openBoard, openPlan, fontLoad, fontFaces, fontUse, fontWidth, fileKind, openHwpx, hwpxSkipped: hwpxSkippedJson, planCall, planCandidates, memoryNote, memoryEvent, memoryWithout, memorySearch, reportCurrent, reportText, webRead, openSheet, sheetCells, openText, openWord, imageSources, accessibleTables, layout, viewport, nearest, scrollTable, step, locate, linkAt };
+  return { inspectAt, inspectFrame, docMap, examples, sidePanes, tops, memoryFor, summaryRequest, readSummary, open, openStart, openSettings, openBoard, openPlan, fontLoad, fontFaces, fontUse, fontWidth, fileKind, openHwpx, hwpxSkipped: hwpxSkippedJson, planCall, planCandidates, memoryNote, memoryEvent, memoryWithout, memorySearch, reportCurrent, reportText, webRead, openSheet, sheetCells, openText, openWord, imageSources, accessibleTables, layout, viewport, nearest, scrollTable, step, locate, linkAt };
 })(UrtziEngine);
