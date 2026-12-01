@@ -11,6 +11,8 @@
 //   node cli/urtzi.js rules <rules.json> init|show|grade|ungrade|grant|revoke|check ...   (docs/RULES.md)
 //   node cli/urtzi.js plan <memory folder> list|add|confirm|reject|done|undone|cancel|edit|due ...   (docs/PLAN.md)
 //   node cli/urtzi.js search <folder> <words...> [--limit 20]
+//   node cli/urtzi.js snapshot <files or folders...> [--width 360,760] [--font f.ttf] [--out urtzi.snap.json]   (docs/SNAPSHOT.md)
+//   node cli/urtzi.js check [urtzi.snap.json] [--update] [--text]   exit 1 when a layout changed
 //   node cli/urtzi.js --version
 //
 // Input: .html .htm .svg (engine HTML path) and .txt (literal text, UTF-8).
@@ -687,8 +689,9 @@ function main(argv) {
   if (argv[0] === 'plan') return planMain(argv);
   if (argv[0] === 'search') return searchMain(argv);
   if (argv[0] === 'rules') return rulesMain(argv);
+  if (argv[0] === 'snapshot' || argv[0] === 'check') return require('./snapshot.js').main(argv);
   if (argv[0] === '--version') return { text: 'urtzi-cli ' + CLI_VERSION + ' engine ' + E.version };
-  if (!['render', 'query', 'board', 'outline', 'resolve', 'report'].includes(argv[0])) throw usage('command must be render, query, outline, report, resolve, board, memory, rules, plan or search');
+  if (!['render', 'query', 'board', 'outline', 'resolve', 'report'].includes(argv[0])) throw usage('command must be render, query, outline, report, resolve, board, snapshot, check, memory, rules, plan or search');
   const o = parse(argv);
   if (!o.file) throw usage('missing input file');
   if (o.cmd === 'resolve' && !o.address) throw usage('resolve needs an urtzi:// address after the file');
@@ -731,11 +734,12 @@ if (require.main === module) {
   try {
     Promise.resolve(main(process.argv.slice(2))).then((r) => {
       process.stdout.write(r.text ? r.text + '\n' : JSON.stringify(r.json, null, r.pretty ? 2 : 0) + '\n');
+      if (r.exit) process.exitCode = r.exit;   // check: 1 when a layout changed
     }, fail);
   } catch (e) { fail(e); }
   function fail(e) {
     process.stderr.write('urtzi: ' + e.message + '\n');
-    if (e.usage) process.stderr.write('usage: node cli/urtzi.js render|query|outline|report|resolve|board <file or http(s) address> [options]  (see docs/CLI.md)\n');
+    if (e.usage) process.stderr.write('usage: node cli/urtzi.js render|query|outline|report|resolve|board <file or http(s) address> [options], snapshot <files>, check [snapshot]  (see docs/CLI.md)\n');
     process.exit(e.usage ? 2 : e.web ? 4 : 3);
   }
 }
