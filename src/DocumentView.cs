@@ -102,8 +102,11 @@ namespace Urtzi {
             Func<string,double> n=k=>d.ContainsKey(k) && d[k]!=null ? Convert.ToDouble(d[k],System.Globalization.CultureInfo.InvariantCulture) : 0;
             return new Rect(n("x"),n("y"),Math.Max(0,n("w")),Math.Max(0,n("h")));
         }
+        // Filled by JavaScriptSerializer from engine/inspect.js, never assigned in C# (hence no CS0649).
+#pragma warning disable 0649
         public sealed class InspectOutline { public InspectRect[] boxes, lines; }
         public sealed class InspectRect { public double x,y,w,h; public string kind; public int depth; }
+#pragma warning restore 0649
         static readonly Dictionary<string,Pen> OutlinePens=new Dictionary<string,Pen> {
             {"block",new Pen(new SolidColorBrush(Color.FromArgb(150,70,120,220)),1)},
             {"float",new Pen(new SolidColorBrush(Color.FromArgb(200,230,130,20)),1.4)},
