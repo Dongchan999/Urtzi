@@ -144,7 +144,7 @@ namespace Urtzi {
 
         // After a document opens (or an app page is shown): rebuild both panes for it.
         void RefreshPanes() {
-            panes=null; panesFile=null; panesLaidKey=null; outlineCurrent=-2;
+            panes=null; panesFile=null; aiSummary=null; panesHash=null; panesLaidKey=null; outlineCurrent=-2;
             cards.Clear(); if(cardCanvas!=null) cardCanvas.Children.Clear();
             string file=OpenFileOrNull();
             if(file!=null && leftEdge!=null) {
@@ -355,8 +355,14 @@ namespace Urtzi {
             int shown=0;
             // The same name from two folders (an example in two versions): add the folder to tell them apart.
             var titles=new Dictionary<string,int>(StringComparer.OrdinalIgnoreCase);
-            foreach(var x in pinned.Select(p=>titleOf(p,Path.GetFileName(p))).Concat(recent.Where(r=>keep(r.path,r.name)).Select(r=>titleOf(r.path,r.name)))) {
-                int n; titles.TryGetValue(x,out n); titles[x]=n+1;
+            var paths=pinned.Concat(recent.Select(r=>r.path))
+                .Concat(library.Data.collections.SelectMany(c=>c.items))
+                .Where(path=>!String.IsNullOrEmpty(path)).Distinct(StringComparer.OrdinalIgnoreCase);
+            foreach(var path in paths) {
+                string name=Path.GetFileName(path);
+                if(!keep(path,name)) continue;
+                string title=titleOf(path,name);
+                int count; titles.TryGetValue(title,out count); titles[title]=count+1;
             }
             Func<string,string,string> shownTitle=(path,name)=>{
                 string t=titleOf(path,name); int n;
@@ -412,7 +418,6 @@ namespace Urtzi {
                 bool exists=false;
                 try { exists=File.Exists(e.path); } catch(Exception) {}
                 if(!exists) { gone.Add(e); continue; }
-                if(shown>=200) break;
                 string g=DayGroup(e.opened,today);
                 if(g!=group) { group=g; docsList.Children.Add(GroupLabel(g)); }
                 docsList.Children.Add(DocRow(e.path,e.name,shownTitle(e.path,e.name),e.opened,false,false,0)); docVisible.Add(e.path); shown++;
@@ -422,7 +427,7 @@ namespace Urtzi {
                 var tidy=SmallButton("없는 파일 "+gone.Count+"개 정리");
                 tidy.ToolTip=String.Join("\n",gone.Take(20).Select(x=>x.path));
                 tidy.Margin=new Thickness(0,8,0,0);
-                tidy.Click+=delegate { foreach(var x in gone) Recent.Remove(x.path); RefreshDocList(); if(onStart) ShowStart(); };
+                tidy.Click+=delegate { Recent.RemoveMany(gone.Where(x=>!File.Exists(x.path)).Select(x=>x.path)); RefreshDocList(); if(onStart) ShowStart(); };
                 docsList.Children.Add(tidy);
             }
         }
@@ -482,7 +487,8 @@ namespace Urtzi {
             foreach(var s in PaneList(panes,"sections").OfType<Dictionary<string,object>>()) {
                 int i=PaneInt(s,"index");
                 Dictionary<string,object> made;
-                bool byAi=ai.TryGetValue(i,out made) && PaneText(made,"title")==PaneText(s,"title");
+                bool byAi=ai.TryGetValue(i,out made) && PaneText(made,"title")==PaneText(s,"title") &&
+                    PaneInt(made,"start")==PaneInt(s,"start") && PaneInt(made,"end")==PaneInt(s,"end") && PaneInt(made,"level")==PaneInt(s,"level");
                 cards.Add(new SideCard {kind="section",index=i,title=PaneText(s,"title"),start=PaneInt(s,"start"),end=PaneInt(s,"end"),
                     by=byAi ? "ai" : "local",lines=byAi ? PaneList(made,"lines") : PaneList(s,"lines"),facts=PaneList(s,"facts")});
             }
@@ -506,7 +512,7 @@ namespace Urtzi {
             // Reading order; at one place the AI's cards come first, then notes, dates, key sentences.
             cards.Sort((a,b)=>a.start!=b.start ? a.start.CompareTo(b.start) : Rank(a).CompareTo(Rank(b)));
             foreach(var card in cards) { card.ui=CardUi(card); cardCanvas.Children.Add(card.ui); card.ui.Measure(new Size(CardsWidth-20,double.PositiveInfinity)); }
-            cardHint.Text=aiSummary!=null ? "장 요약: "+PaneText(aiSummary,"provider")+" · "+PaneText(aiSummary,"model")+" · "+PaneText(aiSummary,"at")+". 문장을 누르면 근거가 선택됩니다."
+            cardHint.Text=HasAiSummary ? "장 요약: "+PaneText(aiSummary,"provider")+" · "+PaneText(aiSummary,"model")+" · "+PaneText(aiSummary,"at")+". 문장을 누르면 근거가 선택됩니다."
                 : "장 요약은 이 PC의 읽기 일꾼이 고른 문장입니다(AI 아님). \"AI 요약\"을 누르면 AI가 장마다 요약하고, 문장마다 근거를 붙입니다.";
             PlacePanes();
         }
@@ -747,7 +753,7 @@ namespace Urtzi {
             int count=PaneInt(req,"sections");
             if(count<=0) { status.Text="요약할 장이 없습니다."; return; }
             string message=(grade=="sensitive" ? "민감 문서입니다.\n" : "")+"이 문서의 장 "+count+"개를 "+provider+" ("+model+")에 보내 장마다 요약을 만들까요?"+
-                (Object.Equals(req["truncated"],true) ? "\n긴 문서라 장마다 앞부분만 보냅니다." : "")+"\nAPI 사용료가 나올 수 있습니다. 결과는 이 PC에 저장됩니다.";
+                (Object.Equals(req["truncated"],true) ? "\n요청 길이에 맞춰 일부 내용만 보냅니다." : "")+"\nAPI 사용료가 나올 수 있습니다. 결과는 이 PC에 저장됩니다.";
             bool yes=Confirm!=null ? Confirm(message) :
                 MessageBox.Show(this,message,"AI 요약 · "+Path.GetFileName(file),MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes;
             if(!yes) return;
@@ -768,7 +774,7 @@ namespace Urtzi {
             } catch(Exception e) { status.Text="요약하지 못했습니다: "+e.Message; }
             finally { summarizing=false; summarizeButton.IsEnabled=true; summarizeButton.Content="AI 요약"; }
         }
-        internal bool HasAiSummary {get{return aiSummary!=null;}}
+        internal bool HasAiSummary {get{return aiSummary!=null && cards.Any(k=>k.kind=="section" && k.by=="ai");}}
         static string TextHash(string text) {
             using(var sha=SHA256.Create()) return BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(text))).Replace("-","").Substring(0,32).ToLowerInvariant();
         }

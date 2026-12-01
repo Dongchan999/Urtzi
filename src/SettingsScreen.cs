@@ -25,6 +25,7 @@ namespace Urtzi {
         public bool mapOff;
         // True when memory is the default folder (Documents\Urtzi); not saved, so the default can move.
         [ScriptIgnore] public bool memoryIsDefault;
+        internal UrtziSettingsData CloneForStorage() { return (UrtziSettingsData)MemberwiseClone(); }
     }
 
     // Settings: folders, the Claude Desktop connection, rules and leases, and an API key
@@ -67,9 +68,13 @@ namespace Urtzi {
         }
         internal static void SaveSettings(UrtziSettingsData s) {
             Directory.CreateDirectory(HistoryFolder);
-            var stored=new UrtziSettingsData {documents=s.documents,memory=s.memoryIsDefault ? null : s.memory,
-                openaiModel=s.openaiModel,anthropicModel=s.anthropicModel,geminiModel=s.geminiModel,chatProvider=s.chatProvider,notify=s.notify,font=s.font,fontIndex=s.fontIndex};
-            File.WriteAllText(SettingsFile,new JavaScriptSerializer().Serialize(stored),new UTF8Encoding(false));
+            var serializer=new JavaScriptSerializer();
+            var stored=s;
+            if(s.memoryIsDefault) {
+                stored=s.CloneForStorage();
+                stored.memory=null;
+            }
+            File.WriteAllText(SettingsFile,serializer.Serialize(stored),new UTF8Encoding(false));
         }
         // The rules file, created on first need with requireLease:false: proposals are always
         // allowed, because a proposed note changes nothing until the person accepts it.

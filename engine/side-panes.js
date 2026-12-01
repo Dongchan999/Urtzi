@@ -151,14 +151,29 @@
     'that supports it. Do not add facts that are not in the section. Answer with JSON only: ' +
     '{"sections":[{"i":0,"lines":[{"text":"...","quote":"..."}]}]}';
   function summaryRequest(plain, list, budget) {
-    budget = budget || 60000;
-    var total = list.reduce(function (n, s) { return n + (s.end - s.bodyStart); }, 0), share = total > budget ? budget / total : 1, cut = false;
-    var parts = list.map(function (s) {
-      var body = plain.slice(s.bodyStart, s.end), keep = Math.max(200, Math.floor(body.length * share));
-      if (keep < body.length) { body = body.slice(0, keep); cut = true; }
-      return '[[section ' + s.index + (s.title ? ' · ' + s.title : '') + ']]\n' + body.replace(/\n{3,}/g, '\n\n').trim();
+    budget = Math.max(0, Math.floor(budget == null ? 60000 : budget));
+    var entries = [], remaining = budget, extra = 0, cut = false;
+    for (var i = 0; i < list.length; i++) {
+      var s = list[i], body = plain.slice(s.bodyStart, s.end).replace(/\n{3,}/g, '\n\n').trim();
+      var header = '[[section ' + s.index + (s.title ? ' · ' + s.title : '') + ']]\n';
+      var base = Math.min(body.length, MIN_BODY);
+      var cost = header.length + base + (entries.length ? 2 : 0);
+      if (cost > remaining) { cut = true; break; }
+      remaining -= cost;
+      extra += body.length - base;
+      entries.push({ header: header, body: body, base: base });
+    }
+    var share = extra ? Math.min(1, remaining / extra) : 0;
+    var parts = entries.map(function (entry) {
+      var keep = entry.base + Math.floor((entry.body.length - entry.base) * share);
+      if (keep < entry.body.length) {
+        cut = true;
+        var last = entry.body.charCodeAt(keep - 1);
+        if (last >= 0xD800 && last <= 0xDBFF) keep--;
+      }
+      return entry.header + entry.body.slice(0, keep);
     });
-    return { system: SUMMARY_SYSTEM, input: parts.join('\n\n'), sections: list.length, truncated: cut };
+    return { system: SUMMARY_SYSTEM, input: parts.join('\n\n'), sections: parts.length, truncated: cut };
   }
 
   // The AI's answer, checked: only sections that exist, only sentences whose quote is found in

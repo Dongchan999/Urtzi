@@ -120,3 +120,9 @@ assert.equal(inlinePlain.slice(inlineOutline[1].start,inlineOutline[1].end),'Fir
   assert(cut.truncated && cut.input.length < 1200, 'cut to the budget');
   console.log('PASS sections: local summaries and facts, AI summary request and checked answer');
 }
+
+nd.open(Array.from({length:40},(_,i)=>'<h2>Chapter '+i+'</h2><p>'+'sample paragraph '.repeat(20)+'</p>').join(''));
+const limited=JSON.parse(nd.summaryRequest(1200));
+assert(limited.truncated && limited.input.length<=1200);
+assert(limited.sections>0 && limited.sections<40);
+assert.equal(limited.sections, (limited.input.match(/\[\[section /g)||[]).length);

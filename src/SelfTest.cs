@@ -156,8 +156,8 @@ namespace Urtzi {
                 VerifyPdfWorker(fixtures);
                 imports="PASS: DOCX figures, chart, table scroll, selection and pagination; PDF original pages, page resume, text view, bounded workers and failure handling; search, zoom and reading-position restore.";
             }
-            VerifyChrome(output);
             VerifyPanes(output);
+            VerifyChrome(output);
             File.WriteAllText(log,"PASS: native file open; start screen, links, recent list, back/forward; TXT editing and saving in the original encoding; research board decisions and evidence links; side panes (outline, topics, the AI's column: section summaries checked against the document and kept on this PC, ask about a section, keep a summary as a note, citations, notes to confirm, upcoming dates beside their paragraphs); settings, Claude Desktop connection, leases and API key; AI chat with attachments, grades, tools, reader worker, static web pages and Excel; schedule, tasks, reminders (once, only confirmed, Windows schedule kept), dates from documents, today on the start screen, folder search; a chosen font file measures and draws (= its own advance widths, also in Urtzi.exe --mcp --font); file kinds from bytes (renamed files, old .hwp refused with a reason), Hangul HWPX with the parts not read listed; Chrome/Edge connection (native messaging only for Urtzi's extension, pages saved without scripts); Urtzi.exe --mcp without Node (same line breaks as Node, sheets, report/resolve, root jail); WPF bitmap; centered reading; width round trip; field columns; Korean drag and copy; Unicode; scroll; incremental solve; viewport; empty document; TXT decoding and literal text."+Environment.NewLine+imports,Encoding.UTF8);
         }
         static void VerifyWrap(DocumentView view,Engine engine,FontBook fonts) {
@@ -383,6 +383,17 @@ namespace Urtzi {
         }
         // Start screen, recent list, links between local files, urtzi: guard and back/forward.
         static void VerifyStartScreen(string output) {
+            string history=Path.Combine(output,"concurrent-recent-"+Guid.NewGuid().ToString("N"));
+            System.Threading.Tasks.Parallel.For(0,8,worker=>{
+                var store=new RecentFiles(history);
+                for(int i=0;i<12;i++) store.Add(Path.Combine(history,worker+"-"+i+".txt"));
+            });
+            var recentProbe=new RecentFiles(history);
+            var savedPaths=recentProbe.Load().Select(e=>e.path).Distinct().ToArray();
+            Require(savedPaths.Length==96,"concurrent recent files");
+            recentProbe.RemoveMany(savedPaths.Take(12));
+            Require(recentProbe.Load().Count==84,"bulk recent removal");
+
             string a=Path.Combine(output,"link a.html"), b=Path.Combine(output,"link b c.html");
             File.WriteAllText(a,"<h1>첫 문서</h1><p><a href=\"link%20b%20c.html\">다음 문서</a> · <a href=\"urtzi:clear-recent\">앱 링크</a></p>",Encoding.UTF8);
             File.WriteAllText(b,"<h1>둘째 문서</h1><p>도착</p>",Encoding.UTF8);
@@ -1219,6 +1230,11 @@ namespace Urtzi {
                 window.Confirm=q=>true; window.DecideNote(card,true);
                 Require(File.ReadAllText(log,Encoding.UTF8).Contains("\"type\":\"note.accept\",\"by\":\"human\",\"via\":\"app\",\"id\":\""+note+"\""),"곁 칸: 확정은 사람의 결정으로 기록");
                 Require(window.SideCards.Any(k=>k.noteId==note && k.status=="accepted"),"곁 칸: 확정한 메모 카드");
+                window.ShowStart();
+                File.WriteAllText(file,File.ReadAllText(file).Replace("<h2>","<h3>").Replace("</h2>","</h3>"),new UTF8Encoding(false));
+                window.FollowLink(new Uri(file).AbsoluteUri);
+                WaitFor(window,()=>window.Panes!=null);
+                Require(!window.HasAiSummary && window.SideCards.Count(k=>k.kind=="section" && k.by=="local")==2,"changed heading structure invalidates cached sections");
                 window.Width=760; WaitFor(window,()=>!window.CardsShown && !window.LeftPaneShown);
             } finally {
                 window.Close(); File.Delete(file);

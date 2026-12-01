@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 $base = Split-Path -Parent $PSScriptRoot
 $os = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
 $systemDll = Join-Path ([Environment]::SystemDirectory) 'Chakra.dll'
@@ -16,6 +16,7 @@ if (Test-Path -LiteralPath $systemDll) {
 $exe = Join-Path $base 'Urtzi.exe'
 $sources = @(Get-ChildItem -LiteralPath (Join-Path $base 'src') -Filter '*.cs') + @(Get-ChildItem -LiteralPath (Join-Path $base 'engine') -Filter '*.js') + @(Get-Item -LiteralPath (Join-Path $base 'build.ps1'))
 $sources += Get-Item -LiteralPath (Join-Path $base 'examples/first-light.html')
+$sources += Get-ChildItem -LiteralPath (Join-Path $base 'assets') -File
 $newest = ($sources | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1).LastWriteTimeUtc
 if (!(Test-Path -LiteralPath $exe) -or (Get-Item -LiteralPath $exe).LastWriteTimeUtc -lt $newest) {
     Write-Output 'Building Urtzi.exe (missing or older than the sources) ...'
