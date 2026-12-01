@@ -30,6 +30,10 @@ It was built with Anthropic's Claude. The author set the principles (determinist
 
 **No support is promised.** It is not a commercial project. Questions and bug reports may go unanswered; development is slow and follows the author's own use. Total cost so far: 65 USD (OpenAI 30, Claude 30, Google AI Plus 5); no API tokens were bought. Contributions need a DCO sign-off on every commit (`git commit -s`, see `CONTRIBUTING.md`); whether and when they are taken is not promised. You may fork and continue it under the license, but the name "Urtzi" and the mascot (the author's cat) are not licensed: use another name for modified versions (see `NOTICE`).
 
+## Sponsorship
+
+Sponsorship is welcome and appreciated. It does **not** come with support or feature requests. The money goes to Urtzi's future development costs and to starting other projects. Sponsorship is through GitHub Sponsors (the Sponsor button on the repository).
+
 ## For developers
 
 Everything below runs on Node.js 18+ on Windows, macOS and Linux, with no dependencies.
