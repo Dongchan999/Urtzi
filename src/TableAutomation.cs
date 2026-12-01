@@ -14,7 +14,10 @@ namespace Urtzi {
         readonly Engine engine;
         List<AutomationPeer> tables;
         internal ReaderPeer(DocumentView owner,Engine e):base(owner){engine=e;}
-        internal void Reset(){tables=null;InvalidatePeer();}
+        // A new document: forget the old tables now. InvalidatePeer alone refreshes the children later
+        // (on the dispatcher), so a UI Automation client that already holds this peer (a screen reader,
+        // or any app listening to UI Automation) could read the previous document's tables meanwhile.
+        internal void Reset(){tables=null;ResetChildrenCache();InvalidatePeer();}
         protected override string GetClassNameCore(){return "UrtziDocument";}
         protected override AutomationControlType GetAutomationControlTypeCore(){return AutomationControlType.Document;}
         protected override string GetNameCore(){return "읽기 문서";}
