@@ -22,6 +22,7 @@ namespace Urtzi {
             new[]{"Ctrl+Shift+A","AI 대화"},
             new[]{"Ctrl+Shift+D","일정 · 할 일"},
             new[]{"Ctrl+Shift+L","곁 칸 (문서 목록·목차, AI 칸)"},
+            new[]{"Ctrl+Shift+O","왼쪽 칸: 문서 목록 ↔ 목차"},
             new[]{"Ctrl+Shift+E","열린 파일을 탐색기에서 보기"},
             new[]{"Ctrl+Shift+M","문서 지도 (실험, 설정에서 끔)"},
             new[]{"←/→ · PgUp/PgDn","PDF 원본 지면에서 쪽 넘기기"},

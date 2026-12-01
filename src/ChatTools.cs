@@ -87,7 +87,7 @@ namespace Urtzi {
             string problem; string grade=GradeFor(file,out problem);
             if(grade==null) return "The person's rules could not be checked, so the document is not shared: "+problem;
             if(grade=="blocked") return "The person has blocked this document for AI. Do not ask for its contents.";
-            if(grade=="sensitive" && !chatSensitiveOk.Contains(file)) {
+            if(grade=="sensitive" && !chatSensitiveOk.Contains(file) && !StaysOnPc((string)chatProvider.SelectedItem)) {
                 bool yes=await Approve("민감 문서를 AI에게 보여 줄까요?",Path.GetFileName(file)+"\n이 대화 동안 이 문서의 글이 "+(string)chatProvider.SelectedItem+"(으)로 갑니다.","보여 주기",null);
                 if(!yes) return "The person declined to share this sensitive document.";
                 chatSensitiveOk.Add(file);
@@ -287,6 +287,7 @@ namespace Urtzi {
                 Func<string,Dictionary<string,object>,Task<string>> tool,Action<string> progress,CancellationToken cancel) {
             var json=new JavaScriptSerializer {MaxJsonLength=int.MaxValue};
             bool openai=provider=="OpenAI";
+            if(IsLocal(provider)) return await RunOllama(client==ApiClient ? LocalClient : client,LocalUrl(LoadSettings()),model,turns,system,tool,progress,cancel,false);
             if(String.IsNullOrWhiteSpace(key) || key.Any(c=>c<33 || c>126)) throw new ArgumentException("API 키 형식을 확인하세요.");
             if(provider=="Gemini") return await RunGemini(client,model,key,turns,system,tool,progress,cancel);
             if(!openai && provider!="Anthropic") throw new ArgumentException("공급자 오류");

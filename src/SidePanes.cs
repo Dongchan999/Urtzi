@@ -23,7 +23,7 @@ namespace Urtzi {
         public object[] lines, facts;
         public bool factsOpen;
         public FrameworkElement ui;
-        public double top=-1, placed;
+        public double top=-1, placed, shownTop;
     }
 
     // Side panes beside a document (engine/side-panes.js).
@@ -68,6 +68,7 @@ namespace Urtzi {
         Dictionary<string,object> aiSummary;
         Button summarizeButton;
         bool summarizing;
+        CancellationTokenSource summaryCancel;
         // Self-test hook: answers the summary request (system, input) instead of the provider.
         internal static Func<string,string,string> SummaryOverride;
         readonly List<SideCard> cards=new List<SideCard>();
@@ -87,6 +88,21 @@ namespace Urtzi {
         internal StackPanel LeftList {get{return leftList;}}
         internal void ShowTopics(bool topics) { leftChoice=topics ? "topics" : "outline"; BuildLeft(); }
         internal void ShowDocs() { leftChoice="docs"; BuildLeft(); }
+        // Ctrl+Shift+O: between the document list and the outline (topics count as the outline side).
+        internal void ToggleDocsOutline() {
+            if(!LeftPaneShown) { panesWanted=true; FitPanes(); }
+            if(LeftMode=="docs") { if(panes!=null) ShowTopics(false); } else ShowDocs();
+        }
+        static Button PaneTab(string text,string tip) {
+            return new Button {Content=text,ToolTip=tip,Padding=new Thickness(10,3,10,3),Margin=new Thickness(0,0,2,0),FontSize=12.5,
+                BorderThickness=new Thickness(0),Background=Brushes.Transparent,Cursor=Cursors.Hand};
+        }
+        static void MarkTab(Button tab,bool on) {
+            tab.Background=on ? Hex("#204b4a") : Hex("#e3e8e5");
+            tab.Foreground=on ? Brushes.White : Hex("#204b4a");
+            tab.FontWeight=on ? FontWeights.Bold : FontWeights.Normal;
+        }
+        internal string LeftTab {get{return LeftMode;}}
         internal TextBox DocSearch {get{return docSearch;}}
         internal StackPanel DocsList {get{return docsList;}}
 
@@ -102,16 +118,19 @@ namespace Urtzi {
             var left=new DockPanel {Width=LeftWidth,Background=Hex("#f3f5f2"),LastChildFill=true};
             leftEdge=new Border {BorderBrush=Hex("#c9d2ce"),BorderThickness=new Thickness(0,0,1,0),Child=left,Visibility=Visibility.Collapsed};
             DockPanel.SetDock(leftEdge,Dock.Left); frame.Children.Add(leftEdge);
-            var tabs=new StackPanel {Orientation=Orientation.Horizontal,Margin=new Thickness(8,8,8,6)};
-            docsTab=new Button {Content="문서",Padding=new Thickness(12,1,12,1),Margin=new Thickness(0,0,4,0),ToolTip="고정한 문서와 최근 문서. 찾기 칸과 종류로 거를 수 있습니다."};
+            // Tabs, not buttons: a strip with a line under it, the chosen tab filled (the action
+            // buttons under it, 열기 · 일정 …, keep the usual button look).
+            var tabs=new StackPanel {Orientation=Orientation.Horizontal};
+            var tabStrip=new Border {Child=tabs,BorderBrush=Hex("#204b4a"),BorderThickness=new Thickness(0,0,0,2),Margin=new Thickness(6,8,6,8)};
+            docsTab=PaneTab("문서 목록","고정한 문서와 최근 문서. 찾기 칸과 종류로 거를 수 있습니다. (Ctrl+Shift+O: 목록 ↔ 목차)");
             docsTab.Click+=delegate { ShowDocs(); };
             tabs.Children.Add(docsTab);
-            outlineTab=new Button {Content="목차",Padding=new Thickness(12,1,12,1),Margin=new Thickness(0,0,4,0),ToolTip="문서의 제목 순서. 누르면 그 자리로 갑니다."};
-            topicTab=new Button {Content="주제",Padding=new Thickness(12,1,12,1),ToolTip="같은 낱말을 나누는 문단끼리 묶었습니다. 문서 순서와 상관없이 모입니다."};
+            outlineTab=PaneTab("목차","문서의 제목 순서. 누르면 그 자리로 갑니다. (Ctrl+Shift+O: 목록 ↔ 목차)");
+            topicTab=PaneTab("주제","같은 낱말을 나누는 문단끼리 묶었습니다. 문서 순서와 상관없이 모입니다.");
             outlineTab.Click+=delegate { ShowTopics(false); };
             topicTab.Click+=delegate { ShowTopics(true); };
             tabs.Children.Add(outlineTab); tabs.Children.Add(topicTab);
-            DockPanel.SetDock(tabs,Dock.Top); left.Children.Add(tabs);
+            DockPanel.SetDock(tabStrip,Dock.Top); left.Children.Add(tabStrip);
             leftList=new StackPanel {Margin=new Thickness(6,0,6,10)};
             BuildDocsHead();
             leftScroll=new ScrollViewer {Content=leftList,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled,Focusable=false};
@@ -126,7 +145,8 @@ namespace Urtzi {
             DockPanel.SetDock(talk,Dock.Right); head.Children.Add(talk);
             summarizeButton=new Button {Content="AI 요약",Padding=new Thickness(8,1,8,1),Margin=new Thickness(0,0,4,0),
                 ToolTip="장마다 2~3줄 요약을 AI에게 맡깁니다(누를 때만, 확인을 받고). 요약의 문장마다 문서의 근거가 붙고, 근거가 문서에 없는 문장은 버립니다. 결과는 이 PC에 저장되어 같은 문서면 다시 보내지 않습니다."};
-            summarizeButton.Click+=delegate { SummarizeDocument(); };
+            // pressed again while it runs: cancel (a small model on this PC can take minutes)
+            summarizeButton.Click+=delegate { if(summarizing) { if(summaryCancel!=null) summaryCancel.Cancel(); } else SummarizeDocument(); };
             DockPanel.SetDock(summarizeButton,Dock.Right); head.Children.Add(summarizeButton);
             mapButton=new Button {Content="지도",Padding=new Thickness(8,1,8,1),Margin=new Thickness(0,0,4,0),
                 ToolTip="문서 지도(실험): 장을 상자로, 장 순서·같은 낱말·같은 숫자를 선으로 (Ctrl+Shift+M). 설정에서 끌 수 있습니다.",
@@ -187,9 +207,7 @@ namespace Urtzi {
             if(leftList==null) return;
             leftList.Children.Clear(); outlineButtons.Clear(); outlineCurrent=-2;
             string mode=LeftMode;
-            docsTab.FontWeight=mode=="docs" ? FontWeights.Bold : FontWeights.Normal;
-            outlineTab.FontWeight=mode=="outline" ? FontWeights.Bold : FontWeights.Normal;
-            topicTab.FontWeight=mode=="topics" ? FontWeights.Bold : FontWeights.Normal;
+            MarkTab(docsTab,mode=="docs"); MarkTab(outlineTab,mode=="outline"); MarkTab(topicTab,mode=="topics");
             outlineTab.Visibility=topicTab.Visibility=panes==null ? Visibility.Collapsed : Visibility.Visible;
             outlineStarts=new int[0]; panesLaidKey=null;
             if(mode=="docs") { leftList.Children.Add(docsHead); leftList.Children.Add(docsList); RefreshDocList(); }
@@ -456,6 +474,9 @@ namespace Urtzi {
             b.ToolTip=(name ?? Path.GetFileName(path))+"\n"+kind+(when.Length>0 ? " · "+when : "")+(missing ? " · 파일을 찾을 수 없음" : "")+"\n"+path;
             b.Click+=delegate {
                 if(!File.Exists(path)) { status.Text="파일을 찾을 수 없습니다: "+path; return; }
+                // Opened from the list: the list stays (the person is going through documents);
+                // 목차 is one tab away. Opened any other way, the pane keeps the tab it had.
+                leftChoice="docs";
                 ReadFile(path);
             };
             var menu=new ContextMenu();
@@ -583,9 +604,17 @@ namespace Urtzi {
             }
             if(CardsShown) {
                 double shift=cardCanvas.TranslatePoint(new Point(0,0),stage).Y, height=cardCanvas.ActualHeight;
-                foreach(var shown in cards) {
+                for(int i=0;i<cards.Count;i++) {
+                    var shown=cards[i];
                     double y=shown.placed-scroll*zoomNow-shift, h=shown.ui.DesiredSize.Height;
-                    bool on=y+h>-40 && y<height+40;
+                    // A card whose place has scrolled above the pane stays at the top (whole, not cut
+                    // off under the hint) until the next card pushes it out.
+                    if(y<0) {
+                        double next=i+1<cards.Count ? cards[i+1].placed-scroll*zoomNow-shift : double.PositiveInfinity;
+                        y=Math.Min(0,next-h-CardGap);
+                    }
+                    shown.shownTop=y;
+                    bool on=y+h>0 && y<height+40;
                     // Keep the measured height when a card scrolls out of view.
                     shown.ui.Visibility=on ? Visibility.Visible : Visibility.Hidden;
                     if(on) { Canvas.SetLeft(shown.ui,10); Canvas.SetTop(shown.ui,y); }
@@ -741,7 +770,8 @@ namespace Urtzi {
             if(grade==null) { status.Text="규칙을 확인하지 못해 보내지 않았습니다: "+problem; return; }
             if(grade=="blocked") { status.Text="규칙에서 차단한 문서라 AI에게 보내지 않습니다."; return; }
             if(chatProvider==null) return;
-            string provider=(string)chatProvider.SelectedItem, model=chatModel.Text.Trim(), key=ChatKeyOverride;
+            string provider=(string)chatProvider.SelectedItem, model=chatModel.Text.Trim(), key=ChatKeyOverride ?? (IsLocal(provider) ? "" : null);
+            bool local=IsLocal(provider);
             if(SummaryOverride==null) {
                 if(model.Length==0) { status.Text="AI 대화창에서 모델 ID를 정하세요."; return; }
                 if(key==null) {
@@ -749,20 +779,26 @@ namespace Urtzi {
                     try { key=ReadSecret(ProviderKey(provider)); } catch(Exception e) { status.Text="키를 읽지 못했습니다: "+e.Message; return; }
                 }
             }
-            var req=(Dictionary<string,object>)PanesJson.DeserializeObject(engine.SummaryRequest(60000));
+            // a model on this PC reads far less at once than the companies' models
+            var req=(Dictionary<string,object>)PanesJson.DeserializeObject(engine.SummaryRequest(local ? LocalSummaryBudget : 60000));
             int count=PaneInt(req,"sections");
             if(count<=0) { status.Text="요약할 장이 없습니다."; return; }
-            string message=(grade=="sensitive" ? "민감 문서입니다.\n" : "")+"이 문서의 장 "+count+"개를 "+provider+" ("+model+")에 보내 장마다 요약을 만들까요?"+
-                (Object.Equals(req["truncated"],true) ? "\n요청 길이에 맞춰 일부 내용만 보냅니다." : "")+"\nAPI 사용료가 나올 수 있습니다. 결과는 이 PC에 저장됩니다.";
+            bool onPc=local && StaysOnPc(provider);
+            string message=(grade=="sensitive" && !onPc ? "민감 문서입니다.\n" : "")+
+                (onPc ? "이 문서의 장 "+count+"개를 이 PC의 Ollama ("+model+")로 요약할까요?" : "이 문서의 장 "+count+"개를 "+provider+" ("+model+")에 보내 장마다 요약을 만들까요?")+
+                (Object.Equals(req["truncated"],true) ? "\n요청 길이에 맞춰 일부 내용만 보냅니다." : "")+
+                (local ? "\n사용료는 없지만 PC에 따라 몇 분 걸릴 수 있습니다. 기다리는 동안 \"요약 취소\"로 멈출 수 있습니다." : "\nAPI 사용료가 나올 수 있습니다.")+" 결과는 이 PC에 저장됩니다.";
             bool yes=Confirm!=null ? Confirm(message) :
                 MessageBox.Show(this,message,"AI 요약 · "+Path.GetFileName(file),MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes;
             if(!yes) return;
-            summarizing=true; summarizeButton.IsEnabled=false; summarizeButton.Content="요약 중…";
-            status.Text="AI 요약을 기다리는 중 · "+provider;
+            summarizing=true; summarizeButton.Content="요약 취소";
+            summaryCancel=new CancellationTokenSource();
+            status.Text="AI 요약을 기다리는 중 · "+provider+(local ? " (이 PC · 몇 분 걸릴 수 있음)" : "")+" · \"요약 취소\"로 멈춤";
             try {
                 string system=PaneText(req,"system"), input=PaneText(req,"input"), answer;
                 if(SummaryOverride!=null) answer=SummaryOverride(system,input);
-                else answer=await RunChat(ChatClientOverride ?? ApiClient,provider,model,key,new List<ChatTurn>{new ChatTurn {role="user",text=input}},system,null,null,CancellationToken.None);
+                else if(local) answer=await RunOllama(ChatClientOverride ?? LocalClient,LocalUrl(LoadSettings()),model,new List<ChatTurn>{new ChatTurn {role="user",text=input}},system,null,null,summaryCancel.Token,true);
+                else answer=await RunChat(ChatClientOverride ?? ApiClient,provider,model,key,new List<ChatTurn>{new ChatTurn {role="user",text=input}},system,null,null,summaryCancel.Token);
                 if(!String.Equals(file,panesFile,StringComparison.OrdinalIgnoreCase) || hash!=panesHash) { status.Text="문서가 바뀌어 요약을 쓰지 않았습니다."; return; }
                 var read=(Dictionary<string,object>)PanesJson.DeserializeObject(engine.ReadSummary(answer));
                 int made=PaneList(read,"sections").Length, dropped=PaneInt(read,"dropped");
@@ -771,8 +807,9 @@ namespace Urtzi {
                 read["at"]=DateTime.Now.ToString("yyyy-MM-dd HH:mm",CultureInfo.InvariantCulture); read["file"]=Path.GetFileName(file);
                 SaveSummary(hash,read); aiSummary=read; BuildCards();
                 status.Text="장 "+made+"개를 요약했습니다"+(dropped>0 ? " · 근거가 문서에 없어 뺀 문장 "+dropped+"개" : "")+".";
-            } catch(Exception e) { status.Text="요약하지 못했습니다: "+e.Message; }
-            finally { summarizing=false; summarizeButton.IsEnabled=true; summarizeButton.Content="AI 요약"; }
+            } catch(OperationCanceledException) { status.Text="요약을 멈췄습니다."; }
+              catch(Exception e) { status.Text="요약하지 못했습니다: "+e.Message; }
+            finally { summarizing=false; summarizeButton.Content="AI 요약"; summaryCancel.Dispose(); summaryCancel=null; }
         }
         internal bool HasAiSummary {get{return aiSummary!=null && cards.Any(k=>k.kind=="section" && k.by=="ai");}}
         static string TextHash(string text) {

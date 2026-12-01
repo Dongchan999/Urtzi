@@ -143,6 +143,7 @@ namespace Urtzi {
             System.Threading.Tasks.Task.Run((Action)VerifyProviderRequests).GetAwaiter().GetResult();
             VerifySettings(output);
             VerifyChat(output);
+            VerifyLocalAi(output);
             VerifyMcpExe(output);
             VerifyPlan(output);
             VerifyFont(output);
@@ -794,6 +795,60 @@ namespace Urtzi {
                 Directory.Delete(dir,true);
             }
         }
+        // Ollama (src/LocalAi.cs): no key; the installed models fill the model box; /api/chat with the
+        // context length; tool calls answered with role "tool"; <think> removed; a model without
+        // tools asked again without them; the address decides "this PC"; summaries cut to the small budget.
+        static void VerifyLocalAi(string output) {
+            Require(Reader.CheckLocalUrl("http://localhost:11434/")=="http://localhost:11434" && Reader.CheckLocalUrl("ftp://x")==null && Reader.CheckLocalUrl("http://a:b@h:1")==null && Reader.CheckLocalUrl("http://h:1/?q=1")==null,"Ollama 주소 검사");
+            Require(Reader.OnThisPc("http://localhost:11434") && Reader.OnThisPc("http://127.0.0.1:11434") && !Reader.OnThisPc("http://192.168.0.7:11434"),"이 PC 주소 판단");
+            string dir=Path.Combine(output,"local-"+Guid.NewGuid().ToString("N").Substring(0,6));
+            Directory.CreateDirectory(dir);
+            string doc=Path.Combine(dir,"a.html");
+            File.WriteAllText(doc,"<p>첫째 문장. 둘째 문장은 여기에.</p>",new UTF8Encoding(false));
+            File.WriteAllText(Path.Combine(Reader.HistoryFolder,"settings.json"),"{}",new UTF8Encoding(false));
+            var sent=new System.Collections.Generic.List<string>();
+            var replies=new System.Collections.Generic.Queue<string>();
+            Reader.LocalOverride=body=>{
+                sent.Add(body);
+                if(body=="/api/tags") return "{\"models\":[{\"name\":\"qwen3:4b\"},{\"name\":\"gemma3:1b\"}]}";
+                if(body.Contains("\"gemma3:1b\"") && body.Contains("\"tools\"")) throw new IOException("Ollama HTTP 400 · registry.ollama.ai/library/gemma3:1b does not support tools");
+                return replies.Count>0 ? replies.Dequeue() : "{\"message\":{\"role\":\"assistant\",\"content\":\"<think>생각</think>로컬 답\"},\"done\":true}";
+            };
+            try {
+                Require(Reader.StaysOnPc(Reader.LocalProvider),"기본 주소는 이 PC");
+                var window=TestReader(doc); window.Show();
+                try {
+                    WaitFor(window,()=>window.Title=="a.html · Urtzi");
+                    window.ToggleChat(true);
+                    window.ChatProvider.SelectedIndex=3;
+                    WaitFor(window,()=>window.ChatModel.Text=="gemma3:1b");
+                    Require(window.ChatModel.ContextMenu!=null && window.ChatModel.ContextMenu.Items.Count==2,"설치된 모델 목록");
+                    // a model without tools: asked again without them
+                    window.ChatInput.Text="안녕"; window.SendChat();
+                    WaitFor(window,()=>window.ChatTurns.Count==2);
+                    Require(window.ChatTurns[1].text=="로컬 답","생각 부분을 빼고 답만");
+                    var json=new JavaScriptSerializer();
+                    var last=(System.Collections.Generic.Dictionary<string,object>)json.DeserializeObject(sent[sent.Count-1]);
+                    Require(!last.ContainsKey("tools") && Object.Equals(last["stream"],false) && Convert.ToInt32(((System.Collections.Generic.Dictionary<string,object>)last["options"])["num_ctx"])==Reader.LocalContext,"도구 없는 모델: 도구 없이 다시");
+                    // tools: a call, the result back as role "tool", then the answer
+                    window.ChatModel.Text="qwen3:4b";
+                    replies.Enqueue("{\"message\":{\"role\":\"assistant\",\"content\":\"\",\"tool_calls\":[{\"function\":{\"name\":\"find_in_open_document\",\"arguments\":{\"query\":\"둘째\"}}}]}}");
+                    replies.Enqueue("{\"message\":{\"role\":\"assistant\",\"content\":\"둘째는 〔7-9〕에 있습니다\"}}");
+                    int before=sent.Count;
+                    window.ChatInput.Text="둘째가 어디 있어?"; window.SendChat();
+                    WaitFor(window,()=>window.ChatTurns.Count==4);
+                    Require(sent.Count==before+2 && sent[before].Contains("\"tools\"") && sent[before+1].Contains("\"role\":\"tool\"") && sent[before+1].Contains("\"start\":7"),"Ollama 도구 호출과 결과");
+                    Require(window.ChatTurns[3].text=="둘째는 〔7-9〕에 있습니다" && Reader.LoadSettings().localModel=="qwen3:4b" && Reader.LoadSettings().chatProvider==Reader.LocalProvider,"Ollama 답과 모델 기억");
+                    // another computer's address is not "this PC"
+                    var s=Reader.LoadSettings(); s.localUrl="http://192.168.0.7:11434"; Reader.SaveSettings(s);
+                    Require(!Reader.StaysOnPc(Reader.LocalProvider),"다른 컴퓨터 주소는 민감 문서를 물음");
+                } finally { window.Close(); }
+            } finally {
+                Reader.LocalOverride=null;
+                File.WriteAllText(Path.Combine(Reader.HistoryFolder,"settings.json"),"{}",new UTF8Encoding(false));
+                Directory.Delete(dir,true);
+            }
+        }
         // TXT editing: encodings and line ends survive a save; the editor and reading view agree.
         sealed class FakeReminders : IReminderSink {
             public readonly System.Collections.Generic.List<string> Shown=new System.Collections.Generic.List<string>();
@@ -1171,6 +1226,12 @@ namespace Urtzi {
                 Require(window.HasAiSummary && window.SideCards.Count(k=>k.kind=="section" && k.by=="ai")==2,"AI 요약 카드");
                 var history=window.SideCards.First(k=>k.kind=="section" && k.title=="역사");
                 Require(history.lines.Length==1,"근거가 없는 문장은 버림");
+                // scrolled into 사회: the 역사 card above is not left cut off under the pane's top
+                window.TextView.ScrollToOffset(at);
+                Func<System.Collections.Generic.IEnumerable<SideCard>> visible=()=>window.SideCards.Where(k=>k.ui!=null && k.ui.Visibility==System.Windows.Visibility.Visible);
+                WaitFor(window,()=>visible().Any());
+                // whole at the top, unless the next card is pushing it out (then the two touch)
+                Require(visible().All(k=>k.shownTop>=0 || visible().Any(j=>Math.Abs(j.shownTop-(k.shownTop+k.ui.DesiredSize.Height+8))<1)),"AI 칸: 위로 지나간 카드가 잘리지 않음");
                 window.AskSection(history);
                 Require(window.ChatPendingCount==1 && window.ChatOpen,"이 장에 묻기: 장을 붙여 대화창 열기");
                 window.ToggleChat(false);
@@ -1188,6 +1249,14 @@ namespace Urtzi {
                 window.SetPinned(file,true);
                 Require(window.DocsList.Children[0] is System.Windows.Controls.TextBlock && ((System.Windows.Controls.TextBlock)window.DocsList.Children[0]).Text=="고정됨" && listed(),"맨 위에 고정");
                 window.SetPinned(file,false);
+                // opened from the list, the list stays; Ctrl+Shift+O goes to 목차 and back
+                var row=window.DocsList.Children.OfType<System.Windows.Controls.Button>().First(b=>b.Content is System.Windows.Controls.TextBlock && ((System.Windows.Controls.TextBlock)b.Content).Text==title);
+                row.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                WaitFor(window,()=>window.Panes!=null);
+                Require(window.LeftTab=="docs" && listed(),"목록에서 연 문서: 목록 그대로");
+                window.ToggleDocsOutline(); Require(window.LeftTab=="outline","Ctrl+Shift+O: 목차로");
+                window.ToggleDocsOutline(); Require(window.LeftTab=="docs" && listed(),"Ctrl+Shift+O: 목록으로");
+                window.ShowStart();
                 // 모음 and list names: a collection holds the file (out of the dated list), a list name shows instead
                 Func<string,bool> shows=(text)=>{
                     Func<System.Windows.DependencyObject,bool> walk=null;

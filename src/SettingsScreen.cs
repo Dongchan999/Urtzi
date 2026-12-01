@@ -15,6 +15,8 @@ namespace Urtzi {
     // Stored on this PC next to the reading history.
     public sealed class UrtziSettingsData {
         public string documents, memory, openaiModel, anthropicModel, geminiModel, chatProvider;
+        // Ollama on this PC (src/LocalAi.cs): its address (empty: http://localhost:11434) and model.
+        public string localUrl, localModel;
         // Reminders: "windows" (Windows notifications, also when Urtzi is closed), "app" (only while Urtzi runs), null (not asked yet).
         public string notify;
         // A font file the person chose (FontChoice.cs) and its face in a collection; null = Windows' fonts.
@@ -136,7 +138,7 @@ namespace Urtzi {
                 {"serverReady",File.Exists(McpExecutable)},
                 {"claude",claude},
                 {"rules",RulesSummary(s)},
-                {"key",KeySummary()},{"geminiKey",File.Exists(ProviderKey("Gemini"))},{"openaiKey",File.Exists(ProviderKey("OpenAI"))},{"anthropicKey",File.Exists(ProviderKey("Anthropic"))},
+                {"key",KeySummary()},{"geminiKey",File.Exists(ProviderKey("Gemini"))},{"openaiKey",File.Exists(ProviderKey("OpenAI"))},{"anthropicKey",File.Exists(ProviderKey("Anthropic"))},{"localUrl",LocalUrl(s)},{"localOnPc",OnThisPc(LocalUrl(s))},
                 {"board",new Dictionary<string,object>{{"exists",s.memory!=null && File.Exists(Path.Combine(s.memory,"log.jsonl"))}}}};
             return new JavaScriptSerializer().Serialize(data);
         }
@@ -390,6 +392,19 @@ namespace Urtzi {
                         SaveSettings(s); ResetReminderSink(); SyncReminders(true);
                         status.Text=s.notify=="windows" ? "Windows 알림을 씁니다." : "Urtzi가 켜져 있을 때만 알립니다.";
                         break;
+                    }
+                    case "local-url": {
+                        string url=AskText("Ollama 주소","Ollama가 듣는 주소입니다. 이 PC면 "+DefaultLocalUrl+" 그대로 두세요. 다른 컴퓨터의 주소로 바꾸면 문서가 그 컴퓨터로 가므로, 민감한 문서는 보내기 전에 묻습니다.",LocalUrl(s));
+                        if(url==null) return;
+                        string ok=CheckLocalUrl(url);
+                        if(ok==null) { status.Text="주소 형식을 확인하세요 (예: "+DefaultLocalUrl+")."; return; }
+                        s.localUrl=ok==DefaultLocalUrl ? null : ok; SaveSettings(s);
+                        status.Text="Ollama 주소: "+ok+(OnThisPc(ok) ? " (이 PC)" : " (다른 컴퓨터 · 민감한 문서는 보내기 전에 묻습니다)");
+                        break;
+                    }
+                    case "local-check": {
+                        CheckLocal();
+                        return;
                     }
                     case "map": {
                         args.TryGetValue("on",out value);

@@ -116,6 +116,7 @@ namespace Urtzi {
                 if(e.Key==Key.L && Keyboard.Modifiers==(ModifierKeys.Control|ModifierKeys.Shift)) {panesWanted=!panesWanted; FitPanes(); e.Handled=true; return;}
                 if(e.Key==Key.F1 && Keyboard.Modifiers==ModifierKeys.None) {ToggleKeys(); e.Handled=true; return;}
                 if(e.Key==Key.M && Keyboard.Modifiers==(ModifierKeys.Control|ModifierKeys.Shift)) {OpenMap(); e.Handled=true; return;}
+                if(e.Key==Key.O && Keyboard.Modifiers==(ModifierKeys.Control|ModifierKeys.Shift)) {ToggleDocsOutline(); e.Handled=true; return;}
                 // Typing in the chat box: reader shortcuts (Ctrl+A, arrows, Alt+←) stay out of the way.
                 if(ChatFocused) return;
                 if(HistoryKey(e)) return;

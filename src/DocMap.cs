@@ -38,29 +38,38 @@ namespace Urtzi {
             foreach(var edge in PaneList(map,"edges").OfType<Dictionary<string,object>>()) {
                 Dictionary<string,object> a, b;
                 if(!byId.TryGetValue(PaneText(edge,"from"),out a) || !byId.TryGetValue(PaneText(edge,"to"),out b)) continue;
-                string kind=PaneText(edge,"kind");
-                if(PaneNum(a,"x")>PaneNum(b,"x")) { var t=a; a=b; b=t; }
-                double headA=kind=="next" ? Math.Min(PaneNum(a,"h"),44)/2 : PaneNum(a,"h")/2, headB=kind=="next" ? Math.Min(PaneNum(b,"h"),44)/2 : PaneNum(b,"h")/2;
-                var p1=new Point(PaneNum(a,"x")+PaneNum(a,"w"),PaneNum(a,"y")+headA);
-                var p2=new Point(PaneNum(b,"x"),PaneNum(b,"y")+headB);
-                var figure=new PathFigure {StartPoint=p1};
-                figure.Segments.Add(new BezierSegment(new Point(p1.X+50,p1.Y),new Point(p2.X-50,p2.Y),p2,true));
+                string kind=PaneText(edge,"kind"), label=PaneText(edge,"label");
+                // the engine routes each line around the boxes (through the gutters between columns
+                // and the gaps between boxes) and gives its label a free place in a gutter
+                var pts=PaneList(edge,"points").OfType<object[]>().Select(p=>new Point(Convert.ToDouble(p[0],CultureInfo.InvariantCulture),Convert.ToDouble(p[1],CultureInfo.InvariantCulture))).ToList();
+                if(pts.Count<2) continue;
+                var figure=new PathFigure {StartPoint=pts[0]};
+                for(int i=1;i<pts.Count;i++) figure.Segments.Add(new LineSegment(pts[i],true));
                 var geometry=new PathGeometry(); geometry.Figures.Add(figure);
-                var line=new System.Windows.Shapes.Path {Data=geometry,StrokeThickness=kind=="next" ? 2.2 : 1.6,
+                string tip=kind=="same" ? "같은 숫자 "+label.TrimStart('=',' ')+" · 누르면 첫 자리가 선택됩니다." : kind=="related" ? "두 장이 함께 쓰는 낱말: "+label : "장 순서";
+                var line=new System.Windows.Shapes.Path {Data=geometry,StrokeThickness=kind=="next" ? 2.2 : 1.6,StrokeLineJoin=PenLineJoin.Round,
                     Stroke=Hex(kind=="next" ? "#204b4a" : kind=="same" ? "#b5832a" : "#8aa6a0")};
                 if(kind=="related") line.StrokeDashArray=new DoubleCollection(new[]{4.0,3.0});
                 canvas.Children.Add(line);
+                // a wider, invisible copy to point at: the line's tooltip (its full label)
+                var hit=new System.Windows.Shapes.Path {Data=geometry,StrokeThickness=9,Stroke=Brushes.Transparent,ToolTip=tip};
+                canvas.Children.Add(hit);
+                var place=edge.ContainsKey("a") ? edge["a"] as Dictionary<string,object> : null;
+                if(place!=null) {
+                    int s=PaneInt(place,"start"), e=PaneInt(place,"end");
+                    hit.Cursor=Cursors.Hand;
+                    hit.MouseLeftButtonUp+=delegate { view.ShowRange(s,e,null); Activate(); };
+                }
                 if(kind=="next") {
+                    var p2=pts[pts.Count-1];
                     var arrow=new System.Windows.Shapes.Polygon {Fill=Hex("#204b4a"),Points=new PointCollection(new[]{p2,new Point(p2.X-9,p2.Y-5),new Point(p2.X-9,p2.Y+5)})};
                     canvas.Children.Add(arrow);
                 }
-                string label=PaneText(edge,"label");
-                if(label.Length>0) {
-                    var tag=new TextBlock {Text=label,FontSize=11,Foreground=Hex(kind=="same" ? "#7a5514" : "#4c6a63"),Background=Hex("#f7f6f1"),Padding=new Thickness(3,0,3,0),
-                        ToolTip=kind=="same" ? "같은 숫자가 두 곳에 있습니다. 누르면 첫 자리가 선택됩니다." : "두 장이 함께 쓰는 낱말"};
-                    var mid=new Point((p1.X+p2.X)/2,(p1.Y+p2.Y)/2);
-                    Canvas.SetLeft(tag,mid.X-30); Canvas.SetTop(tag,mid.Y-9);
-                    var place=edge.ContainsKey("a") ? edge["a"] as Dictionary<string,object> : null;
+                var spot=edge.ContainsKey("tag") ? edge["tag"] as Dictionary<string,object> : null;
+                if(spot!=null) {
+                    var tag=new TextBlock {Text=PaneText(spot,"text"),FontSize=11,Foreground=Hex(kind=="same" ? "#7a5514" : "#4c6a63"),Background=Hex("#f7f6f1"),
+                        Padding=new Thickness(4,1,4,1),Width=PaneNum(spot,"w"),TextTrimming=TextTrimming.CharacterEllipsis,ToolTip=tip};
+                    Canvas.SetLeft(tag,PaneNum(spot,"x")); Canvas.SetTop(tag,PaneNum(spot,"y"));
                     if(place!=null) {
                         int s=PaneInt(place,"start"), e=PaneInt(place,"end");
                         tag.Cursor=Cursors.Hand;
@@ -96,7 +105,7 @@ namespace Urtzi {
                 scale.ScaleX=scale.ScaleY=next; e.Handled=true;
             };
             var legend=new TextBlock {TextWrapping=TextWrapping.Wrap,FontSize=12,Foreground=Hex("#4c5a55"),Margin=new Thickness(12,8,12,8),
-                Text="실험 기능 · 장(굵은 테두리)마다 한 열, 그 아래에 작은 장. 진한 화살표: 장 순서 · 점선: 같은 낱말을 쓰는 장 · 노란 선: 같은 숫자가 나오는 곳(눌러서 확인). "+
+                Text="실험 기능 · 장(굵은 테두리)마다 한 열, 그 아래에 작은 장. 진한 화살표: 장 순서 · 점선: 같은 낱말을 쓰는 장 · 노란 선: 같은 날짜·숫자가 나오는 곳(눌러서 확인). 선은 상자 사이로 지나가고, 이름이 안 보이는 선은 마우스를 올리면 나옵니다. "+
                     (PaneText(map,"by")=="ai" ? "상자의 글은 AI 요약의 첫 줄입니다." : "상자의 글은 이 PC가 고른 문장입니다(AI 요약을 만들면 그 첫 줄로 바뀝니다).")+" Ctrl+휠로 확대·축소."};
             var dock=new DockPanel();
             DockPanel.SetDock(legend,Dock.Top); dock.Children.Add(legend); dock.Children.Add(scroll);

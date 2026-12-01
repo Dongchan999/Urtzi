@@ -90,3 +90,10 @@ console.log('PASS settings page states, links, escaping, lease times, bridge lay
   assert(S.html({}).includes('urtzi:map?on=0'), 'on by default');
   console.log('PASS settings: experimental document map toggle');
 }
+{
+  // Ollama: no key, an address; "이 PC" unless the address is another computer
+  const here = S.html({ claude: {} }), there = S.html({ claude: {}, localUrl: 'http://192.168.0.7:11434', localOnPc: false });
+  assert(here.includes('urtzi:local-url') && here.includes('urtzi:local-check') && here.includes('http://localhost:11434 — 이 PC'));
+  assert(there.includes('http://192.168.0.7:11434 — 다른 컴퓨터'));
+  console.log('PASS settings: Ollama address and check');
+}

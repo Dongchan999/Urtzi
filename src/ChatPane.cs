@@ -56,6 +56,7 @@ namespace Urtzi {
         internal static string ChatKeyOverride;
 
         internal ComboBox ChatProvider {get{return chatProvider;}}
+        internal TextBox ChatModel {get{return chatModel;}}
         internal int ChatPendingCount {get{return chatAttach.Count;}}
         internal bool ChatOpen {get{return chatPane!=null && chatPane.Visibility==Visibility.Visible;}}
         internal List<ChatTurn> ChatTurns {get{return chat;}}
@@ -82,10 +83,14 @@ namespace Urtzi {
 
             var prefs=LoadSettings();
             var pick=new DockPanel {Margin=new Thickness(10,0,10,6)};
-            chatProvider=new ComboBox {ItemsSource=new[]{"OpenAI","Anthropic","Gemini"},Width=100,Margin=new Thickness(0,0,6,0)};
-            chatProvider.SelectedIndex=prefs.chatProvider=="Anthropic" ? 1 : prefs.chatProvider=="Gemini" ? 2 : 0;
+            chatProvider=new ComboBox {ItemsSource=new[]{"OpenAI","Anthropic","Gemini",LocalProvider},Width=100,Margin=new Thickness(0,0,6,0),
+                ToolTip="Ollama: 이 PC에서 돌리는 AI (키 없음, 설정에서 주소)"};
+            chatProvider.SelectedIndex=prefs.chatProvider=="Anthropic" ? 1 : prefs.chatProvider=="Gemini" ? 2 : prefs.chatProvider==LocalProvider ? 3 : 0;
             chatModel=new TextBox {Text=ModelFor((string)chatProvider.SelectedItem,prefs),ToolTip="모델 ID",VerticalContentAlignment=VerticalAlignment.Center};
-            chatProvider.SelectionChanged+=delegate { chatSensitiveOk.Clear(); chatModel.Text=ModelFor((string)chatProvider.SelectedItem,LoadSettings()); };
+            chatProvider.SelectionChanged+=delegate {
+                chatSensitiveOk.Clear(); chatModel.Text=ModelFor((string)chatProvider.SelectedItem,LoadSettings());
+                if(IsLocal((string)chatProvider.SelectedItem)) FillLocalModels(); else chatModel.ToolTip="모델 ID";
+            };
             DockPanel.SetDock(chatProvider,Dock.Left); pick.Children.Add(chatProvider); pick.Children.Add(chatModel);
             DockPanel.SetDock(pick,Dock.Top); chatPane.Children.Add(pick);
 
@@ -117,6 +122,7 @@ namespace Urtzi {
             ShowPending();
         }
         static string ModelFor(string provider,UrtziSettingsData s) {
+            if(IsLocal(provider)) return s.localModel ?? "";
             if(provider=="Anthropic") return String.IsNullOrEmpty(s.anthropicModel) ? "claude-sonnet-5-5" : s.anthropicModel;
             if(provider=="Gemini") return String.IsNullOrEmpty(s.geminiModel) ? "gemini-flash-latest" : s.geminiModel;
             return String.IsNullOrEmpty(s.openaiModel) ? "gpt-4.1-mini" : s.openaiModel;
@@ -219,7 +225,7 @@ namespace Urtzi {
             if(text.Length==0 || chatCancel!=null) return;
             string provider=(string)chatProvider.SelectedItem, model=chatModel.Text.Trim();
             if(model.Length==0) { Note("모델 ID를 입력하세요."); return; }
-            string key=ChatKeyOverride;
+            string key=ChatKeyOverride ?? (IsLocal(provider) ? "" : null);
             if(key==null) {
                 if(!File.Exists(ProviderKey(provider))) { Note(provider+" 키가 없습니다. 위쪽 막대의 \"설정\"에서 키를 넣으세요."); return; }
                 try { key=ReadSecret(ProviderKey(provider)); } catch(Exception e) { Note("키를 읽지 못했습니다: "+e.Message); return; }
@@ -233,7 +239,7 @@ namespace Urtzi {
                     Note("첨부 전송 중단 · "+Path.GetFileName(file)+" · "+(reason ?? "차단 등급입니다. 첨부를 비우거나 새 대화를 시작하세요.")); return;
                 }
                 if(grade=="sensitive") {
-                    if(!Ask("민감 첨부를 "+provider+"에 전송할까요?\n"+Path.GetFileName(file))) return;
+                    if(!StaysOnPc(provider) && !Ask("민감 첨부를 "+provider+"에 전송할까요?\n"+Path.GetFileName(file))) return;
                     chatSawSensitive=true;
                 }
             }
@@ -241,7 +247,7 @@ namespace Urtzi {
             Bubble(text,true,turn.attachments.Count>0 ? "첨부: "+String.Join(", ",turn.attachments.Select(a=>a.name)) : null);
             chatInput.Clear(); chatAttach.Clear(); ShowPending();
             var saved=LoadSettings(); saved.chatProvider=provider;
-            if(provider=="OpenAI") saved.openaiModel=model; else if(provider=="Gemini") saved.geminiModel=model; else saved.anthropicModel=model;
+            if(provider=="OpenAI") saved.openaiModel=model; else if(provider=="Gemini") saved.geminiModel=model; else if(IsLocal(provider)) saved.localModel=model; else saved.anthropicModel=model;
             try { SaveSettings(saved); } catch(Exception) {}
             int generation=chatGeneration;
             string openFile=OpenFileOrNull();

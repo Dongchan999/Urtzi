@@ -12,16 +12,19 @@
 // summary: an AI summary (side-panes.js readSummary) whose first line replaces the local one.
 (function (root) {
   'use strict';
-  var W = 230, GAP_X = 80, GAP_Y = 16, PAD = 10, TITLE = 14, BODY = 12.5, LINE = 1.45;
+  var W = 230, GAP_X = 120, GAP_Y = 16, PAD = 10, TITLE = 14, BODY = 12.5, LINE = 1.45;
   var MAX_COLUMNS = 14, MAX_ROWS = 7, MAX_RELATED = 2, MAX_SAME = 2;
   // Sections that are a page's furniture rather than its content: left off the map.
   var FURNITURE = /^(목차|차례|같이 보기|관련 항목|각주|주석|참고 문헌|참고 자료|외부 링크|출처|내용|contents|see also|references|notes|footnotes|bibliography|further reading|external links|navigation menu)$/i;
-  // A figure worth a line when it appears twice: a full date, or a figure with at least five
-  // characters that is not a bare year ("1960년") or month.
+  // A figure worth a line when it appears twice: a full date (with its year: "7월 17일" of two
+  // different years is not the same day), or a figure with at least five characters that is not
+  // part of a date ("1960년", "3월 1일").
+  var FULL_DATE = /\d{4}년\d{1,2}월\d{1,2}일|\d{4}[-.\/]\d{1,2}[-.\/]\d{1,2}/;
   function distinctive(f) {
     var t = String(f.text).replace(/\s+/g, '');
-    if (f.kind === 'date') return /\d{4}년\d{1,2}월\d{1,2}일|\d{4}[-.\/]\d{1,2}[-.\/]\d{1,2}/.test(t);
-    return t.length >= 5 && !/^\d{1,4}(년|월|일)$/.test(t);
+    if (FULL_DATE.test(t)) return true;
+    if (f.kind === 'date' || /\d(년|월|일)/.test(t)) return false;
+    return t.length >= 5;
   }
 
   function estimate(text, size) {
@@ -170,8 +173,105 @@
       });
     });
 
-    return { schema: 'urtzi.map/1', width: PAD * 2 + columns.length * (W + GAP_X) - GAP_X, height: height + PAD, nodes: nodes, edges: edges,
+    var reach = route(nodes, edges, columns.length, measure);
+    return { schema: 'urtzi.map/1', width: Math.max(PAD * 2 + columns.length * (W + GAP_X) - GAP_X, reach.right + PAD), height: Math.max(height, reach.bottom) + PAD, nodes: nodes, edges: edges,
       columns: columns.length, by: opts.summary ? 'ai' : 'local' };
+  }
+
+  // Lines go around the boxes, never under them: out of a box's right side into the gutter (the
+  // space between two columns), up or down the gutter, across each column in between through a
+  // gap between its boxes, and into the other box's left side. Each line has its own lane in a
+  // gutter and its own place on a box's side. A line's label sits in its first gutter, where no
+  // box is, and is left off (kept for the tooltip) when that gutter has no free place for it.
+  var TAG = 11, TAG_H = 16;
+  function route(nodes, edges, columnCount, measure) {
+    var byId = {}, inColumn = [];
+    nodes.forEach(function (n) { byId[n.id] = n; (inColumn[n.col] = inColumn[n.col] || []).push(n); });
+    inColumn.forEach(function (list) { if (list) list.sort(function (a, b) { return a.y - b.y; }); });
+    var colX = function (c) { return PAD + c * (W + GAP_X); };
+    var bottom = 0, right = 0;
+    // places on a box's sides: the order lines keep the head's middle-top, others share the rest
+    var ports = {};
+    edges.forEach(function (e) {
+      if (e.kind === 'next') return;
+      var a = byId[e.from], b = byId[e.to];
+      if (a.x > b.x) { var t = e.from; e.from = e.to; e.to = t; }
+      // two sections of one chapter (the same figure): out of the right side and back into it
+      [[e.from, 'r'], [e.to, a.col === b.col ? 'r' : 'l']].forEach(function (k) { var key = k[0] + k[1]; ports[key] = (ports[key] || 0) + 1; });
+    });
+    var used = {};
+    var port = function (n, side) {
+      var key = n.id + side, k = used[key] = (used[key] || 0) + 1, m = ports[key];
+      var from = n.head ? n.y + 30 : n.y + 8, to = n.y + n.h - 8;
+      if (to <= from) return Math.round((n.y + n.h / 2));
+      return Math.round(from + (to - from) * k / (m + 1));
+    };
+    // the gaps a line can cross a column through: between two boxes, or below the last one
+    var gaps = function (c) {
+      var list = inColumn[c] || [], out = [];
+      for (var i = 0; i + 1 < list.length; i++) out.push((list[i].y + list[i].h + list[i + 1].y) / 2);
+      var last = list[list.length - 1];
+      out.push(last ? last.y + last.h + GAP_Y : PAD);
+      return out;
+    };
+    var lanes = {}, crossings = {}, tags = {};
+    var SHIFT = [0, -4, 4, -6, 6];
+    var lane = function (g) { var k = lanes[g] = (lanes[g] || 0) + 1; return colX(g) + W + 12 + ((k - 1) % 8) * 9; };
+    edges.forEach(function (e) {
+      var a = byId[e.from], b = byId[e.to];
+      if (e.kind === 'next') {
+        var y = a.y + Math.min(a.h, 44) / 2;
+        e.points = [[a.x + a.w, y], [b.x, y]];
+        return;
+      }
+      var y0 = port(a, 'r'), y1 = port(b, a.col === b.col ? 'r' : 'l');
+      var pts = [[a.x + a.w, y0]], y = y0, first = null;
+      if (a.col === b.col) {
+        var xs = lane(a.col);
+        pts.push([xs, y0]); pts.push([xs, y1]); pts.push([b.x + b.w, y1]);
+        first = { x: xs, g: a.col, y0: y0, y1: y1 };
+        right = Math.max(right, xs + 6);
+      }
+      for (var c = a.col; c < b.col; c++) {
+        var x = lane(c);
+        var want = c + 1 === b.col ? y1 : null;
+        if (want === null) {
+          // the gap in the next column closest to where the line is and where it is going
+          var best = null, cost = Infinity, options = gaps(c + 1);
+          options.forEach(function (g, gi) {
+            var d = Math.abs(g - y) + Math.abs(g - y1);
+            if (d < cost) { cost = d; best = gi; }
+          });
+          var ck = (c + 1) + ':' + best, used2 = crossings[ck] = (crossings[ck] || 0) + 1;
+          want = Math.round(options[best] + SHIFT[(used2 - 1) % SHIFT.length]);
+        }
+        pts.push([x, y]); pts.push([x, want]);
+        if (first === null) first = { x: x, g: c, y0: y, y1: want };
+        y = want;
+        bottom = Math.max(bottom, y);
+      }
+      if (a.col !== b.col) pts.push([b.x, y1]);
+      e.points = pts;
+      // the label, in the first gutter, centred on the line's run there
+      if (!e.label) return;
+      var gx = colX(first.g) + W + 4, gw = GAP_X - 8, text = e.label;
+      // too wide for the gutter: fewer shared words first, then a shorter word
+      while (text.indexOf(' · ') > 0 && measure(text, TAG) + 8 > gw) text = text.slice(0, text.lastIndexOf(' · '));
+      while (text.length > 1 && measure(text, TAG) + 8 > gw) text = text.slice(0, -2) + '…';
+      var w = Math.ceil(Math.min(gw, measure(text, TAG) + 8));
+      var mid = (first.y0 + first.y1) / 2 - TAG_H / 2, placed = null, taken = tags[first.g] = tags[first.g] || [];
+      for (var tryN = 0; tryN < 9 && placed === null; tryN++) {
+        var ty = Math.round(mid + (tryN % 2 ? 1 : -1) * Math.ceil(tryN / 2) * (TAG_H + 2));
+        if (ty < 0) continue;
+        if (!taken.some(function (r) { return ty < r + TAG_H + 2 && r < ty + TAG_H + 2; })) placed = ty;
+      }
+      if (placed === null) return;
+      taken.push(placed);
+      e.tag = { x: Math.round(gx + (gw - w) / 2), y: placed, w: w, text: text };
+      bottom = Math.max(bottom, placed + TAG_H);
+      right = Math.max(right, e.tag.x + e.tag.w);
+    });
+    return { bottom: Math.ceil(bottom), right: Math.ceil(right) };
   }
 
   var api = { build: build, wrap: wrap };

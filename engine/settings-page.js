@@ -180,6 +180,10 @@
         (key.saved ? ' · ' + a('assign-key',args,'기존 키 지정') : '') + '</p>');
     });
     if (key.saved) out.push('<p>' + esc(key.provider) + ' 키 저장됨 ' + esc(key.hint) + ' · ' + a('api-key-clear',{},'기존 키 지우기') + '</p>');
+    // Ollama: no key; the address decides whether the document leaves this PC.
+    out.push('<p>Ollama (내 PC의 AI) · ' + esc(d.localUrl || 'http://localhost:11434') + (d.localOnPc === false ? ' — 다른 컴퓨터' : ' — 이 PC') +
+      ' · ' + a('local-url', {}, '주소 바꾸기') + ' · ' + a('local-check', {}, '연결 확인') + '</p>');
+    out.push('<p class="note">키 없이 이 PC에서 돌립니다. 주소가 이 PC이면 문서가 밖으로 나가지 않아 민감한 문서도 묻지 않고 보냅니다(차단한 문서는 여전히 보내지 않습니다). 작은 모델은 느리고 틀리기 쉽습니다. 요약의 문장은 문서에서 근거를 찾은 것만 남습니다.</p>');
     out.push('</section>');
 
     out.push('<p class="note">Urtzi ' + esc(d.version || '') + '　·　설정은 이 PC에만 저장됩니다.</p>');
