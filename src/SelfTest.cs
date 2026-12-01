@@ -62,7 +62,7 @@ namespace Urtzi {
                 VerifyWrap(view,engine,fonts);
                 VerifyCenteredReading(view,engine);
                 VerifyVector(view,engine);
-                VerifyHtmlTable(view,engine);
+                VerifyHtmlTable(view,engine,output);
                 SizeView(view,800,420); view.Open(html);
                 Require(expected==engine.Plain,"문서 순서와 엔티티");
                 Frame a=engine.Layout(800),b=engine.Layout(320),c=engine.Layout(800);
@@ -231,7 +231,7 @@ namespace Urtzi {
                 view.Stop();
             }
         }
-        static void VerifyHtmlTable(DocumentView view,Engine engine) {
+        static void VerifyHtmlTable(DocumentView view,Engine engine,string output) {
             var name=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"examples","chart-table.html");
             SizeView(view,620,600);view.Open(File.ReadAllText(name));view.RemeasureNow();
             Require(engine.Plain.Contains("4월\t12\t17"),"HTML 셀 복사 순서");
@@ -239,15 +239,34 @@ namespace Urtzi {
             using(var window=new System.Windows.Interop.HwndSource(settings)){
                 var container=new System.Windows.Controls.Grid();container.Children.Add(view);window.RootVisual=container;
                 var reader=(ReaderPeer)System.Windows.Automation.Peers.UIElementAutomationPeer.CreatePeerForElement(view);
-                var tables=reader.GetChildren();
-                Require(tables!=null && tables.Count>0,"UIA table: no tables (engine "+engine.Tables().Length+")");
-                var peer=(GridPeer)tables[0];var cells=peer.GetChildren();
-                // every value, so a failure on another PC says which part differs
-                string seen="tables="+tables.Count+" rows="+peer.RowCount+" cols="+peer.ColumnCount+" colHeaders="+peer.GetColumnHeaders().Length+
-                    " rowHeaders="+peer.GetRowHeaders().Length+" item(4,2)="+(peer.RowCount>4 && peer.ColumnCount>2 ? (peer.GetItem(4,2)!=null).ToString() : "out of range")+" cells="+(cells==null ? -1 : cells.Count)+
-                    " last="+(cells==null || cells.Count==0 ? "-" : cells.Last().GetName())+" engineTables="+engine.Tables().Length;
-                Require(peer.RowCount==5 && peer.ColumnCount==3 && peer.GetColumnHeaders().Length==3 &&
-                    peer.GetRowHeaders().Length==4 && peer.GetItem(4,2)!=null && cells.Count>0 && cells.Last().GetName()=="17","UIA table: "+seen);
+                var report=new StringBuilder("UIA table · expected / actual");
+                bool passed=true;
+                Action<string,string,Func<string>> check=(field,expected,read)=>{
+                    string actual;
+                    try { actual=read() ?? "<null>"; }
+                    catch(Exception ex) { actual=ex.GetType().Name+" ("+ex.Message+")"; }
+                    bool ok=actual==expected;
+                    if(!ok) passed=false;
+                    report.AppendLine().Append(ok ? "OK   " : "FAIL ").Append(field).Append("   ").Append(expected).Append(" / ").Append(actual);
+                };
+                var children=reader.GetChildren();
+                var peer=children==null ? null : children.FirstOrDefault() as GridPeer;
+                if(peer==null) {
+                    check("first table peer","GridPeer",()=>children==null || children.Count==0 ? "<missing>" : children[0].GetType().Name);
+                } else {
+                    var cells=peer.GetChildren();
+                    check("rows","5",()=>peer.RowCount.ToString());
+                    check("columns","3",()=>peer.ColumnCount.ToString());
+                    check("column headers","3",()=>peer.GetColumnHeaders().Length.ToString());
+                    check("row headers","4",()=>peer.GetRowHeaders().Length.ToString());
+                    check("cell (4,2) among the cells","present",()=>cells.OfType<CellPeer>().Any(c=>4>=c.Row && 4<c.Row+c.RowSpan && 2>=c.Column && 2<c.Column+c.ColumnSpan) ? "present" : "<missing>");
+                    check("GetItem(4,2)","present",()=>peer.GetItem(4,2)==null ? "<null>" : "present");
+                    check("column header providers","3",()=>peer.GetColumnHeaders().Count(x=>x!=null).ToString());
+                    report.AppendLine().Append("info UI Automation clients listening: ").Append(System.Windows.Automation.AutomationInteropProvider.ClientsAreListening);
+                    check("last cell name","17",()=>cells==null || cells.Count==0 ? "<missing>" : cells.Last().GetName());
+                }
+                File.WriteAllText(Path.Combine(output,"uia-table.txt"),report.ToString(),Encoding.UTF8);
+                Require(passed,report.ToString());
                 container.Children.Remove(view);window.RootVisual=null;
             }
             Require(view.FindText("17",false,true) && view.Selected=="17","HTML 차트 원본 검색");
