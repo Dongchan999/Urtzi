@@ -47,6 +47,7 @@ namespace Urtzi {
             System.Threading.SynchronizationContext.SetSynchronizationContext(new System.Windows.Threading.DispatcherSynchronizationContext());
             string output=Path.GetDirectoryName(Path.GetFullPath(log));
             Reader.HistoryFolder=Path.Combine(output,"h"+Guid.NewGuid().ToString("N").Substring(0,6));
+            Reader.NoFit=true;   // tests set their own window sizes
             // Never touch the person's real Documents\Urtzi from a test.
             Reader.DefaultMemoryOverride=Path.Combine(output,"m"+Guid.NewGuid().ToString("N").Substring(0,6));
             // Never show a real notification or make a Start menu shortcut from a test.
@@ -1196,6 +1197,13 @@ namespace Urtzi {
         }
         // Side panes: outline and topics on the left, the AI's column of cards on the right.
         static void VerifyPanes(string output) {
+            // a small screen (16-inch at 150%): the window fits it and opens maximized
+            Reader.NoFit=false; Reader.WorkAreaOverride=new Rect(0,0,1280,690);
+            try {
+                var small=new Reader(null);
+                Require(small.WindowState==WindowState.Maximized && small.Height<=690 && small.Width<=1280,"작은 화면: 화면에 맞춰 최대화");
+                small.Close();
+            } finally { Reader.NoFit=true; Reader.WorkAreaOverride=null; }
             string afterPeriod="First sentence. 〔1-4〕 The next sentence.";
             Require(Reader.CiteSentence(afterPeriod,afterPeriod.IndexOf('〔'))=="First sentence.","citation after sentence punctuation");
             Require(DocumentView.EvidenceStart("cut quote",40,45,"quote")==4,"moved quotation in shortened document");
@@ -1215,6 +1223,12 @@ namespace Urtzi {
                 WaitFor(window,()=>window.Panes!=null && window.LeftPaneShown && window.CardsShown);
                 Require(window.Icon!=null,"창 아이콘(마스코트)");
                 window.ToggleKeys(); Require(window.KeysShown && Reader.Shortcuts.Length>=12,"단축키 목록"); window.ToggleKeys(); Require(!window.KeysShown,"단축키 목록 닫기");
+                // a narrow window: the least used buttons go into "⋯" (단축키 first); wide again, they come back
+                window.Width=760; window.UpdateLayout(); window.FitToolbar();
+                Require(window.Overflowed.Count>0 && window.Overflowed[0].Content.Equals("단축키") && window.MoreButton.Visibility==Visibility.Visible,"좁은 창: 버튼을 ⋯로 "+window.Overflowed.Count);
+                window.ToggleKeys(); Require(window.KeysShown,"⋯ 안의 단축키도 열림"); window.ToggleKeys();
+                window.Width=1700; window.UpdateLayout(); window.FitToolbar();
+                Require(window.Overflowed.Count==0 && window.MoreButton.Visibility!=Visibility.Visible,"넓은 창: 버튼이 돌아옴");
                 Require(window.ShowExamples(false)==9,"예제 메뉴");
                 // F12: outlines, and a click shows the boxes and the line there (no text selected)
                 window.ToggleInspector(); Require(window.InspectorShown,"배치 들여다보기 켜기");

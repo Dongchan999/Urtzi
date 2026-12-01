@@ -93,7 +93,7 @@ namespace Urtzi {
         }
 
         void InitSettings(DockPanel tools) {
-            var button=new Button {Content="설정",ToolTip="AI 연결, 폴더, 권한",Margin=new Thickness(6,6,0,6),Padding=new Thickness(10,2,10,2)};
+            var button=settingsButton=new Button {Content="설정",ToolTip="AI 연결, 폴더, 권한",Margin=new Thickness(6,6,0,6),Padding=new Thickness(10,2,10,2)};
             button.Click+=delegate { GoSettings(); };
             DockPanel.SetDock(button,Dock.Right); tools.Children.Add(button);
         }

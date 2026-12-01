@@ -38,7 +38,7 @@ namespace Urtzi {
             DockPanel.SetDock(examplesButton,Dock.Right); tools.Children.Add(examplesButton);
         }
         internal int ShowExamples(bool open=true) {
-            var menu=new ContextMenu {PlacementTarget=examplesButton,Placement=PlacementMode.Bottom};
+            var menu=new ContextMenu {PlacementTarget=Anchor(examplesButton),Placement=PlacementMode.Bottom};
             try {
                 var list=(object[])new System.Web.Script.Serialization.JavaScriptSerializer().DeserializeObject(engine.Examples());
                 foreach(var e in list.OfType<System.Collections.Generic.Dictionary<string,object>>()) {
@@ -78,6 +78,7 @@ namespace Urtzi {
                 var card=new Border {Child=grid,Background=Hex("#fbfaf6"),BorderBrush=Hex("#9fb3ad"),BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(6)};
                 keysPopup=new Popup {Child=card,StaysOpen=false,PlacementTarget=keysButton,Placement=PlacementMode.Bottom,AllowsTransparency=true};
             }
+            keysPopup.PlacementTarget=Anchor(keysButton);
             keysPopup.IsOpen=!keysPopup.IsOpen;
         }
         // Same height, padding, spacing and type for every button on the top bar.

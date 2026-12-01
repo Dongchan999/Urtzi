@@ -1,6 +1,6 @@
 <img src="assets/mascot.png" width="160" align="right" alt="Urtzi 고양이">
 
-# Urtzi 0.9.2 · Windows Native Preview
+# Urtzi 0.9.3 · Windows Native Preview
 
 원작자: **Dongchan Shin** · 개발 시작: 2026년 11월 25일 · Apache License 2.0 · [English README](README.en.md)
 

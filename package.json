@@ -1,6 +1,6 @@
 {
   "name": "urtzi",
-  "version": "0.9.2",
+  "version": "0.9.3",
   "description": "A deterministic layout engine: the same text, width and font give the same lines everywhere, and every glyph keeps its offset in the source. Command line, layout snapshots for CI, an inspector, an MCP server for AI agents.",
   "license": "Apache-2.0",
   "author": "Dongchan Shin",

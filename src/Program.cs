@@ -25,6 +25,7 @@ namespace Urtzi {
         CancellationTokenSource extracting;
         Task pdfTask;
         readonly Button cancelPdf=new Button { Content="취소",Visibility=Visibility.Collapsed,Margin=new Thickness(4) };
+        Button planButton, askButton, settingsButton;
         public Reader(string path) {
             Title="Urtzi · 문서 읽기"; Width=850; Height=760; MinWidth=290; MinHeight=240;
             // The mascot (the author's cat) as the window icon; Urtzi.exe carries the same icon (build.ps1 /win32icon).
@@ -43,12 +44,12 @@ namespace Urtzi {
             home.Click+=delegate { GoHome(); }; DockPanel.SetDock(home,Dock.Right); tools.Children.Add(home);
             cancelPdf.Click+=delegate { CancelExtraction(); }; DockPanel.SetDock(cancelPdf,Dock.Right); tools.Children.Add(cancelPdf);
             DockPanel.SetDock(encodingButton,Dock.Right); tools.Children.Add(encodingButton);
-            var plan=Tool("일정",delegate {GoPlan();}); plan.ToolTip="일정 · 할 일 · 알림 (Ctrl+Shift+D) · 문서를 연 채 누르면 문서 속 날짜를 찾아 줌"; DockPanel.SetDock(plan,Dock.Right); tools.Children.Add(plan);
+            var plan=planButton=Tool("일정",delegate {GoPlan();}); plan.ToolTip="일정 · 할 일 · 알림 (Ctrl+Shift+D) · 문서를 연 채 누르면 문서 속 날짜를 찾아 줌"; DockPanel.SetDock(plan,Dock.Right); tools.Children.Add(plan);
             var ai=Tool("AI 대화",delegate {ToggleChat();}); ai.ToolTip="AI와 대화 (Ctrl+Shift+A) · 문서나 선택한 글을 붙여 물을 수 있음"; DockPanel.SetDock(ai,Dock.Right); tools.Children.Add(ai);
             InitEditing(tools);
             AddKeysButton(tools);
             InitSettings(tools);
-            var ask=Tool("선택 질문",delegate {AskSelection();}); DockPanel.SetDock(ask,Dock.Right); tools.Children.Add(ask);
+            var ask=askButton=Tool("선택 질문",delegate {AskSelection();}); DockPanel.SetDock(ask,Dock.Right); tools.Children.Add(ask);
             InitGrade(tools);
             var encodings=new ContextMenu();
             foreach(int code in new[]{0,65001,949}) {
@@ -76,7 +77,9 @@ namespace Urtzi {
             InitChat(frame);
             InitPanes(frame,tools);
             InitInspector(frame);
+            InitToolbarOverflow(tools,keysButton,examplesButton,askButton,settingsButton,planButton,panesButton);
             StyleToolbar(tools);
+            FitToScreen();
             DockPanel.SetDock(bar,Dock.Right); frame.Children.Add(bar);
             stage.Children.Add(view);stage.Children.Add(paperScroll);frame.Children.Add(stage);
             view.ScrollChanged=delegate(double y,double max) {
