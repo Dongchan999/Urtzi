@@ -14,6 +14,7 @@ using System.Web.Script.Serialization;
 namespace Urtzi {
     // Urtzi.exe --mcp [--root …] [--memory …]   the AI connection without Node.js
     // Urtzi.exe --mcp --attach-grade            the grade helper (stdin: {file, memory})
+    // Urtzi.exe --mcp --masks                   hidden ranges of the open text (stdin: {file, memory, plain})
     //
     // Runs mcp/desktop.cjs - the same files Urtzi.Mcp.exe ran under Node - on Windows' own
     // JavaScript runtime. mcp/chakra-host.js supplies the small part of Node those files use;

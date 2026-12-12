@@ -11,7 +11,7 @@ node cli/urtzi.js address <파일> --range 시작-끝 | --find 글귀 [--nth N]
 node cli/urtzi.js open <파일>#<urtzi://주소> [--quote 글귀]
 node cli/urtzi.js board  <카드.json> [--width 900] [--explain]
 node cli/urtzi.js memory <폴더> list|propose|accept|reject|edit|forget|check|board   (docs/MEMORY.md)
-node cli/urtzi.js rules <rules.json> init|show|grade|ungrade|check|grant|revoke       (docs/RULES.md)
+node cli/urtzi.js rules <rules.json> init|show|grade|ungrade|check|grant|revoke|mask|masks|unmask   (docs/RULES.md)
 node cli/urtzi.js snapshot <파일이나 폴더...> [--width 360,760] [--font 글꼴.ttf] [--out urtzi.snap.json]   (docs/SNAPSHOT.md)
 node cli/urtzi.js check [urtzi.snap.json] [--update] [--text]   배치가 바뀌면 종료 코드 1
 node cli/urtzi.js --version

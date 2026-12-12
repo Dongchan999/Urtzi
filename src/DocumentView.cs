@@ -379,6 +379,13 @@ namespace Urtzi {
                         else if(c.pattern=="hyphen") pen.DashStyle=DashStyles.Dash;
                         dc.DrawLine(pen,new Point(c.x1,c.y),new Point(c.x2,c.y)); break;
                     case "text":
+                        if(c.offset.HasValue && HiddenRanges!=null) foreach(var h in HiddenRanges) {
+                            int hf=Math.Max(0,h[0]-c.offset.Value), ht=Math.Min(c.text.Length,h[1]-c.offset.Value);
+                            if(ht>hf) {
+                                double left=fonts.Prefix(c,hf),right=fonts.Prefix(c,ht);
+                                dc.DrawRectangle(HiddenFill,null,new Rect(c.x+left,c.y-c.lineHeight/2,Math.Max(0,right-left),c.lineHeight));
+                            }
+                        }
                         if(c.offset.HasValue) {
                             int from=Math.Max(0,Math.Min(anchor,caret)-c.offset.Value);
                             int to=Math.Min(c.text.Length,Math.Max(anchor,caret)-c.offset.Value);
@@ -425,6 +432,11 @@ namespace Urtzi {
         public void Begin(Point p,bool extend) { caret=Hit(p); if(!extend) anchor=caret; InvalidateVisual(); }
         public void Drag(Point p) { caret=Hit(p); InvalidateVisual(); }
         public int SelectionStart {get{return Math.Min(anchor,caret);}}
+        // Ranges the person hid from AI ([start,end] in Plain), shaded under the text; the text
+        // itself stays readable for the person (HiddenRanges.cs).
+        internal List<int[]> HiddenRanges;
+        static readonly Brush HiddenFill=Frozen(new SolidColorBrush(Color.FromArgb(70,120,120,120)));
+        static Brush Frozen(Brush b) { b.Freeze(); return b; }
         public string Selected {
             get { return engine.Plain==null ? "" : engine.Plain.Substring(Math.Min(anchor,caret),Math.Abs(anchor-caret)); }
         }
