@@ -28,8 +28,12 @@ jobs:
         os: [ubuntu-latest, windows-latest, macos-latest]
         node: [18, 22]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      # Check files out byte for byte, as the ZIP has them: Git for Windows turns LF into CRLF
+      # by default, which changes the source hash pinned in tests/cli.cjs.
+      - name: Keep line endings as in the repository
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: ${{ matrix.node }}
       - run: npm test
@@ -39,8 +43,12 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      # Check files out byte for byte, as the ZIP has them: Git for Windows turns LF into CRLF
+      # by default, which changes the source hash pinned in tests/cli.cjs.
+      - name: Keep line endings as in the repository
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
       - name: Build Urtzi.exe
