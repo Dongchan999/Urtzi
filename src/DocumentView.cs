@@ -229,6 +229,20 @@ namespace Urtzi {
             }
             InvalidateVisual(); return true;
         }
+        // In-document links (#id): bring the target near the top, like an outline link.
+        // False when the link points outside this document (the host follows it instead);
+        // found tells whether this document has that id.
+        public bool ShowAnchor(string href,out bool found) {
+            double y=engine.Anchor(href);
+            found=y>=0;
+            if(y<-1.5) return false;
+            if(found && frame!=null) {
+                SetScroll(y-48);
+                frame=engine.Viewport(scroll,ActualHeight); paint=new PaintIndex(frame.commands);
+                InvalidateVisual();
+            }
+            return true;
+        }
         // Bring a source offset to the top of the view (outline links), without selecting.
         public void ScrollToOffset(int index) {
             double y=engine.Locate(index,true);

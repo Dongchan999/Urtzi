@@ -36,7 +36,7 @@ One file, no dependencies, the same bytes in every host. Its sections, in order:
 5. **Block layout.** Margins (with `auto` centring), padding, borders, widths, floats, flex rows (with wrapping), tables, and a reading width that keeps text columns readable.
 6. **Equilibrium layout (`layout:field`).** Cards placed by forces (kin groups, likes, avoids). Solved by an evaluation budget (`solveStep`), never by wall-clock time, so the result does not depend on machine speed.
 7. **Paint.** A display list of plain objects (`text`, `rect`, `line`, `image`, `path`, `arc`, `link`, …). The engine never draws; hosts do.
-8. **Document API.** `loadDocument`, `layoutDocument`, `solveStep`, `paintDocument`, `walkBoxes`, `linkAt` (see `types/index.d.ts`).
+8. **Document API.** `loadDocument`, `layoutDocument`, `solveStep`, `paintDocument`, `walkBoxes`, `linkAt`, `anchorOffset` (see `types/index.d.ts`).
 
 **Determinism.** The same HTML, width, reading width and measure give the same lines, byte for byte. The engine reads no clock, no random numbers and no platform state; everything that varies by machine comes in through `measure`. The repository pins four hashes (geometry, equilibrium, command-line render, line breaks) and the conformance cases (`conformance/`), so a change that moves any line is noticed.
 
