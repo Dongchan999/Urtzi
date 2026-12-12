@@ -209,6 +209,9 @@ namespace Urtzi {
         void CacheImages(List<WordVisual> items) {foreach(var v in items) if(v.bitmap!=null) Images[v.key]=v.bitmap;}
         public void ScrollTable(int table,double x) { Call("scrollTable",Num(table),Num(x)); }
         public double Locate(int index,bool reveal) {double y;Check(JsNumberToDouble(Call("locate",Num(index),Num(reveal ? 1 : 0)),out y));return y;}
+        // In-document link (#id, or a Chrome page's own address with #id): y of the target,
+        // -1 when this document has no such id, -2 when the link points outside it.
+        public double Anchor(string href) {double y;Check(JsNumberToDouble(Call("anchor",JsString(href ?? "")),out y));return y;}
         public Frame Layout(double width) { return json.Deserialize<Frame>(Str(Call("layout",Num(width)))); }
         AccessibleTable[] accessible=new AccessibleTable[0];
         void CaptureTables(bool present){accessible=present?json.Deserialize<AccessibleTable[]>(Str(Call("accessibleTables"))):new AccessibleTable[0];}

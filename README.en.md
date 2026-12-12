@@ -67,7 +67,7 @@ Unzip, run `Test-Urtzi.cmd` (it builds `Urtzi.exe` with the .NET Framework compi
 The full, current list is in Korean in [README.md](README.md#한계와-부족한-점). The main ones:
 
 - **Layout**: no grid, no `position`, no vertical or reversed flex, no `clear`; floats are basic. No vertical writing, no right-to-left scripts. Only some CSS properties and selectors; external stylesheets and web fonts are not loaded.
-- **Web**: scripts never run; forms, video and iframes are left out; `#fragment` links are not followed. The page-sending extension is for Chrome and Edge only — there is no Safari version (no Apple device or budget to build and test one).
+- **Web**: scripts never run; forms, video and iframes are left out; `#fragment` links move within the document (table of contents, footnotes), but Alt+← does not return to the earlier spot in the same document. The page-sending extension is for Chrome and Edge only — there is no Safari version (no Apple device or budget to build and test one).
 - **Formats**: no legacy .hwp/.doc/.xls, encrypted documents or PowerPoint. DOCX and PDF only in the Windows app.
 - **App**: Windows 10/11 only. No screen-reader document tree.
 - **Verification**: one non-major author with Claude; real-world testing on the author's two PCs (a Ryzen AI 9 HX 370 mini PC with 32 GB and an external RTX 5060 Ti, and a low-end Intel N100 mini PC with 16 GB); no professional security audit or code review. Paid-API situations (heavy use, rate limits, cost) are untested; Ollama was tested only with fake responses.

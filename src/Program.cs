@@ -175,6 +175,7 @@ namespace Urtzi {
         void ReadFile(string path) {if(!LeaveEditor(true)) return; Record(); OpenPath(path,null,null,false);}
         async void OpenPath(string path,bool? original,int? targetPage,bool searchAfter) {
             int request=++openRequest;
+            string jump=pendingAnchor; pendingAnchor=null;   // a link's #id in this file (StartScreen.cs)
             CancelExtraction();
             cancelPdf.Visibility=Visibility.Collapsed;
             try {
@@ -247,6 +248,7 @@ namespace Urtzi {
                 // A page sent from Chrome lives in the document folder; say where, so it can be found again.
                 if(String.Equals(Path.GetFileName(Path.GetDirectoryName(path)),ChromeHost.Folder,StringComparison.Ordinal))
                     status.Text="크롬에서 보낸 페이지 · 저장 위치: "+path+"　·　Ctrl+Shift+E 탐색기에서 보기";
+                if(jump!=null && sheet==null) JumpInDocument(jump,true);
                 if(searchAfter) ShowFind();
             }
             catch(OperationCanceledException) { if(request==openRequest) status.Text="추출을 취소했습니다."; }

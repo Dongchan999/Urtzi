@@ -557,6 +557,8 @@
     }
   }
   let boxId = 0;
+  // The DOM text node each inline run came from, for in-document links (anchorOffset).
+  const RUN_SOURCE = new WeakMap();
   function makeBox(node) {
     const box = { id: ++boxId, kind: 'block', node, cs: node.cs, children: [], x: 0, y: 0, w: 0, h: 0 };
     if(node.tag==='table') {
@@ -595,7 +597,7 @@
     };
     const visit = (n, cs, inlineHeading) => {
       for (const ch of n.children) {
-        if (ch.type === 'text') { const fragment={text:ch.text, cs}; if(inlineHeading) fragment.inlineHeading=inlineHeading; run.push(fragment); continue; }
+        if (ch.type === 'text') { const fragment={text:ch.text, cs}; if(inlineHeading) fragment.inlineHeading=inlineHeading; RUN_SOURCE.set(fragment, ch); run.push(fragment); continue; }
         const ccs = ch.cs;
         if (ccs.display === 'none') continue;
         if (ch.tag === 'br') { run.push({ br: true, cs: ccs }); continue; }
@@ -2529,12 +2531,54 @@ function skyTop(sk) { let m = 0; for (let i = 0; i < sk.length; i++) if (sk[i].t
     return null;
   }
 
+  // In-document links (href="#id"). The reading-order offset (doc.plainText) of the place an id
+  // names: the first text inside the element with that id, or, for an empty element, the first
+  // text after it. Also finds <a name="…">, percent-encoded ids ("#%EC%97%AD%EC%82%AC") and
+  // GitHub's "user-content-" ids. "#" and "#top" without such an element give 0, the top.
+  // -1 when nothing has that id, or the document was loaded without { selectable: true }.
+  function anchorOffset(doc, id) {
+    if (!doc || !doc.dom || typeof doc.plainText !== 'string') return -1;
+    const raw = String(id == null ? '' : id).replace(/^#/, '');
+    if (!raw) return 0;
+    const names = [raw];
+    try { const d = decodeURIComponent(raw); if (d !== raw) names.push(d); } catch (e) { /* keep raw */ }
+    for (const n of names.slice()) names.push('user-content-' + n);
+    const order = new Map(), byId = new Map(), byName = new Map();
+    let count = 0;
+    (function walk(n) {
+      order.set(n, count++);
+      if (n.type !== 'text' && n.attrs) {
+        if (n.attrs.id && !byId.has(n.attrs.id)) byId.set(n.attrs.id, n);
+        if (n.tag === 'a' && n.attrs.name && !byName.has(n.attrs.name)) byName.set(n.attrs.name, n);
+      }
+      for (const c of n.children || []) walk(c);
+    })(doc.dom);
+    let target = null;
+    for (const n of names) if (!target && byId.has(n)) target = byId.get(n);
+    for (const n of names) if (!target && byName.has(n)) target = byName.get(n);
+    if (!target) return names.some((n) => n.toLowerCase() === 'top') ? 0 : -1;
+    // Runs are in DOM order inside a box, but boxes need not be (floats, tables): keep the
+    // run whose text node comes first after the target's start.
+    const at = order.get(target);
+    let best = Infinity, offset = -1;
+    for (const box of walkBoxes(doc.rootBox)) {
+      if (box.kind !== 'text') continue;
+      for (const r of box.inlines || []) {
+        if (!Number.isFinite(r.offset)) continue;
+        const src = RUN_SOURCE.get(r), k = src ? order.get(src) : undefined;
+        if (k !== undefined && k > at && k < best) { best = k; offset = r.offset; }
+      }
+    }
+    return offset >= 0 ? offset : doc.plainText.length;
+  }
+
   const Urtzi = {
     version: '0.4.3',translateCommand,tableWidths,
     balanceSubtitle, layoutBoard, linkAt,
     parseHTML, parseSheet, loadDocument, layoutDocument, paintDocument, walkBoxes,
     canvasMeasurer, attachedCtx, drawList, loadImages,
     solveStep, counters, createFeed,
+    anchorOffset,
     internals: { settleGravity, layoutText, layoutBlock, Relaxer, skyMax, skyRaise },
   };
   if (root) root.UrtziEngine = Urtzi;

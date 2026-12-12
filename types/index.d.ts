@@ -80,6 +80,13 @@ export function paintDocument(doc: UrtziDocument, opts?: { selectable?: boolean;
 export function walkBoxes(root: Box): Iterable<Box>;
 /** The link under a point, from paint commands (page coordinates). */
 export function linkAt(commands: Command[], x: number, y: number): string | null;
+/**
+ * In-document links (`href="#id"`): the `plainText` offset of the first text inside the element
+ * with that id (or `<a name>`), or of the first text after it when it is empty. Accepts a leading
+ * `#`, percent-encoded ids and GitHub's `user-content-` ids; `''`, `#` and `top` give 0.
+ * -1 when nothing has that id or the document was loaded without `{ selectable: true }`.
+ */
+export function anchorOffset(doc: UrtziDocument, id: string): number;
 /** A command moved by dx, dy. */
 export function translateCommand<C extends Command>(c: C, dx: number, dy: number): C;
 /** Balance a subtitle into two lines of similar width. */

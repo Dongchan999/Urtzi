@@ -446,6 +446,9 @@ namespace Urtzi {
             string a=Path.Combine(output,"link a.html"), b=Path.Combine(output,"link b c.html");
             File.WriteAllText(a,"<h1>첫 문서</h1><p><a href=\"link%20b%20c.html\">다음 문서</a> · <a href=\"urtzi:clear-recent\">앱 링크</a></p>",Encoding.UTF8);
             File.WriteAllText(b,"<h1>둘째 문서</h1><p>도착</p>",Encoding.UTF8);
+            string anchorDoc=Path.Combine(output,"link anchor.html"), anchorFrom=Path.Combine(output,"link anchor from.html");
+            File.WriteAllText(anchorDoc,"<h1>목차</h1><p><a href=\"#끝\">끝으로</a></p>"+String.Concat(Enumerable.Repeat("<p>채움 문단입니다.</p>",200))+"<h2 id=\"끝\">끝 부분</h2><p>도착</p>",Encoding.UTF8);
+            File.WriteAllText(anchorFrom,"<p><a href=\"link%20anchor.html#%EB%81%9D\">다른 문서의 끝</a></p>",Encoding.UTF8);
             try {
                 var window=TestReader(null);window.Show();
                 try {
@@ -472,8 +475,25 @@ namespace Urtzi {
                     Require(window.OnStartScreen && !window.RecentList().Any(r=>r.path==Path.GetFullPath(b)),"최근 목록에서 빼기");
                     window.FollowLink("missing-file.html");
                     Require(window.OnStartScreen,"시작 화면에서 상대 링크 무시");
+                    // In-document links (#id): another file's id, the top, a missing id, and the open file's own id.
+                    window.FollowLink("urtzi:open?path="+Uri.EscapeDataString(anchorFrom));
+                    WaitFor(window,()=>window.Title=="link anchor from.html · Urtzi");
+                    window.FollowLink("link%20anchor.html#%EB%81%9D");
+                    WaitFor(window,()=>window.Title=="link anchor.html · Urtzi");
+                    Require(view.Scroll>1000,"다른 파일의 #위치로 이동 "+view.Scroll);
+                    window.FollowLink("#");
+                    Require(view.Scroll<1,"# 링크로 맨 위 "+view.Scroll);
+                    window.FollowLink("#끝");
+                    Require(view.Scroll>1000,"문서 안 #위치로 이동 "+view.Scroll);
+                    window.FollowLink("#top");
+                    Require(view.Scroll<1,"#top 링크로 맨 위 "+view.Scroll);
+                    window.FollowLink("#없는-위치");
+                    Require(view.Scroll<1 && window.Title=="link anchor.html · Urtzi","없는 #위치는 그대로");
+                    window.FollowLink("link%20anchor.html#%EB%81%9D");
+                    Require(view.Scroll>1000 && window.Title=="link anchor.html · Urtzi","같은 파일의 #위치 링크는 다시 열지 않고 이동");
+                    window.GoHome(); WaitFor(window,()=>window.OnStartScreen);
                 } finally {window.Close();}
-            } finally {File.Delete(a);File.Delete(b);}
+            } finally {File.Delete(a);File.Delete(b);File.Delete(anchorDoc);File.Delete(anchorFrom);}
         }
         // Research board: decisions only after confirmation, forget really removes, evidence
         // opens the document at the quote, and documents cannot use the board's links.
