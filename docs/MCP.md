@@ -81,7 +81,7 @@ claude mcp add urtzi -- node /경로/mcp/urtzi-mcp.js --root /경로/문서폴�
 ## 같은 결과와 한계
 
 - 같은 입력이면 같은 JSON이 나옵니다. 평형 배치는 시간이 아닌 평가 횟수로 풀고, 글자 폭은 어느 호스트에서나 같은 근사 측정기를 씁니다(`measure.exact: false`). 실제 서체와는 줄바꿈 위치가 몇 글자 다를 수 있습니다.
-- DOCX·PDF는 Windows 앱에서만 읽습니다. 외부 CSS·외부 이미지·네트워크는 다루지 않습니다.
+- DOCX·PDF는 Windows 앱(`Urtzi.exe --mcp`)에서만 읽습니다. 앱과 같은 읽기 글이라 주소가 앱과 같고, PDF 주소에는 쪽 `page`가 붙습니다. `urtzi_search`는 PDF를 찾지 않습니다. Node 서버(`node mcp/urtzi-mcp.js`)는 읽지 못한다고 알립니다. 외부 CSS·외부 이미지·네트워크는 다루지 않습니다.
 - 계산은 요청마다 동기로 수행합니다. 매우 큰 문서나 수천 장의 보드는 응답이 느릴 수 있습니다.
 
 ## 쓰임 예

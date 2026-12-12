@@ -264,7 +264,11 @@ namespace Urtzi {
                 if(currentGrade==null || currentGrade!=grade) return ToolJson(new Dictionary<string,object>{{"error","Document grade changed; request approval again."}});
             }
             var ev=new List<object>();
-            if(evidence!=null) ev.Add(new Dictionary<string,object>{{"file",evidence.path},{"name",evidence.name},{"start",start},{"end",end},{"quote",evidence.text},{"grade",evidence.grade}});
+            if(evidence!=null) {
+                var cited=new Dictionary<string,object>{{"file",evidence.path},{"name",evidence.name},{"start",start},{"end",end},{"quote",evidence.text},{"grade",evidence.grade}};
+                AddCitation(cited);   // its address, so the board checks and follows it (Word and PDF too)
+                ev.Add(cited);
+            }
             var e=new Dictionary<string,object>{{"type","note.propose"},{"by","ai"},{"via","chat"},{"agent",(string)chatProvider.SelectedItem+" 대화"},
                 {"text",note},{"topic",topic},{"evidence",ev.ToArray()},
                 {"session",new Dictionary<string,object>{{"id","chat"},{"taint",chatSawSensitive ? new[]{"sensitive"} : new string[0]}}}};
@@ -617,14 +621,14 @@ namespace Urtzi {
             chatList.Children.Add(row); chatScroll.ScrollToEnd();
         }
         internal void ShowEvidence(string file,int start,int end,string quote) {
-            if(String.Equals(file,currentPath,StringComparison.OrdinalIgnoreCase) && OpenFileOrNull()!=null) {
+            if(String.Equals(file,currentPath,StringComparison.OrdinalIgnoreCase) && OpenFileOrNull()!=null && ShowsFileText) {
                 if(!view.ShowRange(start,end,quote)) status.Text="문서가 바뀌어 근거 글을 찾지 못했습니다.";
                 else if(FollowNote(quote)!=null) status.Text=FollowNote(quote);
                 return;
             }
             if(!File.Exists(file)) { status.Text="근거 파일을 찾을 수 없습니다: "+file; return; }
-            pendingRange=new PendingRange {path=Path.GetFullPath(file),start=start,end=end,quote=quote};
-            ReadFile(file);
+            // A PDF shown as its original pages opens as text: the citation names characters of the text view.
+            FollowCited(new PendingRange {path=Path.GetFullPath(file),start=start,end=end,quote=quote});
         }
     }
 }

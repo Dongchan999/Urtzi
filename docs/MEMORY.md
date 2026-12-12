@@ -58,5 +58,5 @@ node mcp/urtzi-mcp.js --root <문서 폴더> --memory <메모리 폴더>
 
 - 앱에서 메모 글 고치기와 새 메모 쓰기(지금은 명령줄의 `edit`, `propose`).
 - 보류한 메모를 앱에서 다시 보기(지금은 `list --status rejected`).
-- 근거로 갈 수 있는 문서는 HTML·TXT·SVG입니다. DOCX·PDF 근거 주소는 아직 만들지 않습니다.
+- 근거로 갈 수 있는 문서는 HTML·TXT·SVG·Word(.docx)·PDF(본문 보기)입니다. Word·PDF 근거는 앱과 `Urtzi.exe --mcp`에서만 확인하고, Node 명령줄의 `check`는 `unchecked`로 둡니다([ADDRESS.md](ADDRESS.md)의 "Word와 PDF"). PDF 원본 지면의 자리 표시는 어림값입니다.
 - 웹 자료, 다른 AI와 나누기, 의미 검색. 찾기는 낱말이 모두 들어 있는지만 봅니다.

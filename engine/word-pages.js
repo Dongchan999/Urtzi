@@ -242,5 +242,9 @@ var wordPages = (function (engine) {
     doc.height=Math.ceil(bottom+16);
     return commands;
   }
-  return {open,layout};
-})(UrtziEngine);
+  const api={open,layout};
+  // The command line and Urtzi.exe --mcp read the same rows (cli/urtzi.js), so a character
+  // address in a Word file means the same text for the app and for an AI (docs/ADDRESS.md).
+  if(typeof module==='object' && module && module.exports)module.exports=api;
+  return api;
+})(typeof UrtziEngine!=='undefined' ? UrtziEngine : null);

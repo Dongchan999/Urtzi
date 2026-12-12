@@ -20,7 +20,8 @@
 //   node cli/urtzi.js --version
 //
 // Input: .html .htm .svg (engine HTML path) and .txt (literal text, UTF-8).
-// DOCX and PDF readers live in the Windows host and are not available here.
+// DOCX and PDF are read by the Windows host's own readers (cli/office.js): under Urtzi.exe --mcp
+// they work, under Node they say they need the Windows app.
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -145,15 +146,42 @@ function sourceFromBytes(bytes, type, name) {
   if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);
   return { file: name, type, bytes: bytes.length, sha256: crypto.createHash('sha256').update(bytes).digest('hex'), text };
 }
-function readSource(file) {
+function readSource(file, opts) {
   const bytes = fs.readFileSync(file);
   const k = kindOf(file, bytes);
   if (!k.readable) throw usage(path.basename(file) + ': ' + k.label + ' — ' + k.reason);
-  if (k.kind === 'docx' || k.kind === 'pdf') throw usage(path.basename(file) + ': ' + k.label + ' needs the Windows app (Urtzi.exe); the command line reads html, svg, txt, xlsx and hwpx');
   const detected = k.mismatch ? { detected: { kind: k.kind, named: k.named } } : {};
+  if (k.kind === 'docx' || k.kind === 'pdf') {
+    if (k.kind === 'pdf' && opts && opts.pdf === false) throw usage(path.basename(file) + ': PDF is not read here');
+    try { return Object.assign(readOffice(file, bytes, k.kind), detected); } catch (e) {
+      throw usage(path.basename(file) + ': ' + k.label + ' — ' + e.message);
+    }
+  }
   if (k.kind === 'xlsx') return Object.assign(readWorkbook(file, bytes), detected);
   if (k.kind === 'hwpx') return Object.assign(readHwpx(file, bytes), detected);
   return Object.assign(sourceFromBytes(bytes, k.kind, file), { origin: 'local-file' }, detected);
+}
+// Word and PDF: the reading text the app shows (Word: engine/word-pages.js over the rows
+// src/WordText.cs reads; PDF: the text view, one line break between pages), laid out as
+// text lines. literal: the text is used as given, so offsets match the app's character for
+// character. PDF keeps where each page starts (pages), for the page an address falls on.
+function readOffice(file, bytes, kind) {
+  const O = require('./office.js');
+  const sha256 = crypto.createHash('sha256').update(bytes).digest('hex');
+  const base = { file, type: 'txt', kind, literal: true, bytes: bytes.length, sha256, origin: 'local-file' };
+  if (kind === 'docx') {
+    const sections = O.wordSections(file);
+    return Object.assign(base, { text: require('../engine/word-pages.js').open(sections).plainText });
+  }
+  const pdf = O.pdfText(file);
+  return Object.assign(base, { text: String(pdf.text || ''), pages: Array.isArray(pdf.starts) ? pdf.starts.slice() : [0] });
+}
+// The page (1-based) a PDF text offset falls on, as the text view's page breaks give it.
+function pageOf(starts, offset) {
+  if (!starts || !starts.length) return null;
+  let p = 0;
+  while (p + 1 < starts.length && starts[p + 1] <= offset) p++;
+  return p + 1;
 }
 // A Hangul HWPX document becomes HTML (engine/hwpx-reader.js, shared with the app); the
 // hash is over the file's bytes; what could not be read is listed in skipped.
@@ -186,7 +214,7 @@ function openDocument(src) {
     return E.loadDocument(html, { selectable: true, tableView: C.tableView });
   }
   const doc = E.loadDocument('<body style="padding:24px;font-family:Malgun Gothic;line-height:1.65"></body>');
-  doc.plainText = src.text.replace(/\r\n?/g, '\n');
+  doc.plainText = src.literal ? src.text : src.text.replace(/\r\n?/g, '\n');
   const cs = doc.rootBox.cs;
   let offset = 0;
   doc.rootBox.children = doc.plainText.split('\n').map((text, i) => {
@@ -265,7 +293,7 @@ function render(src, opts) {
     schema: SCHEMA,
     engine: E.version, cli: CLI_VERSION,
     source: Object.assign({ name: src.name || path.basename(src.file), type: src.type, bytes: src.bytes, sha256: masked ? masked.fingerprint : src.sha256 },
-      src.kind ? { kind: src.kind } : {}, src.detected ? { detected: src.detected } : {},
+      src.kind ? { kind: src.kind } : {}, src.pages ? { pages: src.pages.length } : {}, src.detected ? { detected: src.detected } : {},
       // parts of the document Urtzi could not read (pictures, drawings, …), so nobody assumes they were seen
       src.skipped && src.skipped.length ? { skipped: src.skipped } : {}),
     provenance: provenanceOf(src),
@@ -283,7 +311,7 @@ function render(src, opts) {
   if (masked) out.provenance.masked = { ranges: masked.spans.length, characters: masked.characters, mark: require('./masks.js').MARK,
     note: 'The person hid these ranges from AI; each hidden character is shown as the mark, so offsets are unchanged. Do not guess what they say.' };
   if (opts.commands) out.commands = run.commands;
-  return { out, lines, measure, commands: run.commands, plain, doc, masked };
+  return { out, lines, measure, commands: run.commands, plain, doc, masked, pages: src.pages || null };
 }
 
 // ---------------------------------------------------------------- provenance
@@ -343,6 +371,7 @@ function resolve(r, address, quote, more) {
   if (A.found(res.status)) {
     const line = r.lines.find((l) => res.start >= l.start && res.start < l.end) || null;
     res.at = line ? { x: line.x, y: line.y, w: line.w, h: line.h } : null;
+    if (r.pages) res.page = pageOf(r.pages, res.start);
   }
   return res;
 }
@@ -367,10 +396,10 @@ function address(r, opts) {
     throw usage('range must be within 0..' + plain.length + ' with start <= end');
   const addr = addressOf(out.source.sha256, plain, start, end);
   const line = r.lines.find((l) => start >= l.start && start < l.end) || null;
-  return { schema: ADDRESS_SCHEMA, engine: E.version, cli: CLI_VERSION, source: out.source, provenance: out.provenance,
+  return Object.assign({ schema: ADDRESS_SCHEMA, engine: E.version, cli: CLI_VERSION, source: out.source, provenance: out.provenance,
     start, end, text: plain.slice(start, end), address: addr, link: A.link(opts.linkFile || out.source.name, addr),
     context: A.context(plain, start, end),
-    at: line ? { x: line.x, y: line.y, w: line.w, h: line.h } : null };
+    at: line ? { x: line.x, y: line.y, w: line.w, h: line.h } : null }, r.pages ? { page: pageOf(r.pages, start) } : {});
 }
 
 // ---------------------------------------------------------------- outline

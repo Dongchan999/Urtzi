@@ -59,13 +59,31 @@ if (process.argv[2] === '--selection-grade') {
       const cli = local('./cli/urtzi.js');
       patterns = patterns.concat(Masks.hiddenTexts(policy, (file) => {
         if (fs.statSync(file).size > 50 * 1024 * 1024) throw new Error('large');
-        const src = cli.readSource(file);
+        // A PDF's text takes a child process each time and this helper runs once per answer:
+        // PDFs are left out of this net (the open one is covered by its plain above, and the
+        // AI connection masks every PDF it reads and has its own net).
+        const src = cli.readSource(file, { pdf: false });
         return { sha256: src.sha256, plain: cli.render(src, { width: 760, readingWidth: 760 }).plain };
       }, new Map(), fs, path));
     }
     out.hidden = Array.from(new Set(patterns.map((re) => re.source)));
   }
   process.stdout.write(JSON.stringify(out));
+} else if (process.argv[2] === '--cli') {
+  // Urtzi.exe --mcp --cli <command …>: the command line (docs/CLI.md) on the app's own Word
+  // and PDF readers, so `memory <folder> check|follow`, address, resolve and evidence work
+  // on .docx and .pdf too, with the same addresses as the app (cli/office.js).
+  const cli = local('./cli/urtzi.js');
+  const fail = (e) => {
+    process.stderr.write('urtzi: ' + e.message + '\n');
+    process.exit(e.usage ? 2 : e.web ? 4 : 3);
+  };
+  try {
+    Promise.resolve(cli.main(process.argv.slice(3))).then((r) => {
+      process.stdout.write(r.text ? r.text + '\n' : JSON.stringify(r.json, null, r.pretty ? 2 : 0) + '\n');
+      process.exit(r.exit || 0);
+    }, fail);
+  } catch (e) { fail(e); }
 } else {
   local('./mcp/urtzi-mcp.js').start();
 }

@@ -41,6 +41,9 @@ function fakeHost(opts) {
     parseUrl: wrap((t, base) => { const u = base ? new URL(t, base) : new URL(t); return JSON.stringify({ href: u.href, protocol: u.protocol, hostname: u.hostname, host: u.host, pathname: u.pathname, search: u.search, username: u.username, password: u.password }); }),
     httpGet: (url) => JSON.stringify((opts.web || {})[url] || { error: 'refusing to read a private or local network address' }),
     zipParts: wrap((f, prefix) => JSON.stringify(require('../cli/zip.js').parts(f, prefix))),
+    // the app's Word and PDF readers (src/WordText.cs, src/PdfWorker.cs), as rows and a text
+    wordSections: wrap(() => JSON.stringify([{ width: 11906, height: 16838, paragraphs: [{ text: '분기 보고서', level: 1 }, { text: '매출은 늘었습니다.' }] }])),
+    pdfText: wrap(() => { fakeHost.pdfReads = (fakeHost.pdfReads || 0) + 1; return JSON.stringify({ text: '첫 쪽입니다.\n둘째 쪽의 결론', starts: [0, 7], pages: 2 }); }),
     compile: null,
   };
   const ctx = vm.createContext({ __host: host, isLetter: (n) => /\p{L}/u.test(String.fromCodePoint(n)) ? 1 : 0 });
@@ -77,6 +80,8 @@ const tick = () => new Promise((r) => setImmediate(r));
   fs.copyFileSync(path.join(ROOT, 'examples', 'budget.xlsx'), path.join(docs, 'budget.xlsx'));
   fs.copyFileSync(path.join(ROOT, 'tests', 'fixtures', 'report.hwpx'), path.join(docs, 'report.hwpx'));
   fs.copyFileSync(path.join(ROOT, 'tests', 'fixtures', 'kinds', 'old.hwp'), path.join(docs, 'old.hwp'));
+  fs.copyFileSync(path.join(ROOT, 'examples', 'reading-layout.docx'), path.join(docs, 'report.docx'));
+  fs.copyFileSync(path.join(ROOT, 'tests', 'fixtures', 'korean-pages.pdf'), path.join(docs, 'pages.pdf'));
   const args = ['--root', docs, '--memory', mem];
   const page = '<html><head><title>T</title></head><body><main><h1>회의</h1><p>' + '회의는 2026년 12월 3일입니다. '.repeat(12) + '</p></main></body></html>';
   const web = {
@@ -128,6 +133,15 @@ const tick = () => new Promise((r) => setImmediate(r));
   assert.equal(hw.source.kind, 'hwpx'); assert.deepEqual(hw.lines, hwCli.lines); assert(hw.text.includes('합쳐진 칸'));
   const oldHwp = await tool('urtzi_render', { path: 'old.hwp' });
   assert.equal(oldHwp.isError, true); assert(/HWPX/.test(oldHwp.content[0].text));
+  // Word and PDF through the host's readers (cli/office.js replaced): the app's reading text, a PDF
+  // address with its page, and a PDF read once while the file stays the same
+  const wd = (await tool('urtzi_render', { path: 'report.docx', includeText: true })).structuredContent;
+  assert.equal(wd.text, '분기 보고서\n매출은 늘었습니다.'); assert.equal(wd.source.kind, 'docx');
+  assert.equal(wd.source.sha256, crypto.createHash('sha256').update(fs.readFileSync(path.join(docs, 'report.docx'))).digest('hex'));
+  const pa = (await tool('urtzi_address', { path: 'pages.pdf', find: '결론' })).structuredContent;
+  assert.equal(pa.page, 2);
+  assert.equal((await tool('urtzi_resolve', { path: 'pages.pdf', address: pa.address })).structuredContent.status, 'exact');
+  assert.equal(fakeHost.pdfReads, 1, 'the PDF text is kept while the file stays the same');
   // folder search (readdirSync through the host) and a schedule proposal
   const found = (await tool('urtzi_search', { query: '빛' })).structuredContent;
   assert(found.files.some((f) => f.name === 'first-light.html'), JSON.stringify(found).slice(0, 300));
@@ -155,5 +169,5 @@ const tick = () => new Promise((r) => setImmediate(r));
   vm.runInContext('__urtziMain()', g.ctx);
   assert.equal(g.out[1], 'sensitive'); assert.equal(vm.runInContext('__urtziListening()', g.ctx), 0);
   fs.rmSync(work, { recursive: true, force: true });
-  console.log('PASS chakra host: win32 paths = path.win32, MCP render = CLI byte for byte, report/resolve/sheet, memory lock, root jail, web leases and redirect loop, exit, attach-grade');
+  console.log('PASS chakra host: win32 paths = path.win32, MCP render = CLI byte for byte, report/resolve/sheet, Word/PDF readers, memory lock, root jail, web leases and redirect loop, exit, attach-grade');
 })().catch((e) => { console.error(e); process.exit(1); });

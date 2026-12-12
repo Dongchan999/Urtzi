@@ -275,13 +275,33 @@
     return JSON.parse(call('zipParts', where, prefix));
   } };
 
+  // Word and PDF: the app's own readers (replaces cli/office.js). A PDF's text comes from a
+  // child process with a time limit, so the last few are kept while the file stays the same.
+  var pdfCache = [];
+  var office = {
+    available: true,
+    wordSections: function (file) {
+      var where = file instanceof HostBuffer ? file.__path : String(file);
+      return JSON.parse(call('wordSections', where));
+    },
+    pdfText: function (file) {
+      var where = file instanceof HostBuffer ? file.__path : String(file);
+      var st = JSON.parse(call('stat', where)), key = where + '|' + st.size + '|' + st.mtimeMs;
+      for (var i = 0; i < pdfCache.length; i++) if (pdfCache[i].key === key) return pdfCache[i].value;
+      var value = JSON.parse(call('pdfText', where));
+      pdfCache.unshift({ key: key, value: value });
+      if (pdfCache.length > 8) pdfCache.length = 8;
+      return value;
+    },
+  };
+
   // ------------------------------------------------------------ CommonJS
   var dirOfHost = call('hostDir');   // the folder of this file: <app>\mcp
   var cache = {};
   var builtins = { fs: fs, path: path, crypto: crypto, readline: readline, url: url,
     module: { createRequire: function (file) { return requireFrom(path.dirname(String(file))); } } };
   // Files replaced by host versions, matched by their place in the Urtzi folder.
-  var replaced = { 'cli/web.js': web, 'cli/zip.js': zip };
+  var replaced = { 'cli/web.js': web, 'cli/zip.js': zip, 'cli/office.js': office };
   function modulePath(id, dir) { return path.resolve(dir, id); }
   function load(file) {
     var key = WIN ? file.toLowerCase() : file;

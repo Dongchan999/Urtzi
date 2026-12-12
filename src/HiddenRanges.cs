@@ -139,7 +139,13 @@ namespace Urtzi {
                 var file=(Get(map,"file") ?? Get(map,"path")) as string;
                 foreach(var k in map.Keys.ToList()) map[k]=NetValue(map[k],info);
                 var quote=Get(map,"quote") as string;
-                if(quote!=null && IsHiddenFile(info,file)) { map["quote"]=Regex.Replace(quote,"[^\n\t]",HiddenMark.ToString()); map["quoteHidden"]=true; }
+                if(quote!=null && IsHiddenFile(info,file)) {
+                    // The text around a quote may hold hidden letters too, and an address's check
+                    // value would let a guess be tested: both go with the quote.
+                    map["quote"]=Regex.Replace(quote,"[^\n\t]",HiddenMark.ToString()); map["quoteHidden"]=true;
+                    foreach(var k in new[]{"before","after"}) { var t=Get(map,k) as string; if(t!=null) map[k]=Regex.Replace(t,"[^\n\t]",HiddenMark.ToString()); }
+                    if(map.ContainsKey("address")) { map.Remove("address"); map["addressHidden"]=true; }
+                }
                 return map;
             }
             var list=v as object[];

@@ -193,6 +193,11 @@ try {
     run('rules', rules, 'mask', other, '--find', '고양이');
     const found = (await tool('urtzi_memory_search', { query: '힌트' })).structuredContent.notes.find((n) => n.text === '힌트 메모');
     assert.equal(found.evidence[0].quoteHidden, true); assert(!found.evidence[0].quote.includes('고양이'));
+    // ...nor the text around it, nor its address (its check value would let a guess be tested)
+    assert.equal(found.evidence[0].address, undefined); assert.equal(found.evidence[0].addressHidden, true);
+    assert(!/[가-힣]/.test(found.evidence[0].before + found.evidence[0].after), 'the text around an old quote is hidden too');
+    const checked = (await tool('urtzi_memory_check', {})).structuredContent.results.find((n) => n.id === found.id);
+    assert.equal(checked.evidence[0].address, undefined); assert.equal(checked.evidence[0].file, undefined);
 
     // the hidden text cannot come back through text the agent hands in either
     // ...but text the agent hands in comes back as it was: hiding it would confirm a guess
