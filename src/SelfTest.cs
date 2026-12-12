@@ -354,6 +354,20 @@ namespace Urtzi {
             try {PdfWorker.Run(child("exit 19"),10000,token);} catch(InvalidDataException e){crashed=e.Message.Contains("비정상");}
             Require(timeout && cancelled && crashed,"PDF 작업자 제한 시간·취소·비정상 종료");
             Require(PdfWorker.Read(Path.Combine(fixtures,"korean-pages.pdf"),token).Contains("한글"),"실패 후 PDF 다시 열기");
+            // Where each page starts in the text view (PdfPages.cs): a form feed per page break from the filter.
+            var marks=PdfPages.From("one\r\ntwo\fthree\f\ffour"); double within;
+            Require(marks.Text=="one\ntwo\nthree\n\nfour" && marks.Count==4 && marks.Exact && marks.Start(1)==8 && marks.Start(2)==14 && marks.Start(3)==15,"PDF 쪽 시작 위치");
+            Require(marks.PageAt(0,out within)==0 && marks.PageAt(7,out within)==0 && marks.PageAt(10,out within)==1 && within==.4 &&
+                marks.PageAt(14,out within)==2 && marks.PageAt(17,out within)==3 && within==.5,"본문 위치의 쪽");
+            Require(marks.OffsetAt(1,0)==8 && marks.OffsetAt(1,.4)==10 && marks.OffsetAt(3,0)==15 && marks.OffsetAt(9,0)==15 && marks.OffsetAt(-2,0)==0,"쪽의 본문 위치");
+            marks.UsePageCount(8);
+            Require(!marks.Exact && marks.PageAt(0,out within)==0 && marks.PageAt(marks.Text.Length,out within)==7 && marks.OffsetAt(7,1)==marks.Text.Length,"쪽 수가 다르면 고르게 나눔");
+            var korean=PdfWorker.ReadPages(Path.Combine(fixtures,"korean-pages.pdf"),token);
+            Require(korean.Count==2 && korean.Exact && korean.Text.Substring(korean.Start(1)).StartsWith("다음 페이지",StringComparison.Ordinal),"PDF 본문의 쪽 나눔");
+            // Pages without text (blank, or only drawings) still count as pages.
+            var blank=PdfWorker.ReadPages(Path.Combine(fixtures,"blank-pages.pdf"),token);
+            Require(blank.Count==4 && blank.Text.Substring(blank.Start(3)).StartsWith("Fourth page",StringComparison.Ordinal) &&
+                blank.PageAt(blank.Text.IndexOf("Fourth",StringComparison.Ordinal),out within)==3,"글 없는 쪽도 쪽으로 셈");
             var scan=PdfSheet.Read(Path.Combine(fixtures,"image-only.pdf"),0,token);
             Require(scan.Count==1 && scan.Image.PixelWidth>0 && scan.Image.IsFrozen,"그림만 있는 PDF의 원본 지면");
         }
@@ -384,7 +398,15 @@ namespace Urtzi {
                         window.ChangeZoom(1.5);
                         window.Close();window=TestReader(pdf);window.Show();
                         WaitFor(window,()=>window.DisplayedPage==1);
-                        window.ShowFind();WaitFor(window,()=>window.DisplayedPage==-1);
+                        // 본문 보기 ↔ 원본 지면 keep the page; the page box goes straight to a page in either view.
+                        window.SwitchSurface(false);WaitFor(window,()=>window.DisplayedPage==-1 && window.TextPage>=0);
+                        Require(window.TextPage==1,"원본 지면에서 본문 보기로 같은 쪽");
+                        window.GoToPage(0);Require(window.TextPage==0,"본문 보기에서 쪽 바로 가기");
+                        window.SwitchSurface(false);WaitFor(window,()=>window.DisplayedPage==0);
+                        window.GoToPage(1);WaitFor(window,()=>window.DisplayedPage==1);
+                        window.GoToPage(99);Require(window.DisplayedPage==1,"마지막 쪽 너머는 마지막 쪽");
+                        window.ShowFind();WaitFor(window,()=>window.DisplayedPage==-1 && window.TextPage>=0);
+                        Require(window.TextPage==1,"찾기로 본문 보기에 갈 때 같은 쪽");
                         Require(window.TextView.FindText("페이지",false,true) && window.TextView.Selected=="페이지","PDF 본문 검색");
                     }
                     var view=window.TextView;
