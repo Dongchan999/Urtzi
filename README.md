@@ -46,8 +46,8 @@ Urtzi는 Dongchan Shin이 Anthropic의 Claude와 함께 만들었습니다. 엔�
 
 ## 시작하기
 
-1. 압축 전체를 새 폴더에 풉니다. ZIP에는 미리 빌드한 Urtzi.exe가 없습니다.
-2. `Test-Urtzi.cmd`를 실행합니다. Urtzi.exe가 없거나 소스보다 오래됐으면 `build.ps1`로 먼저 빌드하고(Windows에 들어 있는 .NET Framework 컴파일러, 따로 설치할 것 없음), 자가 테스트를 돌립니다. 직접 `build.ps1`을 실행해도 됩니다.
+1. [Releases](https://github.com/Dongchan999/Urtzi/releases)에서 `Urtzi_<판>_Windows_x64_Release.zip`을 받아 압축 전체를 새 폴더에 풉니다. 이 ZIP에는 GitHub Actions가 그 판의 소스로 빌드하고 시험한 `Urtzi.exe`가 들어 있습니다. 서명하지 않은 실행 파일이라 Windows SmartScreen이 "PC를 보호했습니다" 경고를 띄울 수 있습니다. **추가 정보 → 실행**을 누르세요(아래 [한계](#한계와-부족한-점) 참고). 소스만 받았다면(GitHub의 **Code → Download ZIP** 등) Urtzi.exe가 없으니 다음 단계에서 빌드합니다.
+2. `Test-Urtzi.cmd`를 실행합니다(선택). Urtzi.exe가 없거나 소스보다 오래됐으면 `build.ps1`로 먼저 빌드하고(Windows에 들어 있는 .NET Framework 컴파일러, 따로 설치할 것 없음), 자가 테스트를 돌립니다. 직접 `build.ps1`을 실행해도 됩니다.
 3. Urtzi.exe를 실행합니다. 시작 화면에서 문서를 열거나 위쪽 **예제** 버튼으로 예제를 봅니다. **단축키** 버튼(F1)에 쓸 수 있는 키가 모두 있습니다.
 4. 웹 페이지를 보려면 `chrome/README.md`대로 크롬·엣지 확장 ‘Urtzi 보내기’를 설치하고 **설정 → 크롬 연결**을 켭니다.
 5. AI를 쓰려면 **설정 → AI 대화 · API 키**에서 OpenAI·Anthropic·Gemini 키를 넣거나, 키 없이 이 PC의 **Ollama**를 씁니다. Claude Desktop에 연결하려면 **설정 → AI 연결**. AI 없이도 읽기, 목차·주제, 이 PC의 장 요약은 됩니다.
@@ -300,14 +300,16 @@ Windows 10/11 데스크톱의 .NET Framework 4.8 및 시스템 Chakra.dll을 대
   - 작업용 미니 PC(AMD Ryzen AI 9 HX 370·32GB·외장 GPU RTX 5060 Ti 16GB, 32인치 모니터, Windows 11 25H2): 판마다 자가 테스트. 0.9.3 PASS.
   - 저사양 미니 PC(Intel N100·16GB, 16인치 휴대용 모니터, Windows 11 24H2): 0.9.2로 실행, 엣지 보내기, 긴 문서, 목차·AI 칸, 문서 지도, F12, Gemini 대화를 확인. 큰 저장 페이지를 여는 데 1~2초(밀린 Windows 업데이트가 CPU를 거의 다 쓰는 중에 잰 값). 이 PC에서 작은 화면 문제(0.9.3에서 고쳐 최대화로 열림을 확인)와 자가 테스트가 이 PC에서만 실패하던 두 곳(화면 낭독기 표 검사, 150% 배율의 그림 검사)을 찾아 0.9.4에서 고쳤고, 0.9.4 자가 테스트는 이 PC에서도 PASS입니다.
   - 크롬 확장으로 보낸 실제 사이트는 위키백과·블로그·아마존 등 몇 곳만 봤습니다. 판마다 무엇을 확인했고 무엇을 못 했는지는 `검증.md`에 있습니다.
-- npm 패키지는 준비만 했고(`package.json`) 아직 올리지 않았습니다. 영어 문서는 `README.en.md` 하나뿐이고, 나머지 문서와 앱 화면은 한국어입니다. 설치 프로그램이 없어 압축을 풀고 직접 빌드합니다.
-- `Urtzi.exe`는 코드 서명을 하지 않았습니다. 서명 인증서를 살 돈이 없어서입니다. 그래서 받아서 실행하면 Windows SmartScreen이 "PC를 보호했습니다"나 "알 수 없는 게시자" 경고를 띄울 수 있고, 백신이 의심할 수도 있습니다. 걱정되면 실행 파일 대신 소스를 받아 `Test-Urtzi.cmd`로 직접 빌드하세요(Windows에 들어 있는 컴파일러만 씁니다).
+- npm 패키지는 준비만 했고(`package.json`) 아직 올리지 않았습니다. 영어 문서는 `README.en.md` 하나뿐이고, 나머지 문서와 앱 화면은 한국어입니다. 설치 프로그램은 없습니다. 릴리스 ZIP을 풀어 바로 실행하거나, 소스에서 직접 빌드합니다.
+- `Urtzi.exe`는 코드 서명을 하지 않았습니다. 서명 인증서를 살 돈이 없어서입니다. 그래서 릴리스 ZIP의 `Urtzi.exe`를 받아서 실행하면 Windows SmartScreen이 "PC를 보호했습니다"나 "알 수 없는 게시자" 경고를 띄울 수 있고, 백신이 의심할 수도 있습니다. 걱정되면 실행 파일 대신 소스를 받아 `Test-Urtzi.cmd`로 직접 빌드하세요(Windows에 들어 있는 컴파일러만 씁니다).
 - 지원(AS)과 응답 약속이 없습니다. 고치는 속도도 원작자의 사정을 따릅니다.
 - 출력 형식(`urtzi.layout/1` 등)의 호환 약속은 1.0 전이라 좁습니다: 같은 형식 이름 안에서 정해 둔 필드를 빼거나 뜻을 바꾸지 않는 것까지이고, 배치 숫자는 엔진 판마다 바뀔 수 있습니다(`docs/SCHEMA.md`).
 
 ## 빌드와 검사
 
 Windows PowerShell에서 이 폴더의 `build.ps1`을 실행하면 Windows .NET Framework C# 컴파일러로 `Urtzi.exe`를 만듭니다. 엔진 JS와 예시 HTML을 수정한 뒤에도 같은 방법으로 다시 빌드합니다.
+
+판을 낼 때는 `package.json`의 `version`을 새 판으로 바꿔 main에 올린 뒤 같은 번호의 태그(`git tag v0.9.5`, `git push origin v0.9.5`)를 올립니다. `.github/workflows/release.yml`이 Urtzi.exe를 빌드하고 `npm test`를 통과하면 ZIP을 초안 릴리스에 올립니다. 초안은 공개되지 않으니, 내용을 확인하고 직접 Publish합니다.
 
 `Urtzi.exe --self-test 검사결과.txt`는 현재 소스의 회귀 검사를 실행합니다. 결과 파일과 네이티브 렌더링 이미지 `native-preview.png`가 결과 파일과 같은 폴더에 생깁니다. 복사 검사는 실제 클립보드 대신 기록용 함수에 동일한 복사 문자열을 전달합니다.
 
