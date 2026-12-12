@@ -184,6 +184,9 @@ namespace Urtzi {
                         msg.Text=selected+" 응답 대기 중 · 창을 닫으면 요청을 취소합니다.";
                         answer.Text=await RequestAnswer(ApiClient,selected,id,IsLocal(selected) ? "" : ReadSecret(ProviderKey(selected)),quote,q,cancel.Token);
                         source.IsEnabled=true; msg.Text="답변에 사용한 원문 · "+Path.GetFileName(file)+" ("+start+"–"+(start+quote.Length)+")";
+                        // the answer's sentences against the excerpt it was given, on this PC (no AI)
+                        string check=EvidenceLine(answer.Text,quote);
+                        if(check!=null) { msg.Text+="\n"+check; msg.ToolTip=EvidenceTip; }
                     } catch(OperationCanceledException) {msg.Text="요청이 취소되었거나 응답 시간이 지났습니다.";}
                       catch(Exception e) {msg.Text="질문 실패 · "+e.Message;}
                     finally {send.IsEnabled=provider.IsEnabled=model.IsEnabled=prompt.IsEnabled=true;}

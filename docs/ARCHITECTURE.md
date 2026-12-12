@@ -53,6 +53,7 @@ They read a laid-out document or its text and return data; they change nothing a
 | `side-panes.js` | Outline, topics (kin groups of paragraphs), section summaries chosen on the PC, the AI summary request and the check of its quotes |
 | `doc-map.js` | The document map: sections as boxes, ties by order, shared words and figures, lines routed around boxes |
 | `reader-worker.js` | Key sentences, words, dates and figures, with no AI |
+| `evidence-check.js` | Each sentence of an AI answer against the document: the ranges that support it, or that none does; with no AI |
 | `kin-preprocess.js` | Word sets for kin groups |
 | `planner.js`, `memory-board.js` | Schedule and research-board pages and their logs |
 | `start-page.js`, `settings-page.js` | The app's own pages, drawn by the engine from host data (links use the `urtzi:` scheme, honoured only on these pages) |

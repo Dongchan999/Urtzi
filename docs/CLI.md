@@ -100,6 +100,22 @@ node cli/urtzi.js report <파일 또는 https://주소> [--sentences 5]
 
 AI 없이 이 PC에서 도는 읽기 일꾼(`engine/reader-worker.js`)의 보고서입니다. `sentences`(핵심 문장, 읽는 순서), `keywords`(핵심어와 횟수, 조사를 떼고 셈), `dates`(날짜와 시각, 가능한 경우 `iso`, 상대 표현은 `relative`), `figures`(금액 `money`, 비율 `percent`, 수량 `quantity`), `headings`가 있고, 항목마다 `start`·`end`와 `address`(urtzi://)가 붙습니다. 결정적이라 같은 글이면 같은 보고서가 나옵니다.
 
+## evidence (urtzi.evidence/1) — AI 답 근거 검사
+
+```
+node cli/urtzi.js evidence <파일 또는 https://주소> --answer <답 파일>   # - 이면 표준 입력
+```
+
+AI의 답(일반 글이나 Markdown)을 문장으로 나누고, 문장마다 문서의 어느 범위가 그 말을 하는지 찾습니다(`engine/evidence-check.js`). AI 없이 이 PC에서 돌고 결정적입니다. 문장마다:
+
+- `status`: `supported`(문서에 같은 말이 있음), `weak`(일부만 맞거나, 문장의 숫자나 따옴표 글이 근거에 없음), `unsupported`(문서에 비슷한 곳이 없음), `skipped`(질문, `:`로 끝나는 머리말, 너무 짧은 문장)
+- `score`(0~1), `reasons`(`no-match`, `little-match`, `partial-match`, `number-not-in-source`, `quote-not-found`, `citation-off`, `question`, `lead-in`, `short`)
+- `sources`: 근거 범위마다 `start`·`end`(문서 글의 UTF-16 위치), 앞부분 `text`, `score`, `how`(`cited` 답이 단 인용 범위, `quote` 따옴표 글을 그대로 찾음, `match` 검사가 찾음), `address`(urtzi://)
+- `cited`: 답에 들어 있던 인용(〔start-end〕 또는 urtzi:// 주소)이 그 문장을 담고 있는지(`ok`). 다른 문서의 주소이면 `why: "other-document"`
+- `numbers`, `quotes`: 문장의 숫자와 따옴표 글 가운데 근거에서 찾은 것(`found`)과 못 찾은 것(`missing`)
+
+찾는 방법: 글자와 숫자만 남겨(띄어쓰기·문장부호·대소문자 무시) 두 글자 조각으로 자르고, 문서에서 드문 조각일수록 무겁게 셉니다. 문장 점수는 근거 문장(최대 3개, 각자 새로 보태는 것이 있을 때만)에 있는 조각의 무게 ÷ 전체 무게입니다. 0.6 이상이면 `supported`, 0.35 이상이면 `weak`입니다. 숫자는 근거 문장이나 그 앞뒤 문장에 그대로 있어야 합니다(“06시 12분” 같은 제목 아래 문장). 조사와 띄어쓰기가 달라도 찾지만, 말을 완전히 바꾼 문장이나 여러 곳을 합쳐 낸 결론은 `weak`·`unsupported`로 나올 수 있습니다. `supported`는 문서에 같은 말이 있다는 뜻이지 그 말이 사실이라는 뜻은 아닙니다. 문서는 앞 200만 자까지 봅니다(`truncated`).
+
 ## 웹 주소 읽기
 
 `render`, `query`, `outline`, `report`, `resolve`에 파일 대신 `http://`·`https://` 주소를 줄 수 있습니다(`cli/web.js`). HTML(또는 일반 글)만 받고 스크립트는 지우며, 링크는 절대 주소로 바꿉니다. `--scope auto`(기본)는 `<main>`/`<article>`이 있으면 그 부분만, `--scope page`는 전체를 읽습니다. 이 PC·내부 네트워크 주소, 5번 넘는 넘겨주기, 3MB 초과, 15초 초과, HTML이 아닌 형식은 거절하고 종료 코드 4로 끝납니다. 결과의 `provenance`는 `{"origin":"web","url":…,"fetched":…}`입니다.

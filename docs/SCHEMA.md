@@ -25,6 +25,7 @@ Urtzi의 명령줄, MCP, 엔진이 내놓는 JSON에는 모두 `schema` 이름�
 | `urtzi.outline/1` | `outline` | `items[].{kind,start,end,address}` `items[].level`(제목) `links[].{href,start,end,address}` `counts` |
 | `urtzi.resolve/1` | `resolve` | `status` `start` `end` `text` `address` `sameDocument` |
 | `urtzi.report/1` | `report` | `sentences[]` `dates[]` `figures[]`의 `{text,start,end,address}` |
+| `urtzi.evidence/1` | `evidence` | `counts`, `sentences[]`의 `{start,end,text,status,score,reasons,sources[{start,end,text,score,how,address}],cited,numbers,quotes}` |
 | `urtzi.board/1` | `board` | `items[].{id,x,y,w,h}` `width` `height` |
 | `urtzi.snapshot/1` | `snapshot` | `entries[].{file,width,layout,source,height,lines,overflow}`, 줄은 `[start,end,x,y,w,h,text]` |
 | `urtzi.check/1` | `check` | `ok` `checked` `changed` `results[].{file,width,status}`, 바뀐 항목의 `diff.{firstLine,from,kind,lines}` `overflowAdded` |
