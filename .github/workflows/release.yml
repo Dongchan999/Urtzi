@@ -1,0 +1,177 @@
+# Builds the Windows release ZIP and puts it on a draft GitHub release.
+#
+# To release: set "version" in package.json (for example 0.9.5), commit it to main,
+# then push a tag with the same number:
+#     git tag v0.9.5
+#     git push origin v0.9.5
+# This workflow then builds Urtzi.exe with build.ps1, runs `npm test` on the built app,
+# runs `npm test` again inside the packed folder, and puts Urtzi_0.9.5_Windows_x64_Release.zip
+# (and its SHA-256) on a draft release. The draft is not public: read it on GitHub,
+# write "이번 판", and press Publish yourself.
+#
+# A pull request that changes this file, or a manual run (Actions → release → Run workflow),
+# builds and checks the ZIP the same way and keeps it as a workflow artifact, with no release.
+name: release
+
+on:
+  push:
+    tags: ['v*']
+  pull_request:
+    paths: ['.github/workflows/release.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build the Windows ZIP
+    runs-on: windows-latest
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      zip: ${{ steps.pack.outputs.zip }}
+    steps:
+      # Check files out byte for byte, as the ZIP has them: Git for Windows turns LF into CRLF
+      # by default, which changes the source hash pinned in tests/cli.cjs.
+      - name: Keep line endings as in the repository
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: Read the version
+        id: version
+        shell: pwsh
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          $version = (Get-Content -Raw package.json | ConvertFrom-Json).version
+          if ($env:REF_TYPE -eq 'tag' -and $env:REF_NAME -ne "v$version") {
+            throw "The tag is $env:REF_NAME but package.json says $version. Set package.json to the same number, then tag again. (태그와 package.json의 판 번호가 다릅니다.)"
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "Version $version"
+
+      - name: Build Urtzi.exe
+        shell: pwsh
+        run: |
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File build.ps1
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path Urtzi.exe)) { throw 'build.ps1 failed' }
+          Get-Item Urtzi.exe | Format-List Name,Length
+
+      - name: npm test with the built Urtzi.exe
+        run: npm test
+
+      # The ZIP is the repository at this commit (as `git archive` gives it) plus Urtzi.exe,
+      # in one folder: Urtzi_0_9_5\. The app reads mcp\, cli\, engine\, chrome\ and examples\
+      # next to Urtzi.exe, and Test-Urtzi.cmd needs src\ and tests\, so nothing is left out.
+      # git archive keeps the commit's time on the sources, so Urtzi.exe stays newer and
+      # Test-Urtzi.cmd does not rebuild it.
+      - name: Pack the ZIP
+        id: pack
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $folder = 'Urtzi_' + ($env:VERSION -replace '[^0-9A-Za-z]', '_')
+          $zip = "Urtzi_$($env:VERSION)_Windows_x64_Release.zip"
+          $stage = Join-Path $env:RUNNER_TEMP 'stage'
+          $root = Join-Path $stage $folder
+          $source = Join-Path $env:RUNNER_TEMP 'source.zip'
+          git archive --format=zip -o $source HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'git archive failed' }
+          Expand-Archive -LiteralPath $source -DestinationPath $root
+          Copy-Item -LiteralPath Urtzi.exe -Destination $root
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          $out = Join-Path (Resolve-Path dist) $zip
+          [IO.Compression.ZipFile]::CreateFromDirectory($stage, $out, [IO.Compression.CompressionLevel]::Optimal, $false)
+          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $out).Hash.ToLowerInvariant()
+          [IO.File]::WriteAllText("$out.sha256", "$hash  $zip`n")
+          Get-ChildItem dist | Format-Table Name,Length
+          "zip=$zip" >> $env:GITHUB_OUTPUT
+
+      # Unzip the ZIP as a person would and run the tests from there, with its own Urtzi.exe.
+      - name: Check the ZIP
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          ZIP: ${{ steps.pack.outputs.zip }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $folder = 'Urtzi_' + ($env:VERSION -replace '[^0-9A-Za-z]', '_')
+          $check = Join-Path $env:RUNNER_TEMP 'check'
+          Expand-Archive -LiteralPath (Join-Path dist $env:ZIP) -DestinationPath $check
+          $root = Join-Path $check $folder
+          $top = @(Get-ChildItem -LiteralPath $check)
+          if ($top.Count -ne 1 -or $top[0].Name -ne $folder) { throw "The ZIP should hold one folder, $folder" }
+          foreach ($file in 'Urtzi.exe','Test-Urtzi.cmd','README.md','LICENSE','NOTICE','검증.md','mcp\chakra-host.js','mcp\urtzi-mcp.js','cli\urtzi.js','engine\urtzi-engine.js','chrome\manifest.json','examples\first-light.html') {
+            if (!(Test-Path -LiteralPath (Join-Path $root $file))) { throw "Missing from the ZIP: $file" }
+          }
+          if ((Get-FileHash (Join-Path $root 'Urtzi.exe')).Hash -ne (Get-FileHash Urtzi.exe).Hash) { throw 'Urtzi.exe in the ZIP is not the one just built' }
+          Push-Location $root
+          try {
+            node tests/run-node-tests.cjs
+            if ($LASTEXITCODE -ne 0) { throw 'npm test failed inside the unpacked ZIP' }
+          } finally { Pop-Location }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: urtzi-windows
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    name: Put the ZIP on a draft release
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: urtzi-windows
+          path: dist
+      - name: Create or update the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.build.outputs.version }}
+          ZIP: ${{ needs.build.outputs.zip }}
+        run: |
+          set -euo pipefail
+          cat > notes.md <<EOF
+          Windows용 미리보기 판입니다. 1.0 전이라 바뀌는 부분이 있을 수 있고, 지원(AS)은 하지 않습니다.
+
+          ## 이번 판
+          - (CHANGELOG.md를 보고 여기에 적어 주세요)
+
+          ## 받는 법
+          아래 \`${ZIP}\`을 받아 압축을 새 폴더에 풀고 \`Urtzi.exe\`를 실행합니다. 같이 올린 \`.sha256\` 파일로 받은 파일이 맞는지 확인할 수 있습니다.
+
+          ## 알아 둘 것
+          - Urtzi.exe는 코드 서명이 되어 있지 않습니다(인증서를 살 돈이 없어서). Windows SmartScreen이 "PC를 보호했습니다"나 "알 수 없는 게시자" 경고를 띄우면 **추가 정보 → 실행**을 누르세요. 걱정되면 같은 ZIP의 소스로 직접 빌드할 수 있습니다(\`build.ps1\`, 또는 \`Test-Urtzi.cmd\`).
+          - 이 ZIP은 GitHub Actions가 이 태그의 소스로 빌드하고 \`npm test\`를 통과한 것입니다.
+          - 한계와 부족한 점은 README의 [한계와 부족한 점](https://github.com/${GH_REPO}/blob/${TAG}/README.md#한계와-부족한-점)에 있습니다.
+          EOF
+          prerelease=()
+          case "$VERSION" in 0.*|*-*) prerelease=(--prerelease) ;; esac
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "A release for $TAG already exists: replacing its files only."
+            gh release upload "$TAG" dist/* --clobber
+          else
+            gh release create "$TAG" dist/* --draft "${prerelease[@]}" --verify-tag \
+              --title "Urtzi ${VERSION} · Windows Native Preview" --notes-file notes.md
+          fi
+          gh release view "$TAG" --json name,isDraft,isPrerelease,assets --jq '{name,isDraft,isPrerelease,assets:[.assets[].name]}'
