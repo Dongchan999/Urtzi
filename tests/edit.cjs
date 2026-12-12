@@ -167,5 +167,83 @@ const visible = (f) => f.commands.filter((c) => c.t === 'text').map((c) => c.tex
   for (const k of Object.keys(ne)) assert.equal(typeof ne[k], 'function');
   ne.pointer(30, 30, false, 2); assert(ne.selected().length > 0, 'double click selects through the bridge');
   assert.equal(typeof ne.cut(), 'string');
+  // find and replace through the bridge (src/EditFind.cs)
+  ne.open('사과 하나, 사과 둘\nApple apple', 400);
+  const hit = JSON.parse(ne.find('사과', false, false, false, false));
+  assert.deepEqual([hit.start, hit.end, hit.index, hit.count], [0, 2, 1, 2]);
+  assert.equal(ne.find('없는 말', false, false, false, false), '', 'no match is an empty string');
+  ne.highlight('apple', false, false);
+  let lay = JSON.parse(ne.layout(400, 0, 300)); assert.equal(lay.hits, 2); assert.equal(lay.hitIndex, 0);
+  const one = JSON.parse(ne.replaceNext('사과', '배', false, false));
+  assert.equal(one.replaced, true); assert.equal(ne.text(), '배 하나, 사과 둘\nApple apple'); assert.equal(one.next.start, 6);
+  assert.equal(ne.replaceAll('apple', 'pear', true, false), '1'); assert.equal(ne.text(), '배 하나, 사과 둘\nApple pear');
+  ne.highlight('', false, false); lay = JSON.parse(ne.layout(400, 0, 300)); assert.equal(lay.hits, -1);
+  assert(typeof lay.version === 'number');
+  assert.equal(ne.undo(), '1'); assert.equal(ne.text(), '배 하나, 사과 둘\nApple apple', 'replace all is one undo step');
 }
-console.log('PASS edit: typing, IME, undo groups, clusters, navigation, pointer round trip, random edits = fresh layout, dirty, speed, Windows bridge');
+
+// 10. find and replace: case, whole words, clusters, wrap, undo, highlight, selection kept
+{
+  const ed = make({ text: 'Apple apple pineapple\nAPPLE e\u0301 e', width: 400 });
+  assert.equal(ed.findAll('apple').length, 4, 'case folded by default');
+  assert.deepEqual(ed.findAll('apple', { matchCase: true }).map((h) => h.start), [6, 16]);
+  assert.deepEqual(ed.findAll('apple', { wholeWord: true }).map((h) => h.start), [0, 6, 22], 'pineapple is not a whole word');
+  assert.deepEqual(ed.findAll('e').map((h) => h.start).filter((i) => i >= 28), [31], 'e never matches half of e + combining mark');
+  ed.select(0);
+  assert.equal(ed.find('apple').start, 0); assert.equal(ed.find('apple').start, 6);
+  assert.equal(ed.find('apple', { backward: true }).start, 0);
+  const wrap = ed.find('apple', { backward: true }); assert.equal(wrap.start, 22); assert.equal(wrap.wrapped, true);
+  assert.equal(ed.find('apple').wrapped, true, 'forward from the last match wraps to the first');
+  ed.select(6, 11); assert.equal(ed.find('apple', { incremental: true }).start, 6, 'typing more of the query keeps the place');
+  assert.equal(ed.find('없음'), null); assert.equal(ed.find(''), null);
+  // replaceNext: the selected match only, then the next one is selected
+  ed.select(0);
+  let r = ed.replaceNext('apple', 'pear'); assert.equal(r.replaced, false, 'first press only finds'); assert.equal(r.next.start, 0);
+  r = ed.replaceNext('apple', 'pear'); assert.equal(r.replaced, true); assert(ed.text.startsWith('pear apple'));
+  assert.equal(ed.selectedText().toLowerCase(), 'apple');
+  ed.undo(); assert(ed.text.startsWith('Apple apple'), 'one replace, one undo step');
+  // a replacement that holds the query does not loop
+  ed.setText('aa'); ed.select(0, 1);
+  r = ed.replaceNext('a', 'aa'); assert.equal(ed.text, 'aaa'); assert.equal(r.next.start, 2);
+  // replaceAll: one undo step, overlapping matches, selection follows, CR LF in the replacement
+  ed.setText('aaa xaaa'); assert.equal(ed.replaceAll('aa', 'b'), 2); assert.equal(ed.text, 'ba xba');
+  ed.undo(); assert.equal(ed.text, 'aaa xaaa'); ed.redo(); assert.equal(ed.text, 'ba xba');
+  ed.setText('one two one three'); ed.select(8, 11);
+  assert.equal(ed.replaceAll('one', '1\r\n'), 2); assert.equal(ed.text, '1\n two 1\n three');
+  assert.equal(ed.selectedText(), '1\n', 'a selection inside a match ends at its replacement');
+  ed.setText('가 나 가 다'); ed.select(2, 3); ed.replaceAll('가', '가나다'); assert.equal(ed.selectedText(), '나', 'text after a replacement keeps its selection');
+  assert.equal(ed.replaceAll('없음', 'x'), 0); assert(ed.dirty === false || ed.dirty === true);
+  // highlight: rectangles behind the matches, hit count and which one is selected
+  ed.setText('찾을 말 찾을 말\n찾을'); ed.highlight('찾을'); ed.select(5, 7);
+  const f = ed.layout(), rects = f.commands.filter((c) => c.t === 'rect' && c.fill === '#f6e3a1');
+  assert.equal(f.hits, 3); assert.equal(f.hitIndex, 2); assert.equal(rects.length, 3);
+  ed.highlight(null); assert.equal(ed.layout().hits, undefined);
+  // random replace-all runs keep text and undo consistent
+  let seed = 5; const rnd = (n) => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) % n;
+  const alphabet = ['가', 'a', 'A', ' ', '\n', 'é', '😀', 'b'];
+  for (let k = 0; k < 300; k++) {
+    let t = ''; for (let i = rnd(30); i > 0; i--) t += alphabet[rnd(alphabet.length)];
+    const q = alphabet[rnd(alphabet.length)] + (rnd(2) ? alphabet[rnd(alphabet.length)] : ''), w = alphabet[rnd(alphabet.length)].repeat(rnd(3));
+    ed.setText(t);
+    const n = ed.replaceAll(q.trim() || 'a', w, { matchCase: !!rnd(2) });
+    if (n) { const after = ed.text; ed.undo(); assert.equal(ed.text, t, 'undo restores'); ed.redo(); assert.equal(ed.text, after); }
+    else assert.equal(ed.text, t);
+  }
+}
+
+// 11. edits keep character addresses: with the text from before the edit (Urtzi.exe keeps it,
+// src/EditVersions.cs), an address made before the edit follows the text through it.
+{
+  const A = require('../engine/text-address.js');
+  const before = '머리말 사과는 빨갛다. 본문에서 사과를 말한다. 끝.';
+  const at = before.indexOf('본문에서'), address = A.make('a'.repeat(64), before, at, at + 4);
+  const ed = make({ text: before });
+  ed.replaceAll('사과', '배');
+  let r = A.resolve(ed.text, 'b'.repeat(64), address, { oldPlain: before });
+  assert.equal(r.status, 'relocated'); assert.equal(r.text, '본문에서', 'text moved by a replacement before it');
+  ed.setText(before); ed.replaceAll('본문에서', '본문 안에서');
+  r = A.resolve(ed.text, 'b'.repeat(64), address, { oldPlain: before });
+  assert.equal(r.status, 'approximate'); assert.equal(r.text, '본문 안에서', 'the cited text itself was replaced');
+  assert.equal(A.resolve(ed.text, 'b'.repeat(64), address, {}).status, 'changed', 'without the old text the address is lost');
+}
+console.log('PASS edit: typing, IME, undo groups, clusters, navigation, pointer round trip, random edits = fresh layout, dirty, speed, Windows bridge, find and replace, addresses through edits');

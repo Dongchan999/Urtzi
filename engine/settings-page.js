@@ -115,6 +115,12 @@
     out.push('<p class="act">' + a('map', { on: d.map === false ? '1' : '0' }, d.map === false ? '켜기' : '끄기') + '</p>');
     out.push('</section>');
 
+    // TXT editing: autosave is on unless the person turned it off.
+    out.push('<section class="box"><h2>편집</h2>');
+    out.push('<p class="row">' + state(d.autosave !== false, 'TXT 자동 저장 — 편집 중 손을 멈추면 2초 뒤에, 계속 쓰면 30초마다 저장 (다른 프로그램이 파일을 바꿨으면 멈추고 Ctrl+S에 맡김)') + '</p>');
+    out.push('<p class="act">' + a('autosave', { on: d.autosave === false ? '1' : '0' }, d.autosave === false ? '켜기' : '끄기') + '</p>');
+    out.push('</section>');
+
     out.push('<section class="box"><h2>AI 연결 · Claude Desktop</h2>');
     out.push('<p class="note">Claude Desktop 같은 AI 앱이 Urtzi로 문서를 읽고, 근거를 남기고, 메모를 제안하게 합니다. 연결해도 AI는 문서 폴더 밖을 읽을 수 없고, 메모 확정은 연구 보드에서 사람이 합니다.</p>');
     out.push('<p class="row">' + state(!!d.serverReady, d.serverReady ? 'Urtzi.exe가 직접 연결 (Node.js 필요 없음)' : 'MCP 실행 파일 없음') + '</p>');

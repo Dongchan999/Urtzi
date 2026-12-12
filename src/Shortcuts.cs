@@ -20,6 +20,8 @@ namespace Urtzi {
             new[]{"Ctrl+A · Ctrl+C","모두 선택 · 복사"},
             new[]{"Ctrl+Shift+C · Ctrl+Shift+V","고른 글의 글자 주소 복사 · 복사한 글자 주소 열기"},
             new[]{"Ctrl+E","TXT 편집 ↔ 읽기"},
+            new[]{"Ctrl+S (편집 중)","저장 · 자동 저장은 설정 → 편집에서 켜고 끔"},
+            new[]{"Ctrl+F · Ctrl+H (편집 중)","찾기 · 찾아 바꾸기 — Enter·F3 다음, Shift+Enter 이전, 바꿀 칸에서 Enter 하나 바꾸기, Ctrl+Shift+Enter 모두 바꾸기 (Ctrl+Z 한 번에 되돌림)"},
             new[]{"Ctrl+Shift+A","AI 대화"},
             new[]{"Ctrl+Shift+D","일정 · 할 일"},
             new[]{"Ctrl+Shift+L","곁 칸 (문서 목록·목차, AI 칸)"},

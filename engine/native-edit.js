@@ -34,11 +34,24 @@ var nativeEdit = (function (engine) {
     text: function () { return need().text; },
     dirty: function () { return need().dirty ? '1' : ''; },
     markSaved: function () { need().markSaved(); return done(); },
+    // Find and replace (src/EditFind.cs). JSON out; '' when nothing matches.
+    find: function (query, matchCase, wholeWord, backward, incremental) {
+      var r = need().find(query, { matchCase: !!matchCase, wholeWord: !!wholeWord, backward: !!backward, incremental: !!incremental });
+      return r ? JSON.stringify(r) : '';
+    },
+    replaceNext: function (query, replacement, matchCase, wholeWord) {
+      return JSON.stringify(need().replaceNext(query, replacement, { matchCase: !!matchCase, wholeWord: !!wholeWord }));
+    },
+    replaceAll: function (query, replacement, matchCase, wholeWord) {
+      return String(need().replaceAll(query, replacement, { matchCase: !!matchCase, wholeWord: !!wholeWord }));
+    },
+    highlight: function (query, matchCase, wholeWord) { need().highlight(query, { matchCase: !!matchCase, wholeWord: !!wholeWord }); return done(); },
     layout: function (width, top, height) {
       var e = need(); e.setWidth(width);
       var f = e.layout({ top: top, height: height });
       return JSON.stringify({ height: f.height, commands: f.commands, caret: f.caret, composing: f.composing, dirty: e.dirty,
-        length: e.text.length, selected: Math.abs(e.selection.caret - e.selection.anchor) });
+        length: e.text.length, selected: Math.abs(e.selection.caret - e.selection.anchor), version: f.version,
+        hits: f.hits == null ? -1 : f.hits, hitIndex: f.hitIndex || 0 });
     },
   };
 })(UrtziEngine);
