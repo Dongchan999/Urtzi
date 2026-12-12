@@ -42,6 +42,16 @@
           n.status = e.type === 'note.accept' ? 'accepted' : 'rejected';
           n.decided = e.at || null; n.reason = e.reason || null;
         }
+      } else if (e.type === 'evidence.move') {
+        // memory follow: evidence whose quoted text moved in its file gets its new place.
+        if (!n) { problems.push({ line: i + 1, problem: 'unknown note ' + e.id }); return; }
+        var k = e.index, old = n.evidence[k];
+        if (typeof k !== 'number' || !old) { problems.push({ line: i + 1, problem: 'unknown evidence ' + e.id + '[' + k + ']' }); return; }
+        var moved = {};
+        for (var key in old) if (Object.prototype.hasOwnProperty.call(old, key)) moved[key] = old[key];
+        ['address', 'start', 'end', 'before', 'after'].forEach(function (f) { if (e[f] != null) moved[f] = e[f]; });
+        moved.moved = e.at || null;
+        n.evidence = n.evidence.slice(); n.evidence[k] = moved;
       } else problems.push({ line: i + 1, problem: 'unknown event ' + e.type });
     });
     return { notes: notes, seq: seq, problems: problems };

@@ -5,13 +5,13 @@
 //   node cli/urtzi.js render <file> [--width 760] [--commands] [--pretty] [--svg out.svg | --svg -]
 //   node cli/urtzi.js query  <file> [--width 760] (--at N | --find TEXT | --region x,y,w,h | --overflow | --inspect x,y)
 //   node cli/urtzi.js outline <file> [--width 760]
-//   node cli/urtzi.js resolve <file> <urtzi://address> [--quote TEXT]
+//   node cli/urtzi.js resolve <file> <urtzi://address> [--quote TEXT] [--old OLDFILE] [--before TEXT --after TEXT] [--follow]
 //   node cli/urtzi.js address <file> (--range START-END | --find TEXT [--nth N])   (docs/ADDRESS.md)
-//   node cli/urtzi.js open <file>#<urtzi://address> [--quote TEXT]   resolve, with the file taken from the link
+//   node cli/urtzi.js open <file>#<urtzi://address> [same options as resolve]   resolve, with the file taken from the link
 //     render, query, outline, report and resolve take --rules <rules.json>: blocked files are refused
 //     and ranges the person hid (rules mask) are masked, as an agent would get them
 //   node cli/urtzi.js board  <cards.json> [--width 900] [--explain]
-//   node cli/urtzi.js memory <folder> list|propose|accept|reject|edit|forget|check|board ...
+//   node cli/urtzi.js memory <folder> list|propose|accept|reject|edit|forget|check|follow|board ...
 //   node cli/urtzi.js rules <rules.json> init|show|grade|ungrade|grant|revoke|check|mask|unmask|masks ...   (docs/RULES.md)
 //   node cli/urtzi.js plan <memory folder> list|add|confirm|reject|done|undone|cancel|edit|due ...   (docs/PLAN.md)
 //   node cli/urtzi.js search <folder> <words...> [--limit 20] [--rules <rules.json>]
@@ -325,11 +325,21 @@ function parseAddress(text) {
 // place), ambiguous (found it at several), changed (range holds other text),
 // unverified (document changed and the address has no ~check to compare),
 // out-of-range, or mismatch (same bytes but different text: another engine version).
-function resolve(r, address, quote) {
+// Following an edited document (more.old: the old version rendered; more.before/after:
+// the text around the quote; more.follow): approximate (placed, the text differs) or
+// lost (nowhere close), and ambiguous copies ranked by context. docs/ADDRESS.md.
+function resolve(r, address, quote, more) {
   const a = parseAddress(address), plain = r.plain, out = r.out;
+  more = more || {};
   const base = { schema: RESOLVE_SCHEMA, engine: E.version, cli: CLI_VERSION, requested: String(address).trim(),
     source: out.source, provenance: out.provenance };
-  const res = Object.assign(base, A.resolve(plain, out.source.sha256, a, { quote }));
+  const opts = { quote, before: more.before, after: more.after, follow: more.follow };
+  if (more.old) {
+    opts.oldPlain = more.old.plain;
+    base.old = { name: more.old.out.source.name, sha256: more.old.out.source.sha256,
+      madeFrom: more.old.out.source.sha256.slice(0, 16) === a.doc };
+  }
+  const res = Object.assign(base, A.resolve(plain, out.source.sha256, a, opts));
   if (A.found(res.status)) {
     const line = r.lines.find((l) => res.start >= l.start && res.start < l.end) || null;
     res.at = line ? { x: line.x, y: line.y, w: line.w, h: line.h } : null;
@@ -359,6 +369,7 @@ function address(r, opts) {
   const line = r.lines.find((l) => start >= l.start && start < l.end) || null;
   return { schema: ADDRESS_SCHEMA, engine: E.version, cli: CLI_VERSION, source: out.source, provenance: out.provenance,
     start, end, text: plain.slice(start, end), address: addr, link: A.link(opts.linkFile || out.source.name, addr),
+    context: A.context(plain, start, end),
     at: line ? { x: line.x, y: line.y, w: line.w, h: line.h } : null };
 }
 
@@ -525,6 +536,10 @@ function parse(argv) {
     else if (a === '--overflow') o.overflow = true;
     else if (a === '--explain') o.explain = true;
     else if (a === '--quote') o.quote = v();
+    else if (a === '--before') o.before = v();
+    else if (a === '--after') o.after = v();
+    else if (a === '--old') o.old = v();
+    else if (a === '--follow') o.follow = true;
     else if (a === '--range') {
       const m = /^(\d+)-(\d+)$/.exec(v());
       if (!m) throw usage('--range is START-END (UTF-16 offsets)');
@@ -550,7 +565,7 @@ function parse(argv) {
 function memoryMain(argv) {
   const M = require('./memory.js');
   const dir = argv[1], action = argv[2];
-  if (!dir || !action) throw usage('memory <folder> list|propose|accept|reject|edit|forget|check|board');
+  if (!dir || !action) throw usage('memory <folder> list|propose|accept|reject|edit|forget|check|follow|board');
   const o = { status: [], evidence: [], rest: [] };
   for (let i = 3; i < argv.length; i++) {
     const a = argv[i], v = () => { if (i + 1 >= argv.length) throw usage(a + ' needs a value'); return argv[++i]; };
@@ -582,6 +597,7 @@ function memoryMain(argv) {
     case 'edit': json = M.edit(dir, id(), { text: o.text, topic: o.topic }); break;
     case 'forget': json = M.forget(dir, id()); break;
     case 'check': json = M.check(dir); break;
+    case 'follow': json = M.follow(dir); break;
     case 'board': json = M.writeBoard(dir, { out: o.out, status, includeSensitive: o.includeSensitive }); break;
     default: throw usage('unknown memory action ' + action);
   }
@@ -814,7 +830,8 @@ function main(argv) {
         source: r.out.source, measure: r.out.measure }, pretty: o.pretty };
     }
     const answer = o.cmd === 'evidence' ? readAnswer(o.answer) : null;
-    const out = o.cmd === 'render' ? r.out : o.cmd === 'outline' ? outline(r) : o.cmd === 'resolve' ? resolve(r, o.address, o.quote) :
+    const out = o.cmd === 'render' ? r.out : o.cmd === 'outline' ? outline(r) : o.cmd === 'resolve' ? resolve(r, o.address, o.quote,
+      { before: o.before, after: o.after, follow: o.follow, old: o.old ? render(guarded(readSource(o.old), o.old, o.rules), o) : null }) :
       o.cmd === 'address' ? address(r, Object.assign({ linkFile: o.file }, o)) :
       o.cmd === 'report' ? report(r, o) : o.cmd === 'evidence' ? evidence(r, answer) : query(r, o);
     // last net: no hidden text in any string, except what the caller handed in (o, the answer)

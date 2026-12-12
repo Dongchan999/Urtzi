@@ -38,8 +38,11 @@ node cli/urtzi.js memory <폴더> reject  n4 [--reason 이유]
 node cli/urtzi.js memory <폴더> edit    n3 [--text 글] [--topic 주제]
 node cli/urtzi.js memory <폴더> forget  n3
 node cli/urtzi.js memory <폴더> check
+node cli/urtzi.js memory <폴더> follow
 node cli/urtzi.js memory <폴더> board   [--out 파일.html] [--all]
 ```
+
+`check`는 아무것도 고치지 않고, 문서가 바뀐 근거를 따라가 봅니다. 같은 글이 다른 곳에 있으면 `relocated`와 새 주소(`now`), 글이 고쳐졌으면 가장 비슷한 곳과 `approximate`(`score`, 지금 글 `text`), 비슷한 곳도 없으면 `lost`입니다. 셋 다 `needsReview`에 들어갑니다. `follow`는 그중 똑같은 글이 옮겨 간 근거만 새 자리로 옮깁니다. 기록에 `evidence.move` 사건이 붙고 인용 글은 그대로입니다. 고쳐지거나 사라진 근거는 옮기지 않고 `needsReview`로 돌려주니, 메모를 고치거나 보류해 주세요. 근거는 제안할 때 앞뒤 문맥 32글자(`before`, `after`)를 같이 저장해 따라가기에 씁니다(따라가는 방식은 [ADDRESS.md](ADDRESS.md#바뀐-문서-따라가기-follow)).
 
 `<폴더>` 자리에 `.jsonl` 파일을 바로 줘도 됩니다. `board`는 기록 파일 옆에 `board.html`을 만듭니다. 다른 사람에게 보내거나 다른 프로그램으로 볼 정적 사본이며, 버튼 없이 근거 파일 링크만 있습니다. 기본은 확정과 제안만, `--all`이면 보류도 넣습니다.
 

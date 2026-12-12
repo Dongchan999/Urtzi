@@ -161,15 +161,19 @@ const TOOLS = [
   {
     name: 'urtzi_resolve',
     title: 'Check a cited address',
-    description: 'Look up an urtzi://<doc>/<start>-<end>~<check> address in a document and say whether it still holds the cited text: exact, same-text (document changed, range unchanged), relocated (text moved; returns the new address), ambiguous, changed, unverified, mismatch or out-of-range (schema urtzi.resolve/1). Pass quote to find text that moved.',
+    description: 'Look up an urtzi://<doc>/<start>-<end>~<check> address in a document and say whether it still holds the cited text: exact, same-text (document changed, range unchanged), relocated (text moved; returns the new address), ambiguous, changed, unverified, mismatch or out-of-range (schema urtzi.resolve/1). Pass quote to find text that moved. To follow an edited document, also pass before/after (the text around the quote, from urtzi_address context) or old_path (the old version): edited text then gives approximate (placed, but the text differs: show it to the person) and text that is gone gives lost.',
     inputSchema: { type: 'object', required: ['address'], properties: Object.assign({}, sourceProps, {
       address: { type: 'string', description: 'An urtzi:// address from urtzi_outline, urtzi_query or an earlier citation.' },
       quote: { type: 'string', minLength: 1, maxLength: 10000, description: 'The cited text, used to find it if the document changed.' },
+      before: { type: 'string', maxLength: 200, description: 'Text just before the cited range when it was cited.' },
+      after: { type: 'string', maxLength: 200, description: 'Text just after the cited range when it was cited.' },
+      old_path: { type: 'string', description: 'The document as it was when cited (a file under the server root), to follow the address through the edits.' },
     }), additionalProperties: false },
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
     run(a) {
       if (typeof a.address !== 'string') throw fail('address must be a string');
-      return cli.resolve(cli.render(sourceOf(a), layoutOpts(a)), a.address, a.quote);
+      const old = a.old_path != null ? cli.render(sourceOf({ path: a.old_path }), layoutOpts(a)) : null;
+      return cli.resolve(cli.render(sourceOf(a), layoutOpts(a)), a.address, a.quote, { before: a.before, after: a.after, old });
     },
   },
   {
@@ -322,7 +326,7 @@ if (M) TOOLS.push(
   {
     name: 'urtzi_memory_check',
     title: 'Check memory evidence',
-    description: 'Re-read every cited file and report, per note, whether its evidence still says the same thing (exact, same-text, relocated, changed, missing-file …). needsReview lists notes whose evidence moved or changed. Changes nothing.',
+    description: 'Re-read every cited file and report, per note, whether its evidence still says the same thing (exact, same-text, relocated, approximate, lost, ambiguous, missing-file …). Edited documents are followed: relocated gives the new address (now), approximate the closest edited text (text, score) for the person to judge, lost means nothing close is left. needsReview lists notes whose evidence moved or changed. Changes nothing; only the person moves evidence (memory follow).',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
     run() { return M.check(MEMORY, { readFile: (p) => sourceOf({ path: p }) }); },

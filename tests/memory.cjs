@@ -55,7 +55,7 @@ assert(c.results.find((r) => r.id === 'n1').evidence[0].now.startsWith('urtzi://
 assert.deepEqual(c.needsReview, ['n1'], 'moved evidence is shown to the person');
 fs.writeFileSync(doc, '<p>전혀 다른 글</p>');
 c = run('memory', mem, 'check');
-assert(['changed', 'out-of-range'].includes(c.results[0].evidence[0].status)); assert(c.needsReview.includes('n1'));
+assert.equal(c.results[0].evidence[0].status, 'lost', 'nothing close to the quote is left'); assert(c.needsReview.includes('n1'));
 fs.unlinkSync(doc);
 assert.equal(run('memory', mem, 'check').results[0].evidence[0].status, 'missing-file');
 

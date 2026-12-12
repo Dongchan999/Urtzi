@@ -217,10 +217,19 @@ namespace Urtzi {
             if(found<0 || text.IndexOf(quote,found+1,StringComparison.Ordinal)>=0) return -1;
             return found;
         }
+        // How the last ShowRange found its text when the document had changed: null (as cited),
+        // "ambiguous" (several copies; the nearest one) or "approximate" (the text was edited;
+        // the closest place). engine/text-address.js follow, docs/ADDRESS.md.
+        public string Followed { get; private set; }
         public bool ShowRange(int start,int end,string quote) {
+            Followed=null;
             int index=EvidenceStart(engine.Plain ?? "",start,end,quote);
-            if(index<0) return false;
             int length=String.IsNullOrEmpty(quote) ? end-start : quote.Length;
+            if(index<0 && !String.IsNullOrEmpty(quote)) {
+                int fs,fe; string how=FollowQuote(start,end,quote,out fs,out fe);
+                if(how!=null) { index=fs; length=fe-fs; Followed=how; }
+            }
+            if(index<0) return false;
             searchTerm=null; match=-1; anchor=index; caret=index+length;
             double y=engine.Locate(index,true);
             if(y>=0) {
@@ -228,6 +237,23 @@ namespace Urtzi {
                 frame=engine.Viewport(scroll,ActualHeight); paint=new PaintIndex(frame.commands);
             }
             InvalidateVisual(); return true;
+        }
+        string FollowQuote(int start,int end,string quote,out int fs,out int fe) {
+            fs=fe=-1;
+            try {
+                var js=new System.Web.Script.Serialization.JavaScriptSerializer {MaxJsonLength=int.MaxValue};
+                var args=new Dictionary<string,object> {{"plain",engine.Plain ?? ""},{"start",start},{"end",end},{"quote",quote}};
+                var r=js.DeserializeObject(engine.Address("follow",js.Serialize(args))) as Dictionary<string,object>;
+                if(r==null || !r.ContainsKey("status")) return null;
+                string s=r["status"] as string;
+                if(s=="ambiguous" && r.ContainsKey("candidates")) {
+                    var list=r["candidates"] as object[];
+                    r=list!=null && list.Length>0 ? list[0] as Dictionary<string,object> : null;
+                    if(r==null) return null;
+                } else if(s!="exact" && s!="relocated" && s!="approximate") return null;
+                fs=Convert.ToInt32(r["start"]); fe=Convert.ToInt32(r["end"]);
+                return s=="exact" || s=="relocated" ? "relocated" : s;
+            } catch(Exception) { fs=fe=-1; return null; }
         }
         // In-document links (#id): bring the target near the top, like an outline link.
         // False when the link points outside this document (the host follows it instead);

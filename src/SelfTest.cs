@@ -1303,6 +1303,12 @@ namespace Urtzi {
             Require((string)moved["status"]=="relocated" && Convert.ToInt32(moved["start"])==at+8,"옮겨 간 글자 주소");
             Require(call("parse",new System.Collections.Generic.Dictionary<string,object>{{"text","urtzi:open"}}).ContainsKey("problem"),"글자 주소가 아닌 것");
             Require(Reader.LooksLikeAddress("a.html#urtzi://"+new string('a',16)+"/1-2") && !Reader.LooksLikeAddress("urtzi:open?path=x"),"글자 주소 링크 알아보기");
+            // following an edited document: one word of the cited sentence changed
+            string said="첫 문장입니다. 둘째 문장은 여기에 있습니다. 셋째 문장도 있습니다.", now="머리말. "+said.Replace("있습니다. 셋째","있었습니다. 셋째");
+            int cs=said.IndexOf("둘째"), ce=said.IndexOf("있습니다")+4;
+            var followed=call("follow",new System.Collections.Generic.Dictionary<string,object>{{"plain",now},{"start",cs},{"end",ce},{"quote",said.Substring(cs,ce-cs)}});
+            Require((string)followed["status"]=="approximate" && now.Substring(Convert.ToInt32(followed["start"]),Convert.ToInt32(followed["end"])-Convert.ToInt32(followed["start"]))=="둘째 문장은 여기에 있었습니다","고친 글 따라가기 "+json.Serialize(followed));
+            Require((string)call("follow",new System.Collections.Generic.Dictionary<string,object>{{"plain","전혀 다른 글"},{"start",cs},{"end",ce},{"quote",said.Substring(cs,ce-cs)}})["status"]=="lost","사라진 글은 못 찾음");
         }
         // Side panes: outline and topics on the left, the AI's column of cards on the right.
         static void VerifyPanes(string output) {

@@ -23,6 +23,10 @@
       "type": "string",
       "description": "The file as given, '#', then the address. Urtzi.exe and `urtzi open` follow it."
     },
+    "context": {
+      "type": "object", "required": ["before", "after"],
+      "description": "Up to 32 characters of reading text on each side of the range. Keep them with the quote so the text can be followed after the document is edited (docs/ADDRESS.md)."
+    },
     "at": { "type": ["object", "null"] }
   }
 }

@@ -144,7 +144,7 @@ namespace Urtzi {
         void ShowPendingRange(bool canSelect) {
             var p=pendingRange; pendingRange=null;
             if(p==null || !canSelect || !String.Equals(p.path,currentPath,StringComparison.OrdinalIgnoreCase)) return;
-            if(view.ShowRange(p.start,p.end,p.quote)) status.Text="근거 위치: “"+Shorten(p.quote,60)+"”　·　Alt+← 연구 보드로";
+            if(view.ShowRange(p.start,p.end,p.quote)) status.Text=FollowNote(p.quote) ?? "근거 위치: “"+Shorten(p.quote,60)+"”　·　Alt+← 연구 보드로";
             else status.Text="문서가 바뀌어 근거 글을 찾지 못했습니다: “"+Shorten(p.quote,60)+"”";
         }
     }

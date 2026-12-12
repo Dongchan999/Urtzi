@@ -51,10 +51,10 @@ claude mcp add urtzi -- node /경로/mcp/urtzi-mcp.js --root /경로/문서폴�
 | `urtzi_query` | 원문 위치의 글자 상자(`at`), 글귀의 화면 상자(`find`), 영역의 글(`region`), 넘친 곳(`overflow`) 중 하나를 묻습니다. | 문서 인수 + 질문 하나 |
 | `urtzi_outline` | 제목·표·그림·링크를 문서 순서로, 원문 범위·화면 위치·urtzi:// 주소와 함께 돌려줍니다(`urtzi.outline/1`). 긴 문서를 나눠 읽기 전에 씁니다. | 문서 인수, `maxItems`(기본 500) |
 | `urtzi_address` | 글자 범위(`start`, `end`)나 글귀(`find`, `nth`)의 urtzi:// 주소와 링크를 만듭니다(`urtzi.address/1`). 어느 폭에서도 같은 주소이고 Urtzi.exe에서 그 글자로 열립니다. | 문서 인수, `start`·`end` 또는 `find` |
-| `urtzi_resolve` | 인용한 urtzi:// 주소가 지금 문서에서도 같은 글을 가리키는지 확인합니다. 옮겨 갔으면 새 주소를 줍니다(`urtzi.resolve/1`). | 문서 인수, `address`, `quote` |
+| `urtzi_resolve` | 인용한 urtzi:// 주소가 지금 문서에서도 같은 글을 가리키는지 확인합니다. 옮겨 갔으면 새 주소를 줍니다(`urtzi.resolve/1`). `before`·`after`(인용할 때의 앞뒤 문맥)나 `old_path`(옛 판 파일)를 주면 고쳐진 글도 따라가서 `approximate`(확인 필요)나 `lost`를 줍니다. | 문서 인수, `address`, `quote`, `before`, `after`, `old_path` |
 | `urtzi_memory_propose` | (`--memory`일 때) 메모를 제안합니다. 근거 주소가 정확히 맞아야 받습니다. 상태는 사람이 정할 때까지 "제안". | `text`, `topic`, `evidence: [{path, address}]`, `agent` |
 | `urtzi_memory_search` | (`--memory`일 때) 메모를 낱말·주제·상태로 찾습니다. | `query`, `topic`, `status`, `limit` |
-| `urtzi_memory_check` | (`--memory`일 때) 모든 근거를 다시 읽어 바뀐 메모를 알려 줍니다. 아무것도 고치지 않습니다. | 없음 |
+| `urtzi_memory_check` | (`--memory`일 때) 모든 근거를 다시 읽어 바뀐 메모를 알려 줍니다. 옮겨 간 근거(`relocated`), 고쳐진 근거(`approximate`), 사라진 근거(`lost`)를 따라가 보고 알려 줄 뿐 아무것도 고치지 않습니다. 옮기는 일은 사람이 `memory follow`로 합니다. | 없음 |
 | `urtzi_report` | 읽기 일꾼 보고서(`urtzi.report/1`): 핵심 문장·핵심어·날짜·수치·제목과 주소. 긴 문서는 이것부터. | 문서 인수, `sentences` |
 | `urtzi_evidence` | 답의 문장마다 문서의 근거 범위(주소 포함)와 판정(`supported`·`weak`·`unsupported`·`skipped`)을 AI 없이 돌려줍니다(`urtzi.evidence/1`). 요약을 사람에게 주기 전에 돌려서 근거 없는 문장을 고치거나 빼게 합니다. 차단 문서는 거절합니다. | 문서 인수, `answer` |
 | `urtzi_search` | 문서 폴더에서 모든 낱말이 들어 있는 파일(HTML·TXT·SVG·Excel)과 발췌, 첫 낱말의 주소. 차단 파일 제외, 민감 파일이 걸리면 세션 표시. | `query`, `limit` |

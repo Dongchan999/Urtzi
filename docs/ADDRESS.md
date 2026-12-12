@@ -42,7 +42,7 @@ file:///C:/문서/회의록.html#urtzi://bd960658d37dcc91/219-223~2a2eead1
 | Urtzi.exe | 글을 끌어서 고르고 **Ctrl+Shift+C**(또는 오른쪽 클릭 → 글자 주소 복사). 클립보드에 링크가 들어갑니다. | **Ctrl+Shift+V**로 클립보드의 주소·링크 열기, 문서 속 링크 클릭, `Urtzi.exe "<링크>"` |
 | 명령줄 | `node cli/urtzi.js address <파일> --range 219-223` 또는 `--find 글귀 [--nth 2]` (`urtzi.address/1`) | `node cli/urtzi.js open "<링크>"`, `node cli/urtzi.js resolve <파일> <주소>` (`urtzi.resolve/1`) |
 | MCP | `urtzi_address` (범위나 글귀), `urtzi_query`·`urtzi_outline`·`urtzi_report`의 `address` | `urtzi_resolve` |
-| JavaScript | `require('urtzi/address').make(hash, plain, start, end)` | `.resolve(plain, hash, address, { quote })` |
+| JavaScript | `require('urtzi/address').make(hash, plain, start, end)` | `.resolve(plain, hash, address, { quote })`, 바뀐 문서는 아래 따라가기 |
 
 Urtzi.exe는 주소를 열 때 이 순서로 문서를 찾습니다.
 
@@ -64,11 +64,34 @@ Urtzi.exe는 주소를 열 때 이 순서로 문서를 찾습니다.
 | `changed` | 그 범위 글이 바뀌었고 다른 곳에도 없음 | 고르지 않고 알림 |
 | `mismatch` | 같은 파일인데 글이 다름(엔진 판 차이) | 고르지 않고 알림 |
 | `out-of-range` | 범위가 문서 끝을 넘음 | 고르지 않고 알림 |
+| `approximate` | (따라가기) 글이 고쳐져 똑같은 글은 없지만 가장 비슷한 곳을 찾음. `score`, 새 `address` | 고르고 "확인해 주세요"라고 알림 |
+| `lost` | (따라가기) 비슷한 곳도 없음. 가까운 곳이 있으면 `closest` | 고르지 않고 알림 |
 
 옮겨 간 글은 인용 글귀(`quote`)가 있으면 그 글귀로, 없으면 같은 길이 구간의 검사값을 밀어 가며 찾습니다(명령줄은 2천만 글자, 앱은 2백만 글자까지 계산).
+
+## 바뀐 문서 따라가기 (follow)
+
+문서를 고친 뒤에도 주소, 메모의 근거, 인용이 그 글을 따라가게 하는 방법입니다. 위 표의 `changed`·`ambiguous`에서 더 나아가, 실마리가 있으면 이렇게 찾습니다.
+
+1. **옛 글이 있으면**(`oldPlain`, 명령줄 `--old 옛파일`, MCP `old_path`): 옛 글과 새 글을 낱말 단위로 비교(Myers diff, 고친 곳이 1천 개를 넘으면 한 번씩만 나오는 줄끼리 맞춤)해서 옛 위치를 새 위치로 옮깁니다. 그 자리에 같은 글이 있으면 `relocated`(`by: "diff"`)입니다.
+2. **인용 글과 앞뒤 문맥이 있으면**(`quote`, `before`, `after`): 같은 글이 여러 곳이면 앞뒤 문맥이 가장 닮은 곳을 고릅니다(`by: "context"`). 문맥으로도 가릴 수 없으면 `ambiguous`이고 `candidates`를 닮은 순서, 원래 자리에서 가까운 순서로 줍니다.
+3. **인용 글이 고쳐졌으면**: 인용 글의 앞·뒤 조각과 문맥 조각이 있는 곳을 후보로 삼아, 글이 얼마나 닮았는지(짧은 글은 편집 거리, 긴 글은 두 글자 조각 겹침)와 문맥이 얼마나 닮았는지로 점수(`score`, 0~1)를 매깁니다. 인용 글 닮음이 0.5 이상이고 전체 점수가 0.6 이상이면 `approximate`, 아니면 `lost`입니다.
+
+`approximate`는 자리를 찾았지만 글이 원래와 다르다는 뜻이므로 사람이 확인해야 합니다. 따라가기는 부탁할 때만 합니다(`follow: true`, 또는 `before`·`after`·`oldPlain`을 줄 때). 주지 않으면 예전과 똑같이 `changed`를 돌려줍니다.
+
+문맥은 범위 앞뒤 32글자입니다. `urtzi address`와 `urtzi_address`가 `context: {before, after}`로 돌려주고, 메모 근거는 제안할 때 함께 저장합니다.
+
+| 곳 | 쓰는 법 |
+|---|---|
+| JavaScript | `resolve(plain, hash, address, { quote, before, after, oldPlain, follow })`, 주소 없이 범위만 있으면 `follow(plain, { start, end, quote, before, after }, { oldPlain })`, 오프셋만 옮기려면 `diffMap(oldPlain, newPlain)(offset, 'start' 또는 'end')` |
+| 명령줄 | `resolve <새 파일> <주소> --old <옛 파일>` 또는 `--quote 글 --before 앞 --after 뒤`. `open`도 같은 옵션. 결과의 `old.madeFrom`은 옛 파일이 그 주소를 만든 파일인지 알려 줍니다. |
+| MCP | `urtzi_resolve`의 `before`, `after`, `old_path` |
+| 메모 | `memory <폴더> check`가 따라가서 `relocated`·`approximate`·`lost`를 알려 주고, `memory <폴더> follow`는 똑같은 글이 옮겨 간 근거만 새 자리로 옮깁니다(`evidence.move` 사건). 고쳐진 글(`approximate`)과 사라진 글(`lost`)은 옮기지 않고 `needsReview`에 남깁니다. |
+| Urtzi.exe | 연구 보드, 대화창, 옆 칸의 근거를 누를 때 인용 글이 그대로 없으면 따라갑니다. 같은 글이 여러 곳이면 원래 자리에서 가장 가까운 곳을, 글이 고쳐졌으면 가장 비슷한 곳을 고르고 상태 줄에 그렇다고 알립니다. |
 
 ## 다른 기능에서 쓸 때
 
 - 범위를 남길 때는 `start`·`end`만 두지 말고 주소와 인용 글을 같이 두세요. 주소는 어느 판의 어느 글이었는지를, 인용 글은 문서가 바뀐 뒤 찾아갈 실마리를 줍니다.
 - 범위는 늘 엔진의 읽기 글 기준입니다. 원본 HTML의 바이트 위치나 화면 좌표와 섞지 마세요.
 - 형식은 바꾸지 않습니다(`docs/SCHEMA.md`). 새 정보가 필요하면 주소 옆 필드로 둡니다.
+- 나중에 문서가 바뀌어도 찾아가게 하려면 인용 글 옆에 앞뒤 문맥(`context()`, 32글자)도 두세요. `approximate`가 나오면 바로 믿지 말고 사람에게 보여 주세요.

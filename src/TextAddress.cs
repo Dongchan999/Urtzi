@@ -138,6 +138,12 @@ namespace Urtzi {
             if(p==null || !canSelect || !String.Equals(p.path,currentPath,StringComparison.OrdinalIgnoreCase)) return;
             ShowAddress(p.address);
         }
+        // A status line when ShowRange followed edited text (null when the text was as cited).
+        string FollowNote(string quote) {
+            if(view.Followed=="approximate") return "문서가 바뀌어 근거 글과 가장 비슷한 곳을 골랐습니다. 확인해 주세요. 원래 글: “"+Shorten(quote ?? "",50)+"”";
+            if(view.Followed=="ambiguous") return "문서가 바뀌었고 같은 글이 여러 곳에 있어 원래 자리에서 가장 가까운 곳을 골랐습니다.";
+            return null;
+        }
         void ShowAddress(string address) {
             string hash;
             try { hash=CurrentHash(); } catch(Exception) { hash=null; }

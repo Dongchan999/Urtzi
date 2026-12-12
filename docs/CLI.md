@@ -6,11 +6,11 @@
 node cli/urtzi.js render <파일> [--width 760] [--commands] [--pretty] [--svg 파일.svg | --svg -]
 node cli/urtzi.js query  <파일> [--width 760] --at N | --find 글자 | --region x,y,w,h | --overflow | --inspect x,y
 node cli/urtzi.js outline <파일> [--width 760]
-node cli/urtzi.js resolve <파일> <urtzi://주소> [--quote 글귀]
+node cli/urtzi.js resolve <파일> <urtzi://주소> [--quote 글귀] [--old 옛파일] [--before 앞 --after 뒤] [--follow]
 node cli/urtzi.js address <파일> --range 시작-끝 | --find 글귀 [--nth N]
-node cli/urtzi.js open <파일>#<urtzi://주소> [--quote 글귀]
+node cli/urtzi.js open <파일>#<urtzi://주소> [resolve와 같은 옵션]
 node cli/urtzi.js board  <카드.json> [--width 900] [--explain]
-node cli/urtzi.js memory <폴더> list|propose|accept|reject|edit|forget|check|board   (docs/MEMORY.md)
+node cli/urtzi.js memory <폴더> list|propose|accept|reject|edit|forget|check|follow|board   (docs/MEMORY.md)
 node cli/urtzi.js rules <rules.json> init|show|grade|ungrade|check|grant|revoke|mask|masks|unmask   (docs/RULES.md)
 node cli/urtzi.js snapshot <파일이나 폴더...> [--width 360,760] [--font 글꼴.ttf] [--out urtzi.snap.json]   (docs/SNAPSHOT.md)
 node cli/urtzi.js check [urtzi.snap.json] [--update] [--text]   배치가 바뀌면 종료 코드 1
@@ -91,6 +91,10 @@ urtzi://bd960658d37dcc91/16-25~8905054a
 | `unverified` | 파일이 바뀌었고 주소에 검사값이 없어 확인 불가 |
 | `mismatch` | 같은 파일인데 글이 다름(엔진 버전 차이) |
 | `out-of-range` | 범위가 문서 끝을 넘음 |
+| `approximate` | (따라가기) 글이 고쳐졌지만 가장 비슷한 곳을 찾음. `score`와 새 `address` |
+| `lost` | (따라가기) 비슷한 곳도 없음 |
+
+문서를 고친 뒤 따라가려면 `--old 옛파일`(옛 글과 비교)이나 `--quote 글 --before 앞 --after 뒤`(`address`가 돌려준 `context`)를 주세요. `--follow`는 `--quote`만으로 따라가게 합니다. 자세한 방식은 [ADDRESS.md](ADDRESS.md#바뀐-문서-따라가기-follow)에 있습니다.
 
 글이 옮겨 갔을 때는 같은 길이의 구간을 검사값으로 찾습니다(최대 2천만 글자 계산). `--quote 글귀`를 주면 그 글귀로 찾습니다. 형식은 `schema/urtzi.resolve-1.schema.json`입니다.
 
