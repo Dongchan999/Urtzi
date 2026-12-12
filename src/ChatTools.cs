@@ -110,7 +110,7 @@ namespace Urtzi {
             string file=OpenFileOrNull(), plain=engine.Plain ?? "";
             var info=await Task.Run(()=>HiddenFor(file,plain));
             if(!info.ok && info.masks==0) return ToolJson(new Dictionary<string,object>{{"error","The person's hidden ranges could not be checked ("+info.reason+"), so nothing is returned. Ask the person to check Urtzi's settings."}});
-            return NetResult(result,info);
+            return NetResult(result,NotGiven(info,ToolJson(a)));
         }
 
         async Task<string> RunToolUnchecked(string name,Dictionary<string,object> a) {

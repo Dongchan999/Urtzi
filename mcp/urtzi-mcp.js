@@ -491,8 +491,8 @@ function hiddenTexts() {
     return { sha256: src.sha256, plain: cli.render(src, layoutOpts({})).plain };
   }, secretCache, fs, path);
 }
-function answer(id, tool, result) {
-  if (result && typeof result === 'object') { const hidden = hiddenTexts(); if (hidden.length) Masks.redact(result, hidden); }
+function answer(id, tool, result, args) {
+  if (result && typeof result === 'object') { const hidden = Masks.notGiven(hiddenTexts(), args); if (hidden.length) Masks.redact(result, hidden); }
   if (result && typeof result === 'object' && !Array.isArray(result) && tool.name !== 'urtzi_info') result.session = sessionInfo();
   const content = [{ type: 'text', text: JSON.stringify(result) }];
   let note = result && result.provenance ? cli.provenanceNote(result) : null;
@@ -501,9 +501,9 @@ function answer(id, tool, result) {
   return reply(id, { content, structuredContent: result, isError: false });
 }
 // Tool-level failures go back to the model so it can correct the call.
-function failed(id, e) {
+function failed(id, e, args) {
   let message = e.toolError || e.usage || e instanceof RangeError ? e.message : 'internal error: ' + e.message;
-  message = Masks.redactText(String(message), hiddenTexts()).text;
+  message = Masks.redactText(String(message), Masks.notGiven(hiddenTexts(), args)).text;
   return reply(id, { content: [{ type: 'text', text: message }], isError: true });
 }
 function error(id, code, message) { send({ jsonrpc: '2.0', id: id === undefined ? null : id, error: { code, message } }); }
@@ -545,11 +545,11 @@ function handle(msg) {
         // Web reading answers later; everything else answers now.
         if (result && typeof result.then === 'function') {
           pending++;
-          result.then((value) => answer(id, tool, value), (e) => failed(id, e)).then(() => { pending--; if (closing && !pending) process.exit(0); });
+          result.then((value) => answer(id, tool, value, a), (e) => failed(id, e, a)).then(() => { pending--; if (closing && !pending) process.exit(0); });
           return;
         }
-        return answer(id, tool, result);
-      } catch (e) { return failed(id, e); }
+        return answer(id, tool, result, a);
+      } catch (e) { return failed(id, e, a); }
     }
     default:
       if (!isNote) error(id, -32601, 'method not found: ' + method);

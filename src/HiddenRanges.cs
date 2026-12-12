@@ -114,6 +114,15 @@ namespace Urtzi {
         // A tool result on its way to the AI: quotes copied from masked files are hidden whole
         // (they may predate the ranges) and the net runs over every string. Results that are not
         // JSON only get the net.
+        // The net leaves out hidden texts that the AI itself handed in (a search word, a quote):
+        // covering its own words would tell it that its guess was right.
+        internal static HiddenInfo NotGiven(HiddenInfo info,string given) {
+            if(info==null || String.IsNullOrEmpty(given) || info.net.Count==0) return info;
+            var copy=new HiddenInfo {ok=info.ok,reason=info.reason,masks=info.masks,spans=info.spans,files=info.files};
+            foreach(var re in info.net) if(!re.IsMatch(given)) copy.net.Add(re);
+            return copy;
+        }
+
         internal static string NetResult(string result,HiddenInfo info) {
             if(result==null || info==null || !info.Any) return result;
             var json=new JavaScriptSerializer {MaxJsonLength=int.MaxValue,RecursionLimit=256};

@@ -103,6 +103,12 @@ function redactText(text, patterns) {
   for (const re of patterns) { re.lastIndex = 0; text = text.replace(re, (m) => { n++; return m.replace(/[^\n\t]/g, MARK); }); }
   return { text, n };
 }
+// The net leaves alone any hidden text the agent itself handed in (its arguments, an answer
+// to check): the agent has that text already, and hiding it would only confirm a guess.
+function notGiven(patterns, given) {
+  const text = typeof given === 'string' ? given : JSON.stringify(given || '');
+  return patterns.filter((re) => { re.lastIndex = 0; const hit = re.test(text); re.lastIndex = 0; return !hit; });
+}
 // Replace any hidden text left in a result (strings anywhere inside it). Returns the count.
 function redact(value, patterns) {
   if (!patterns || !patterns.length) return 0;
@@ -183,4 +189,4 @@ function hiddenTexts(rules, readPlain, cache, fs, path) {
   return out;
 }
 
-module.exports = { hiddenTexts, MARK, ADDRESS, locate, expand, merge, apply, secrets, redact, redactText, fingerprint, maskDocument, sha256 };
+module.exports = { notGiven, hiddenTexts, MARK, ADDRESS, locate, expand, merge, apply, secrets, redact, redactText, fingerprint, maskDocument, sha256 };

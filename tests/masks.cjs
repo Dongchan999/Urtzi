@@ -17,6 +17,7 @@ const run = (...args) => {
 };
 const fails = (...args) => spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8' });
 const SECRETS = ['900101-1234567', '홍길동', 'hong@ex.com', '3억 2천만원', '420,000원'];
+const leaks = (text) => SECRETS.some((s) => String(text).includes(s));
 const noSecret = (text, what) => { for (const s of SECRETS) assert(!String(text).includes(s), what + ' leaked ' + JSON.stringify(s) + ':\n' + String(text).slice(0, 600)); };
 
 // ---------------------------------------------------------------- the module
@@ -107,16 +108,21 @@ try {
   assert.notEqual(rendered.source.sha256, fileSha, 'the file hash is not shown (it would let a guess be checked)');
   for (const args of [['query', txt, '--find', '900101'], ['query', txt, '--region', '0,0,760,400'], ['query', txt, '--at', String(start)],
     ['outline', html], ['report', html], ['render', html, '--commands'], ['report', book], ['render', book],
-    ['resolve', txt, 'urtzi://' + fileSha.slice(0, 16) + '/' + start + '-' + (start + 3), '--quote', '홍길동']]) {
+    ['resolve', txt, 'urtzi://' + fileSha.slice(0, 16) + '/' + start + '-' + (start + 3)]]) {
     const out = run(...args, '--rules', rules);
     noSecret(out, args.slice(0, 2).join(' '));
   }
   assert.equal(JSON.parse(run('query', txt, '--find', '900101', '--rules', rules)).count, 0, 'find cannot test a guess');
   assert.equal(JSON.parse(run('resolve', txt, 'urtzi://' + fileSha.slice(0, 16) + '/' + start + '-' + (start + 3), '--quote', '홍길동', '--rules', rules)).status !== 'exact', true);
-  const s1 = run('search', docs, '홍길동', '--rules', rules);
+  const s1 = run('search', docs, '이름이', '--rules', rules);
   noSecret(s1, 'search');
-  assert.deepEqual(JSON.parse(s1).files.map((f) => f.name), ['메모.txt'], 'a masked file is not found by its hidden words');
   assert(JSON.parse(s1).files[0].snippets[0].text.includes('███'), 'the same words in another file are covered by the last net');
+  // ...but not when the caller typed them: hiding its own words would confirm the guess
+  const s2 = JSON.parse(run('search', docs, '홍길동', '--rules', rules));
+  assert.deepEqual(s2.files.map((f) => f.name), ['메모.txt'], 'a masked file is not found by its hidden words');
+  assert(s2.files[0].snippets[0].text.includes('홍길동'), 'no confirmation through the net');
+  const quoted = JSON.parse(run('resolve', txt, 'urtzi://' + fileSha.slice(0, 16) + '/' + start + '-' + (start + 3), '--quote', '홍길동', '--rules', rules));
+  assert.notEqual(quoted.status, 'exact'); noSecret(JSON.stringify(quoted).replace(/홍길동/g, ''), 'resolve with a guessed quote');
   assert(JSON.parse(run('render', txt)).text.includes('900101-1234567'), 'without --rules the person sees everything');
   // the masking itself, without the last net: everything made from the reading text is clean
   // (a link address is not reading text; only the net covers it)
@@ -134,7 +140,8 @@ try {
   const child = spawn(process.env.URTZI_MCP_EXE || process.execPath, [...(process.env.URTZI_MCP_EXE ? [] : [path.join(ROOT, 'mcp', 'urtzi-mcp.js')]), '--root', docs, '--memory', mem], { stdio: ['pipe', 'pipe', 'pipe'] });
   let buf = '', nextId = 1; const waiting = new Map(), lines = [];
   child.stdout.on('data', (d) => { buf += d; for (let i; (i = buf.indexOf('\n')) >= 0;) { const line = buf.slice(0, i); buf = buf.slice(i + 1); lines.push(line); const msg = JSON.parse(line); const w = waiting.get(msg.id); if (w) { waiting.delete(msg.id); w(msg); } } });
-  const call = (method, params) => new Promise((res) => { const id = nextId++; waiting.set(id, res); child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n'); });
+  const given = new Set();
+  const call = (method, params) => new Promise((res) => { const id = nextId++; waiting.set(id, res); if (leaks(JSON.stringify(params || {}))) given.add(id); child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n'); });
   const tool = async (name, args) => (await call('tools/call', { name, arguments: args })).result;
   (async () => {
     await call('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 't', version: '0' } });
@@ -176,8 +183,12 @@ try {
     assert.equal(found.evidence[0].quoteHidden, true); assert(!found.evidence[0].quote.includes('고양이'));
 
     // the hidden text cannot come back through text the agent hands in either
+    // ...but text the agent hands in comes back as it was: hiding it would confirm a guess
     const echo = await tool('urtzi_render', { text: '되돌려 보기: 900101-1234567', includeText: true });
-    assert(!echo.structuredContent.text.includes('900101-1234567'), 'the last net covers every result');
+    assert(echo.structuredContent.text.includes('900101-1234567'), 'no confirmation through the net');
+    const guess = (await tool('urtzi_evidence', { path: '계약.txt', answer: '주민번호는 900101-1234567 입니다.' })).structuredContent;
+    assert.notEqual(guess.sentences[0].status, 'supported', 'a guess is checked against the hidden text, never the real one');
+    assert(JSON.stringify(guess).includes('900101-1234567'), 'the guess comes back unchanged');
 
     // edits: after the range → still masked; the hidden text removed → the whole file is refused
     fs.appendFileSync(txt, '덧붙인 줄\n');
@@ -195,7 +206,8 @@ try {
     run('rules', rules, 'unmask', txt, 'all');
     assert.equal((await tool('urtzi_render', { path: '계약.txt' })).isError, false);
 
-    for (const line of lines) noSecret(line, 'an MCP message');
+    // answers to calls whose own arguments held a secret may hand those words back
+    lines.forEach((line) => { if (!given.has(JSON.parse(line).id)) noSecret(line, 'an MCP message'); });
     child.stdin.end();
     console.log('PASS masks: ranges hidden with offsets kept, every place of the text, keyed fingerprint, person-only commands, CLI --rules and every MCP tool leak nothing, edits found or refused, old quotes hidden');
     fs.rmSync(work, { recursive: true, force: true });

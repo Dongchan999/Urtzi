@@ -767,7 +767,7 @@ function searchMain(argv) {
   }
   const out = require('./search.js').search(path.resolve(dir), { query: o.words.join(' '), limit: o.limit }, opts);
   delete out.sensitive;
-  if (o.rules) require('./masks.js').redact(out, net(o.rules));
+  if (o.rules) { const M = require('./masks.js'); M.redact(out, M.notGiven(net(o.rules), o.words.join(' '))); }
   return { json: out, pretty: o.pretty };
 }
 
@@ -794,9 +794,11 @@ function main(argv) {
       return { json: { schema: SCHEMA + '#svg', svg: path.resolve(o.svg), bytes: Buffer.byteLength(svg), width: o.width, height: r.out.height,
         source: r.out.source, measure: r.out.measure }, pretty: o.pretty };
     }
+    const answer = o.cmd === 'evidence' ? readAnswer(o.answer) : null;
     const out = o.cmd === 'render' ? r.out : o.cmd === 'outline' ? outline(r) : o.cmd === 'resolve' ? resolve(r, o.address, o.quote) :
-      o.cmd === 'report' ? report(r, o) : o.cmd === 'evidence' ? evidence(r, readAnswer(o.answer)) : query(r, o);
-    if (o.rules) require('./masks.js').redact(out, net(o.rules));   // last net: no hidden text in any string
+      o.cmd === 'report' ? report(r, o) : o.cmd === 'evidence' ? evidence(r, answer) : query(r, o);
+    // last net: no hidden text in any string, except what the caller handed in (o, the answer)
+    if (o.rules) { const M = require('./masks.js'); M.redact(out, M.notGiven(net(o.rules), JSON.stringify(o) + '\n' + (answer || ''))); }
     return { json: out, pretty: o.pretty };
   };
   // A web address is fetched (static HTML only, see cli/web.js); everything else is a file.
