@@ -29,6 +29,8 @@ namespace Urtzi {
         public List<string> pinned;
         // Experimental features the person turned off (the document map).
         public bool mapOff;
+        // TXT autosave while editing (EditMode.cs), on unless turned off.
+        public bool autoSaveOff;
         // True when memory is the default folder (Documents\Urtzi); not saved, so the default can move.
         [ScriptIgnore] public bool memoryIsDefault;
         internal UrtziSettingsData CloneForStorage() { return (UrtziSettingsData)MemberwiseClone(); }
@@ -137,7 +139,7 @@ namespace Urtzi {
             } catch(Exception e) { claude["error"]=e.Message; }
             var data=new Dictionary<string,object> {
                 {"version",Version},{"now",DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'",CultureInfo.InvariantCulture)},
-                {"documents",s.documents},{"memory",s.memory},{"memoryDefault",s.memoryIsDefault},{"notify",s.notify},{"map",!s.mapOff},{"font",FontInfo(s)},{"chrome",ChromeInfo()},
+                {"documents",s.documents},{"memory",s.memory},{"memoryDefault",s.memoryIsDefault},{"notify",s.notify},{"map",!s.mapOff},{"autosave",!s.autoSaveOff},{"font",FontInfo(s)},{"chrome",ChromeInfo()},
                 {"mcp",new Dictionary<string,object>{{"script",McpScript},{"exists",File.Exists(McpScript)}}},
                 {"serverReady",File.Exists(McpExecutable)},
                 {"claude",claude},
@@ -437,6 +439,12 @@ namespace Urtzi {
                         if(mapButton!=null) mapButton.Visibility=s.mapOff ? Visibility.Collapsed : Visibility.Visible;
                         if(s.mapOff && MapView!=null) MapView.Close();
                         status.Text=s.mapOff ? "문서 지도를 껐습니다." : "문서 지도를 켰습니다. 문서를 연 뒤 AI 칸의 \"지도\"나 Ctrl+Shift+M.";
+                        break;
+                    }
+                    case "autosave": {
+                        args.TryGetValue("on",out value);
+                        s.autoSaveOff=value!="1"; SaveSettings(s); autoSaveOn=!s.autoSaveOff;
+                        status.Text=s.autoSaveOff ? "TXT 자동 저장을 껐습니다. 편집한 글은 Ctrl+S로 저장합니다." : "TXT 자동 저장을 켰습니다.";
                         break;
                     }
                     case "propose-mode": {

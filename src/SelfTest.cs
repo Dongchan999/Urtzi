@@ -1393,6 +1393,28 @@ namespace Urtzi {
                     Require(window.LeaveEditor(false) && !window.Editing,"읽기로 돌아가기");
                     window.TextView.SelectAll();
                     Require(window.TextView.Selected=="첫 줄\n둘째 줄과 셋째","읽기 화면이 저장한 글을 보여 줌");
+                    byte[] before=File.ReadAllBytes(file);
+                    window.EnterEditor();
+                    // Find and replace (EditFind.cs): one at a time, then all at once as one undo step.
+                    window.ShowEditFind(true); window.SetEditFind("줄","행",false,false);
+                    Require(window.Editor.Text=="첫 줄\n둘째 줄과 셋째" && window.Editor.HitIndex==1 && window.Editor.Hits==2,"찾기는 글을 바꾸지 않고 첫 곳을 고름");
+                    Require(window.EditReplaceOne() && window.Editor.Text=="첫 행\n둘째 줄과 셋째" && window.Editor.HitIndex==1,"하나씩 바꾸기");
+                    Require(window.EditReplaceAll()==1 && window.Editor.Text=="첫 행\n둘째 행과 셋째","모두 바꾸기");
+                    window.SetEditFind("없는 글","",false,false);
+                    Require(!window.EditFindNext(false) && window.EditReplaceAll()==0,"없는 글은 바꾸지 않음");
+                    window.CloseEditFind(true);
+                    Require(window.Editor.Key("z",false,true) && window.Editor.Text=="첫 행\n둘째 줄과 셋째","모두 바꾸기를 한 번에 되돌림");
+                    // Autosave: saves without asking, keeps the text before the edit for addresses,
+                    // and stops (without writing) when another program changed the file.
+                    Require(window.AutoSaveNow() && !window.Editor.Dirty && same(File.ReadAllBytes(file),cp949.GetBytes("첫 행\r\n둘째 줄과 셋째")),"자동 저장: CP949와 CRLF");
+                    string keptPath;
+                    Require(EditVersions.Plain(EditVersions.Doc(before),out keptPath)=="첫 줄\n둘째 줄과 셋째" && String.Equals(Path.GetFullPath(keptPath),Path.GetFullPath(file),StringComparison.OrdinalIgnoreCase),"편집 전 글을 주소 따라가기용으로 보관");
+                    File.WriteAllBytes(file,cp949.GetBytes("밖에서 바꿈"));
+                    File.SetLastWriteTimeUtc(file,DateTime.UtcNow.AddMinutes(5));
+                    window.Editor.Type("!");
+                    Require(!window.AutoSaveNow() && window.AutoSavePaused && window.Editor.Dirty && same(File.ReadAllBytes(file),cp949.GetBytes("밖에서 바꿈")),"다른 프로그램이 바꾼 파일은 자동 저장하지 않음");
+                    Require(window.LeaveEditor(false) && !window.Editing,"자동 저장을 멈춘 채 나가기");
+                    EditVersions.Forget(EditVersions.Doc(before)); EditVersions.Forget(EditVersions.Doc(cp949.GetBytes("첫 줄\r\n둘째 줄")));
                 } finally {window.Close();}
             } finally {File.Delete(file);}
         }

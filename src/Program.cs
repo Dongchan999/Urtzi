@@ -71,6 +71,7 @@ namespace Urtzi {
             DockPanel.SetDock(brand,Dock.Left); tools.Children.Add(brand);
             label.Foreground=fonts.Color("#d0e3dd"); label.VerticalAlignment=VerticalAlignment.Center;label.TextTrimming=TextTrimming.CharacterEllipsis; tools.Children.Add(label);
             AddReadingTools(frame);
+            InitEditFind(frame);
             status.Margin=new Thickness(10,4,10,4); status.FontSize=12; status.TextTrimming=TextTrimming.CharacterEllipsis;
             DockPanel.SetDock(status,Dock.Bottom); frame.Children.Add(status);
             bar.Orientation=Orientation.Vertical;bar.Width=16; bar.SmallChange=32; bar.Focusable=false;

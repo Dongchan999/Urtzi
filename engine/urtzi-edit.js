@@ -28,6 +28,7 @@
       fontFamily: st.fontFamily || 'Malgun Gothic', fontSize: st.fontSize || 16, fontWeight: String(st.fontWeight || '400'),
       lineHeight: st.lineHeight || Math.round((st.fontSize || 16) * 1.6), color: st.color || '#1f2b2a',
       padding: st.padding == null ? 16 : st.padding, selection: st.selection || '#a6daef', mark: st.mark || '#1f2b2a',
+      hit: st.hit || '#f6e3a1',
     };
     var cs = { fontFamily: style.fontFamily, fontSize: style.fontSize, fontWeight: style.fontWeight, fontStyle: 'normal',
       lineHeight: style.lineHeight, color: style.color, textAlign: 'left', textDecoration: 'none', textWrap: 'wrap' };
@@ -39,6 +40,7 @@
     var undo = [], redo = [], lastKind = null, lastEnd = -1;
     var version = 0, savedVersion = 0;
     var cache = {}, cacheSize = 0, model = null, modelKey = '';
+    var shownHits = null;                  // {query, o}: matches drawn behind the text (highlight)
 
     function normalize(s) { return String(s).replace(/\r\n?/g, '\n'); }
     function innerWidth() { return Math.max(1, width - 2 * style.padding); }
@@ -276,6 +278,58 @@
       move(para.start + fromShown(para, stop), extend, box.line < para.lines.length - 1);
     }
 
+    // ------------------------------------------------------------ find and replace
+    // Literal text only. o.matchCase (default off) and o.wholeWord (the match is not part of a
+    // longer word). A match never starts or ends inside a character cluster, so 'e' does not
+    // match half of 'é'. Case folding keeps UTF-16 offsets: a character whose lower case has
+    // another length is compared as it is.
+    var MAX_HITS = 100000;
+    function fold(s) {
+      var out = '';
+      for (var i = 0; i < s.length; i++) { var l = s[i].toLowerCase(); out += l.length === 1 ? l : s[i]; }
+      return out;
+    }
+    var hitCache = { key: null, list: null };
+    function hitsOf(query, o) {
+      query = normalize(query == null ? '' : query); o = o || {};
+      if (!query) return [];
+      var key = version + '\u0000' + (o.matchCase ? 1 : 0) + (o.wholeWord ? 1 : 0) + '\u0000' + query;
+      if (hitCache.key === key) return hitCache.list;
+      var hay = o.matchCase ? text : fold(text), needle = o.matchCase ? query : fold(query), list = [];
+      for (var i = hay.indexOf(needle); i >= 0 && list.length < MAX_HITS; i = hay.indexOf(needle, i + 1)) {
+        var e = i + needle.length;
+        if (snap(i) !== i || (e < text.length && snap(e) !== e)) continue;
+        if (o.wholeWord && ((isWord(text[i]) && isWord(text[i - 1])) || (isWord(text[e - 1]) && isWord(text[e])))) continue;
+        list.push({ start: i, end: e });
+      }
+      hitCache = { key: key, list: list };
+      return list;
+    }
+    function hitIndex(list, start, end) {   // index of the hit [start, end), or -1
+      var lo = 0, hi = list.length - 1;
+      while (lo <= hi) { var mid = (lo + hi) >> 1; if (list[mid].start < start) lo = mid + 1; else hi = mid - 1; }
+      return lo < list.length && list[lo].start === start && list[lo].end === end ? lo : -1;
+    }
+    // The next hit after the selection (o.backward: before it; o.incremental: starting at the
+    // selection's start, so a longer query keeps the same place). Wraps around the text.
+    function findHit(query, o) {
+      o = o || {};
+      var list = hitsOf(query, o), s = sel(), i;
+      if (!list.length) return null;
+      if (o.backward) {
+        for (i = list.length - 1; i >= 0; i--) if (list[i].end <= s.start) break;
+        return i >= 0 ? { hit: list[i], index: i, wrapped: false } : { hit: list[list.length - 1], index: list.length - 1, wrapped: true };
+      }
+      var from = o.incremental ? s.start : s.end;
+      for (i = 0; i < list.length; i++) if (list[i].start >= from) break;
+      return i < list.length ? { hit: list[i], index: i, wrapped: false } : { hit: list[0], index: 0, wrapped: true };
+    }
+    function found(f, count) {
+      if (!f) return null;
+      anchor = f.hit.start; caret = f.hit.end; affinityUp = false; goalX = null; breakGroup();
+      return { start: f.hit.start, end: f.hit.end, index: f.index + 1, count: count, wrapped: f.wrapped };
+    }
+
     // ------------------------------------------------------------ public api
     var api = {
       get text() { return text; },
@@ -294,6 +348,58 @@
       selectedText: function () { var s = sel(); return text.slice(s.start, s.end); },
       insert: insert,
       cut: function () { var s = sel(), out = text.slice(s.start, s.end); if (out) { replace(s.start, s.end, '', 'cut'); breakGroup(); } return out; },
+      // Find and replace (literal text; options {matchCase, wholeWord, backward, incremental}).
+      // find selects the next match and returns {start, end, index (1-based), count, wrapped},
+      // or null. replaceNext replaces the selected match (one undo step) and selects the next.
+      // replaceAll is one undo step and returns how many it replaced.
+      findAll: function (query, o) { return hitsOf(query, o).map(function (h) { return { start: h.start, end: h.end }; }); },
+      find: function (query, o) {
+        if (comp) api.commit(comp.text);
+        return found(findHit(query, o), hitsOf(query, o).length);
+      },
+      replaceNext: function (query, replacement, o) {
+        o = o || {};
+        if (comp) api.commit(comp.text);
+        var s = sel(), list = hitsOf(query, o), did = false;
+        if (s.start !== s.end && hitIndex(list, s.start, s.end) >= 0) {
+          replace(s.start, s.end, String(replacement == null ? '' : replacement), 'replace'); breakGroup(); did = true;
+        }
+        var next = { matchCase: o.matchCase, wholeWord: o.wholeWord };
+        return { replaced: did, next: found(findHit(query, next), hitsOf(query, next).length) };
+      },
+      replaceAll: function (query, replacement, o) {
+        if (comp) api.commit(comp.text);
+        var list = hitsOf(query, o), rep = normalize(replacement == null ? '' : replacement);
+        if (!list.length) return 0;
+        var parts = [], at = 0, i;
+        for (i = 0; i < list.length; i++) {
+          if (list[i].start < at) continue;                // overlapping matches ('aa' in 'aaa'): the first wins
+          parts.push(text.slice(at, list[i].start), rep); at = list[i].end;
+        }
+        parts.push(text.slice(at));
+        // The selection keeps its place: shifted by the replacements before it, or moved to the
+        // end of a replacement it was inside.
+        var mapOff = function (x) {
+          var d = 0, last = 0;
+          for (var k = 0; k < list.length; k++) {
+            var h = list[k];
+            if (h.start < last) continue;
+            last = h.end;
+            if (h.end <= x) d += rep.length - (h.end - h.start);
+            else if (h.start < x) return h.start + d + rep.length;
+            else break;
+          }
+          return x + d;
+        };
+        var count = (parts.length - 1) / 2;
+        breakGroup(); remember('replaceAll', 0);
+        var a = mapOff(anchor), c = mapOff(caret);
+        text = parts.join(''); anchor = snap(a); caret = snap(c); lastEnd = -1;
+        affinityUp = false; goalX = null; changed(); breakGroup();
+        return count;
+      },
+      // Matches to draw behind the text; '' or null stops. layout() then reports hits and hitIndex.
+      highlight: function (query, o) { shownHits = query ? { query: String(query), o: { matchCase: !!(o && o.matchCase), wholeWord: !!(o && o.wholeWord) } } : null; },
       // IME: compose(preedit) any number of times, then commit(final) or compose('') + cancel().
       compose: function (str) {
         if (!comp) {
@@ -368,12 +474,28 @@
         var m = getModel(), top = view && view.top != null ? view.top : -Infinity;
         var bottom = view && view.height != null ? top + view.height : Infinity;
         var cmds = [], s = sel(), selOn = s.start !== s.end && !comp;
+        var hits = shownHits ? hitsOf(shownHits.query, shownHits.o) : null;
         for (var i = 0; i < m.paras.length; i++) {
           var para = m.paras[i];
           if (para.y + para.h < top || para.y > bottom) continue;
+          var paraEnd = para.start + para.len, first = 0;
+          if (hits && hits.length) {        // first match that ends inside or after this paragraph
+            var lo = 0, hi = hits.length;
+            while (lo < hi) { var md = (lo + hi) >> 1; if (hits[md].end <= para.start) lo = md + 1; else hi = md; }
+            first = lo;
+          }
           for (var j = 0; j < para.lines.length; j++) {
             var line = para.lines[j], ly = para.y + line.y;
             if (ly + line.lh < top || ly > bottom) continue;
+            if (hits) {
+              var hs = para.start + fromShown(para, line.start), he = para.start + fromShown(para, line.end);
+              for (var q = first; q < hits.length && hits[q].start <= Math.min(he, paraEnd); q++) {
+                var ha = Math.max(hits[q].start, hs), hb = Math.min(hits[q].end, he);
+                if (hb <= ha) continue;
+                var hx0 = xIn(line, toShown(para, ha - para.start)), hx1 = xIn(line, toShown(para, hb - para.start));
+                cmds.push({ t: 'rect', x: style.padding + hx0, y: ly, w: Math.max(1, hx1 - hx0), h: line.lh, fill: style.hit });
+              }
+            }
             if (selOn) {
               // A line owns [ls, next): its glyphs plus the hidden space or newline after it.
               var ls = para.start + fromShown(para, line.start), le = para.start + fromShown(para, line.end);
@@ -400,13 +522,15 @@
             }
           }
         }
-        return { height: m.height, commands: cmds, caret: api.caretBox(), composing: !!comp, version: version };
+        var out = { height: m.height, commands: cmds, caret: api.caretBox(), composing: !!comp, version: version };
+        if (hits) { out.hits = hits.length; out.hitIndex = hitIndex(hits, s.start, s.end) + 1; }
+        return out;
       },
     };
     return api;
   }
 
-  var UrtziEdit = { create: create, version: '0.4.4' };
+  var UrtziEdit = { create: create, version: '0.5.0' };
   if (root) root.UrtziEdit = UrtziEdit;
   if (typeof module !== 'undefined' && module.exports) module.exports = UrtziEdit;
 })(typeof window !== 'undefined' ? window : this);

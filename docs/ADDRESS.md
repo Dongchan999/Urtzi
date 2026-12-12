@@ -87,7 +87,7 @@ Urtzi.exe는 주소를 열 때 이 순서로 문서를 찾습니다.
 | 명령줄 | `resolve <새 파일> <주소> --old <옛 파일>` 또는 `--quote 글 --before 앞 --after 뒤`. `open`도 같은 옵션. 결과의 `old.madeFrom`은 옛 파일이 그 주소를 만든 파일인지 알려 줍니다. |
 | MCP | `urtzi_resolve`의 `before`, `after`, `old_path` |
 | 메모 | `memory <폴더> check`가 따라가서 `relocated`·`approximate`·`lost`를 알려 주고, `memory <폴더> follow`는 똑같은 글이 옮겨 간 근거만 새 자리로 옮깁니다(`evidence.move` 사건). 고쳐진 글(`approximate`)과 사라진 글(`lost`)은 옮기지 않고 `needsReview`에 남깁니다. |
-| Urtzi.exe | 연구 보드, 대화창, 옆 칸의 근거를 누를 때 인용 글이 그대로 없으면 따라갑니다. 같은 글이 여러 곳이면 원래 자리에서 가장 가까운 곳을, 글이 고쳐졌으면 가장 비슷한 곳을 고르고 상태 줄에 그렇다고 알립니다. |
+| Urtzi.exe | 연구 보드, 대화창, 옆 칸의 근거를 누를 때 인용 글이 그대로 없으면 따라갑니다. 같은 글이 여러 곳이면 원래 자리에서 가장 가까운 곳을, 글이 고쳐졌으면 가장 비슷한 곳을 고르고 상태 줄에 그렇다고 알립니다. Urtzi에서 TXT를 편집해 저장하면 편집 전 글을 남겨 두었다가 `oldPlain`으로 씁니다. |
 
 ## 다른 기능에서 쓸 때
 
