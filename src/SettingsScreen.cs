@@ -17,6 +17,10 @@ namespace Urtzi {
         public string documents, memory, openaiModel, anthropicModel, geminiModel, chatProvider;
         // Ollama on this PC (src/LocalAi.cs): its address (empty: http://localhost:11434) and model.
         public string localUrl, localModel;
+        // An OpenAI-compatible server on this PC (LM Studio, llama-server): address (empty: http://localhost:1234) and model.
+        public string serverUrl, serverModel;
+        // Context length (tokens) and characters sent, for Ollama and the server; 0: the default (chars follow the context).
+        public int localContext, localChars, serverContext, serverChars;
         // Reminders: "windows" (Windows notifications, also when Urtzi is closed), "app" (only while Urtzi runs), null (not asked yet).
         public string notify;
         // A font file the person chose (FontChoice.cs) and its face in a collection; null = Windows' fonts.
@@ -139,6 +143,7 @@ namespace Urtzi {
                 {"claude",claude},
                 {"rules",RulesSummary(s)},
                 {"key",KeySummary()},{"geminiKey",File.Exists(ProviderKey("Gemini"))},{"openaiKey",File.Exists(ProviderKey("OpenAI"))},{"anthropicKey",File.Exists(ProviderKey("Anthropic"))},{"localUrl",LocalUrl(s)},{"localOnPc",OnThisPc(LocalUrl(s))},{"localCheck",LocalCheck},{"localCheckOk",LocalCheckOk},
+                {"serverUrl",ServerUrl(s)},{"serverCheck",ServerCheck},{"serverCheckOk",ServerCheckOk},{"localLimits",LimitsInfo(LocalProvider,s)},{"serverLimits",LimitsInfo(ServerProvider,s)},
                 {"board",new Dictionary<string,object>{{"exists",s.memory!=null && File.Exists(Path.Combine(s.memory,"log.jsonl"))}}}};
             return new JavaScriptSerializer().Serialize(data);
         }
@@ -405,6 +410,26 @@ namespace Urtzi {
                     case "local-check": {
                         CheckLocal();
                         return;
+                    }
+                    case "server-url": {
+                        string url=AskText("로컬 서버 주소","LM Studio·llama.cpp 서버 같은 OpenAI 호환 서버의 주소입니다. LM Studio는 "+DefaultServerUrl+", llama-server는 보통 http://localhost:8080 입니다. 이 PC(localhost, 127.0.0.1)의 주소만 받습니다.",ServerUrl(s));
+                        if(url==null) return;
+                        string ok=CheckServerUrl(url);
+                        if(ok==null) { status.Text=CheckLocalUrl(url)!=null ? "로컬 서버는 이 PC의 주소만 씁니다 (예: "+DefaultServerUrl+"). 다른 컴퓨터의 AI는 Ollama 주소로 쓰세요." : "주소 형식을 확인하세요 (예: "+DefaultServerUrl+")."; return; }
+                        s.serverUrl=ok==DefaultServerUrl ? null : ok; ServerCheck=null; SaveSettings(s);
+                        status.Text="로컬 서버 주소: "+ok+" (이 PC)";
+                        break;
+                    }
+                    case "server-check": {
+                        CheckLocal(ServerProvider);
+                        return;
+                    }
+                    case "local-limits": {
+                        args.TryGetValue("p",out value);
+                        if(value!="ollama" && value!="server") return;
+                        string said=AskLimits(value=="server" ? ServerProvider : LocalProvider,s);
+                        if(said==null) return;
+                        ShowSettings(); status.Text=said; return;
                     }
                     case "map": {
                         args.TryGetValue("on",out value);
