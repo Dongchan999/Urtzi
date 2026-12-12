@@ -7,13 +7,17 @@
 //     "default": "normal",                     grade of files no pattern matches
 //     "grades": [ { "path": "일기/", "grade": "sensitive" }, { "path": "**/*.key.txt", "grade": "blocked" } ],
 //     "leases": [ { "id": "l1", "action": "memory.propose", "scope": "보고서/**", "until": "2026-11-29T03:00:00.000Z",
-//                   "cleanOnly": true, "granted": "…", "note": "…" } ]
+//                   "cleanOnly": true, "granted": "…", "note": "…" } ],
+//     "masks": [ { "path": "C:/Users/me/Documents/계약서.txt", "address": "urtzi://…/120-134~…", "grade": "blocked" } ],
+//     "maskKey": "…"                           random hex; keeps a masked document's fingerprint from proving its hidden text
 //   }
 //
 // Grades: public < normal < sensitive < blocked. Later patterns win over earlier ones.
 //   blocked    the agent cannot read the file at all
 //   sensitive  readable; the session is marked "sensitive", notes citing it are marked,
 //              and they are left out of exported boards unless the person asks
+// Masks: character ranges of one file that no agent gets to see (cli/masks.js). The range is
+// an urtzi:// address of the file as it was when the person marked it.
 // Leases: a right granted by the person for one action, a path scope and a time.
 // Only the command line (the person) writes this file; the MCP server only reads it,
 // on every call, so a grant or a revocation takes effect at once.
@@ -24,13 +28,15 @@ const path = require('path');
 const RULES_SCHEMA = 'urtzi.rules/1';
 const GRADES = ['public', 'normal', 'sensitive', 'blocked'];
 const ACTIONS = ['memory.propose', 'web.fetch'];
+const MASK_GRADES = ['sensitive', 'blocked'];
+const MASK_ADDRESS = /^urtzi:\/\/[0-9a-f]{16}\/(\d+)-(\d+)~[0-9a-f]{8}$/;
 const LABEL = { public: '공개', normal: '보통', sensitive: '민감', blocked: '차단' };
 
 function fail(msg) { const e = new Error(msg); e.usage = true; return e; }
 function rank(g) { return GRADES.indexOf(g); }
 function higher(a, b) { return rank(a) >= rank(b) ? a : b; }
 
-function empty(root) { return { schema: RULES_SCHEMA, root: root ? path.resolve(root) : null, default: 'normal', grades: [], leases: [] }; }
+function empty(root) { return { schema: RULES_SCHEMA, root: root ? path.resolve(root) : null, default: 'normal', grades: [], leases: [], masks: [] }; }
 
 // Require an explicit zone and verify the calendar date before Date.parse can normalize it.
 function expiryTime(value) {
@@ -53,6 +59,15 @@ function validate(r, file) {
     if (!l || !ACTIONS.includes(l.action)) throw fail('each lease needs a known action' + where);
     if (!Number.isFinite(expiryTime(l.until))) throw fail('until must be a valid ISO timestamp with a time zone' + where);
   }
+  // A mask the server cannot understand must not be skipped silently: the whole file is refused.
+  if (r.masks != null && !Array.isArray(r.masks)) throw fail('masks must be an array' + where);
+  for (const m of r.masks || []) {
+    if (!m || typeof m.path !== 'string' || !m.path || /[*?]|[\\/]$/.test(m.path)) throw fail('each mask needs the path of one file (no * or ?)' + where);
+    const a = MASK_ADDRESS.exec(typeof m.address === 'string' ? m.address : '');
+    if (!a || !(Number(a[1]) < Number(a[2]))) throw fail('each mask needs an urtzi:// address with a check, start < end' + where);
+    if (!MASK_GRADES.includes(m.grade)) throw fail('mask grade must be ' + MASK_GRADES.join(' or ') + where);
+  }
+  if (r.maskKey != null && !/^[0-9a-f]{32,128}$/.test(r.maskKey)) throw fail('maskKey must be 32 to 128 hex digits' + where);
   return r;
 }
 
@@ -63,6 +78,7 @@ function read(file) {
   validate(r, file);
   if (!r.root) r.root = path.dirname(path.resolve(file));
   if (!r.default) r.default = 'normal';
+  if (!r.masks) r.masks = [];
   return r;
 }
 function write(file, r) {
@@ -134,23 +150,30 @@ function relative(r, file) {
 // grades the open file or its folder. Other patterns are relative to the rules root.
 function isAbsolutePattern(p) { return /^[A-Za-z]:[\\/]/.test(p) || /^[\\/]/.test(p); }
 function fullPath(file) { return path.resolve(file).replace(/\\/g, '/'); }
+// Does a grade or mask pattern name this file?
+function pathHits(r, pattern, file, cache) {
+  const m = matcher(pattern);
+  if (isAbsolutePattern(pattern)) {
+    // The app writes the path it opened; the file may arrive by another way to the
+    // same place, so a miss is tried again with links resolved on both sides.
+    return m.test(fullPath(file)) || matcher(realPattern(pattern)).test(cache.real || (cache.real = real(file).replace(/\\/g, '/')));
+  }
+  if (cache.rel === undefined) cache.rel = relative(r, file);
+  return cache.rel != null && m.test(cache.rel);
+}
 // Files outside the rules root get the default grade unless an absolute pattern names them.
 function gradeOf(r, file) {
   if (!r) return 'normal';
-  const rel = relative(r, file), full = fullPath(file);
-  let realFull = null;
+  const cache = {};
   let g = r.default || 'normal';
-  for (const rule of r.grades) {
-    const m = matcher(rule.path);
-    let hit;
-    if (isAbsolutePattern(rule.path)) {
-      // The app writes the path it opened; the file may arrive by another way to the
-      // same place, so a miss is tried again with links resolved on both sides.
-      hit = m.test(full) || matcher(realPattern(rule.path)).test(realFull || (realFull = real(file).replace(/\\/g, '/')));
-    } else hit = rel != null && m.test(rel);
-    if (hit) g = rule.grade;
-  }
+  for (const rule of r.grades) if (pathHits(r, rule.path, file, cache)) g = rule.grade;
   return g;
+}
+// The person's masks for a file (any of the names it was reached by), in rules order.
+function masksOf(r, ...files) {
+  if (!r || !r.masks || !r.masks.length) return [];
+  const caches = files.map(() => ({}));
+  return r.masks.filter((m) => files.some((f, i) => pathHits(r, m.path, f, caches[i])));
 }
 function inScope(r, lease, file) {
   if (!lease.scope) return true;
@@ -189,7 +212,8 @@ function activeLeases(r, now = new Date()) {
 function summary(r, now) {
   if (!r) return { on: false };
   return { on: true, root: r.root, default: r.default, grades: r.grades, requireLease: r.requireLease !== false,
+    masks: (r.masks || []).length,
     leases: activeLeases(r, now).map((l) => ({ id: l.id, action: l.action, scope: l.scope || '**', until: l.until, cleanOnly: !!l.cleanOnly, note: l.note || null })) };
 }
 
-module.exports = { RULES_SCHEMA, GRADES, ACTIONS, LABEL, empty, read, write, gradeOf, allow, higher, rank, matcher, parseDuration, summary, relative };
+module.exports = { RULES_SCHEMA, GRADES, ACTIONS, MASK_GRADES, LABEL, masksOf, pathHits, empty, read, write, gradeOf, allow, higher, rank, matcher, parseDuration, summary, relative };

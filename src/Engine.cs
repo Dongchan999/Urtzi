@@ -180,6 +180,9 @@ namespace Urtzi {
         public string PlanCall(string name,string argsJson) { return Str(Call("planCall",JsString(name),JsString(argsJson))); }
         public string PlanCandidates(string today) { return Str(Call("planCandidates",JsString(today))); }
         public string SheetCells(string sheet,string range) { return Str(Call("sheetCells",JsString(sheet ?? ""),JsString(range ?? ""))); }
+        // Ranges hidden from AI in the open document ([[start,end],...] or ""): read by ReportCurrent,
+        // SummaryRequest, ReadSummary and SheetCells; cleared by every open (HiddenRanges.cs).
+        public void SetAiMask(string spansJson) { Call("setAiMask",JsString(spansJson ?? "")); }
         public string ReportCurrent(int sentences) { return Str(Call("reportCurrent",Num(sentences))); }
         public string ReportText(string plain,string headingsJson,int sentences) { return Str(Call("reportText",JsString(plain),JsString(headingsJson),Num(sentences))); }
         // A font file the person chose (engine/font-metrics.js): metrics JSON from the file's bytes,

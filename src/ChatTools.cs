@@ -93,10 +93,27 @@ namespace Urtzi {
                 chatSensitiveOk.Add(file);
             }
             if(grade=="sensitive") chatSawSensitive=true;
+            // Ranges the person hid stay hidden: the tools read aiOpenText, never engine.Plain.
+            var seen=await AiOpenDocument(file);
+            if(seen.refusal!=null) { aiOpenText=null; return seen.refusal; }
+            aiOpenText=seen.text; aiOpenInfo=seen.info;
             return null;
         }
+        string aiOpenText;
+        HiddenInfo aiOpenInfo;
 
+        // Every tool result passes the last net (HiddenRanges.cs): hidden texts of every masked
+        // file and quotes copied from them. If the hidden ranges cannot be checked at all,
+        // nothing goes back.
         async Task<string> RunTool(string name,Dictionary<string,object> a) {
+            string result=await RunToolUnchecked(name,a);
+            string file=OpenFileOrNull(), plain=engine.Plain ?? "";
+            var info=await Task.Run(()=>HiddenFor(file,plain));
+            if(!info.ok && info.masks==0) return ToolJson(new Dictionary<string,object>{{"error","The person's hidden ranges could not be checked ("+info.reason+"), so nothing is returned. Ask the person to check Urtzi's settings."}});
+            return NetResult(result,NotGiven(info,ToolJson(a)));
+        }
+
+        async Task<string> RunToolUnchecked(string name,Dictionary<string,object> a) {
             string text=engine.Plain ?? "", file=OpenFileOrNull(), refusal;
             switch(name) {
                 case "open_document_info": {
@@ -109,10 +126,14 @@ namespace Urtzi {
                     if(currentSkipped!=null && currentSkipped.Count>0) info["notRead"]=currentSkipped.Select(s=>(object)new Dictionary<string,object>{{"what",s.Key},{"count",s.Value}}).ToArray();
                     string sel=view.Selected;
                     if(!String.IsNullOrEmpty(sel)) info["selection"]=new Dictionary<string,object>{{"start",view.SelectionStart},{"end",view.SelectionStart+sel.Length}};
+                    var hidden=await Task.Run(()=>HiddenFor(file,text));
+                    if(hidden.masks>0) info["hidden"]=hidden.ok ? (object)new Dictionary<string,object>{{"ranges",hidden.spans.Count},{"mark",HiddenMark.ToString()},{"note","The person hid these ranges from AI; they read as marks. Do not guess or ask what they say."}}
+                        : new Dictionary<string,object>{{"note","The person hid ranges of this document and they could not be checked, so it is not shared."}};
                     return ToolJson(info);
                 }
                 case "read_open_document": {
                     if((refusal=await MayReadOpen())!=null) return ToolJson(new Dictionary<string,object>{{"error",refusal}});
+                    text=aiOpenText;
                     int start=Math.Max(0,Math.Min(text.Length,IntArg(a,"start",0)));
                     int length=Math.Max(0,Math.Min(MaxReadChars,IntArg(a,"length",6000)));
                     int end=Math.Min(text.Length,start+length);
@@ -120,6 +141,7 @@ namespace Urtzi {
                 }
                 case "find_in_open_document": {
                     if((refusal=await MayReadOpen())!=null) return ToolJson(new Dictionary<string,object>{{"error",refusal}});
+                    text=aiOpenText;
                     string q=StrArg(a,"query");
                     if(String.IsNullOrEmpty(q)) return ToolJson(new Dictionary<string,object>{{"error","query is empty"}});
                     int max=Math.Max(1,Math.Min(30,IntArg(a,"max",10)));
@@ -142,11 +164,13 @@ namespace Urtzi {
                 }
                 case "report_open_document": {
                     if((refusal=await MayReadOpen())!=null) return ToolJson(new Dictionary<string,object>{{"error",refusal}});
+                    engine.SetAiMask(HiddenSpansJson(aiOpenInfo));
                     return "{\"name\":"+ToolJson(Path.GetFileName(file))+",\"report\":"+engine.ReportCurrent(Math.Max(1,Math.Min(30,IntArg(a,"sentences",5))))+"}";
                 }
                 case "read_sheet_cells": {
                     if((refusal=await MayReadOpen())!=null) return ToolJson(new Dictionary<string,object>{{"error",refusal}});
                     if(!String.Equals(Path.GetExtension(file),".xlsx",StringComparison.OrdinalIgnoreCase)) return ToolJson(new Dictionary<string,object>{{"error","the open document is not an Excel workbook; use read_open_document"}});
+                    engine.SetAiMask(HiddenSpansJson(aiOpenInfo));
                     try { return engine.SheetCells(StrArg(a,"sheet"),StrArg(a,"range")); }
                     catch(Exception e) { return ToolJson(new Dictionary<string,object>{{"error",e.Message}}); }
                 }
@@ -224,6 +248,7 @@ namespace Urtzi {
                 if(start<0 || end<=start || end>text.Length || end-start>MaxQuoteChars) return ToolJson(new Dictionary<string,object>{{"error","evidence range must be inside the document and at most 2000 characters"}});
                 string refusal=await MayReadOpen();
                 if(refusal!=null) return ToolJson(new Dictionary<string,object>{{"error",refusal}});
+                text=aiOpenText;
                 string problem; grade=GradeFor(file,out problem);
                 evidence=new ChatAttachment {name=Path.GetFileName(file),path=file,text=text.Substring(start,end-start),grade=grade};
             }
@@ -566,6 +591,13 @@ namespace Urtzi {
                 found=await Task.Run(()=>FolderSearch.Search(root,query,limit,f=>{ string problem; return GradeFor(f,out problem); },cancel));
             } catch(OperationCanceledException) { throw; }
               catch(Exception e) { return ToolJson(new Dictionary<string,object>{{"error",e.Message}}); }
+            // Files with hidden ranges are left out: a match could be in a hidden range.
+            var hidden=await Task.Run(()=>HiddenFor(null,""));
+            if(!hidden.ok && hidden.masks==0) return ToolJson(new Dictionary<string,object>{{"error","The person's hidden ranges could not be checked, so the folder is not searched."}});
+            if(hidden.files.Count>0) {
+                found["files"]=((object[])found["files"]).Where(o=>!IsHiddenFile(hidden,((Dictionary<string,object>)o)["file"] as string)).ToArray();
+                found["note"]="Files where the person hid ranges from AI are not searched here.";
+            }
             foreach(Dictionary<string,object> f in (object[])found["files"]) {
                 string full=(string)f["file"]; f.Remove("file");
                 if(!chatFound.Contains(full,StringComparer.OrdinalIgnoreCase)) chatFound.Add(full);

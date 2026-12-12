@@ -55,7 +55,7 @@ var nativeDocument = (function (engine) {
     return changed;
   }
   function useDocument(next) {
-    doc = next;
+    doc = next; aiSpans = null;
     readingWidth = pageWidth(next);
     widths = new Map(); commands = []; pages = []; shifts={};
     if (readingWidth !== 760 && next.rootBox && !next.sections) {
@@ -88,12 +88,35 @@ var nativeDocument = (function (engine) {
   }
   function sheetCells(sheet, range) {
     if (!lastBook) throw new Error('no workbook is open');
+    if (aiSpans) throw new Error('the person hid ranges of this workbook from AI, so its cells are not read one by one; use read_open_document');
     return JSON.stringify(UrtziSheet.cells(lastBook, sheet || null, range || null));
+  }
+  // Ranges of the open document the person hid from AI (cli/masks.js, found by the app):
+  // [[start, end], ...] in plainText offsets, or null. Set again after every open; what goes
+  // to an AI (report, AI summary, sheet cells) is read through aiText() and aiHeadings().
+  var aiSpans = null;
+  function setAiMask(spansJson) { var s = spansJson ? JSON.parse(spansJson) : null; aiSpans = s && s.length ? s : null; return aiSpans ? aiSpans.length : 0; }
+  function aiText(text, offset) {
+    if (!aiSpans) return text;
+    var out = null, end = offset + text.length;
+    aiSpans.forEach(function (s) {
+      if (s[1] <= offset || s[0] >= end) return;
+      if (!out) out = text.split('');
+      for (var i = Math.max(s[0], offset); i < Math.min(s[1], end); i++) if (out[i - offset] !== '\n' && out[i - offset] !== '\t') out[i - offset] = '\u2588';
+    });
+    return out ? out.join('') : text;
+  }
+  // Headings with their text read again from the masked text; one without a place is left out.
+  function aiHeadings(heads, plain) {
+    if (!aiSpans) return heads;
+    return heads.filter(function (h) { return h.start != null && h.end != null; })
+      .map(function (h) { var c = {}; for (var k in h) c[k] = h[k]; c.text = plain.slice(h.start, h.end).replace(/\s+/g, ' '); return c; });
   }
   function reportCurrent(sentences) {
     var heads = [];
     try { heads = UrtziWeb.headings(engine, doc); } catch (e) { heads = []; }
-    return JSON.stringify(UrtziReader.report(doc ? doc.plainText : '', { headings: heads, sentences: sentences || 5 }));
+    var plain = aiText(doc ? doc.plainText || '' : '', 0);
+    return JSON.stringify(UrtziReader.report(plain, { headings: aiHeadings(heads, plain), sentences: sentences || 5 }));
   }
   function reportText(plain, headingsJson, sentences) {
     return JSON.stringify(UrtziReader.report(plain, { headings: JSON.parse(headingsJson || '[]'), sentences: sentences || 5 }));
@@ -158,8 +181,15 @@ var nativeDocument = (function (engine) {
     try { summary = summaryJson ? JSON.parse(summaryJson) : null; } catch (e) { summary = null; }
     return JSON.stringify(UrtziMap.build(plain, heads, { summary: summary }));
   }
-  function summaryRequest(budget) { var c = currentSections(); return JSON.stringify(UrtziSide.summaryRequest(c.plain, c.list, budget || 60000)); }
-  function readSummary(answer) { var c = currentSections(); return JSON.stringify(UrtziSide.readSummary(answer, c.plain, c.list)); }
+  // What an AI summary sees: the masked text and sections.
+  function aiSections() {
+    var plain = aiText(doc ? doc.plainText || '' : '', 0), heads = [];
+    try { heads = UrtziWeb.headings(engine, doc); } catch (e) { heads = []; }
+    heads = aiHeadings(heads, plain);
+    return { plain: plain, list: UrtziSide.sections(plain, heads) };
+  }
+  function summaryRequest(budget) { var c = aiSections(); return JSON.stringify(UrtziSide.summaryRequest(c.plain, c.list, budget || 60000)); }
+  function readSummary(answer) { var c = aiSections(); return JSON.stringify(UrtziSide.readSummary(answer, c.plain, c.list)); }
   // Evidence check (evidence-check.js): each sentence of an AI answer against the text it was about.
   // plain: the text the answer's citations point into; empty means the open document.
   function evidenceCheck(answer, plain) { return JSON.stringify(UrtziEvidence.check(answer, plain || (doc ? doc.plainText || '' : ''))); }
@@ -356,5 +386,5 @@ var nativeDocument = (function (engine) {
     }
     return JSON.stringify(tables);
   }
-  return { anchor, inspectAt, inspectFrame, docMap, examples, sidePanes, tops, memoryFor, summaryRequest, readSummary, evidenceCheck, open, openStart, openSettings, openBoard, openPlan, fontLoad, fontFaces, fontUse, fontWidth, fileKind, openHwpx, hwpxSkipped: hwpxSkippedJson, planCall, planCandidates, memoryNote, memoryEvent, memoryWithout, memorySearch, reportCurrent, reportText, webRead, openSheet, sheetCells, openText, openWord, imageSources, accessibleTables, layout, viewport, nearest, scrollTable, step, locate, linkAt };
+  return { setAiMask, anchor, inspectAt, inspectFrame, docMap, examples, sidePanes, tops, memoryFor, summaryRequest, readSummary, evidenceCheck, open, openStart, openSettings, openBoard, openPlan, fontLoad, fontFaces, fontUse, fontWidth, fileKind, openHwpx, hwpxSkipped: hwpxSkippedJson, planCall, planCandidates, memoryNote, memoryEvent, memoryWithout, memorySearch, reportCurrent, reportText, webRead, openSheet, sheetCells, openText, openWord, imageSources, accessibleTables, layout, viewport, nearest, scrollTable, step, locate, linkAt };
 })(UrtziEngine);
