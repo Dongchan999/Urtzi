@@ -60,6 +60,7 @@ Urtzi는 Dongchan Shin이 Anthropic의 Claude와 함께 만들었습니다. 엔�
 - **AI**: 대화창(Ctrl+Shift+A)의 AI가 열린 문서를 직접 찾아 읽고, 답에 근거 버튼을 답니다. 선택 질문, 장별 AI 요약(근거가 문서에 없는 문장은 버림), 문서 지도(실험, Ctrl+Shift+M). 공급자는 OpenAI·Anthropic·Gemini·Ollama. 파일·폴더마다 공개 범위(공개·보통·민감·차단)를 정하고, 차단은 보내지 않고 민감은 묻습니다.
 - **메모와 연구 보드**: AI가 메모를 제안하면 사람이 확정해야 기억이 됩니다. 모든 결정이 기록에 남습니다(`docs/MEMORY.md`).
 - **글자 주소**: 글을 고르고 Ctrl+Shift+C를 누르면 `urtzi://` 링크가 복사됩니다. Ctrl+Shift+V로 붙여 열거나 다른 사람이 열면, 창 너비가 달라도 정확히 그 글자를 고릅니다. 문서가 고쳐져 글이 옮겨 갔으면 옮겨 간 곳을 찾습니다(`docs/ADDRESS.md`).
+- **바뀐 문서 따라가기**: 메모의 근거나 대화창 인용을 누를 때 문서가 고쳐져 있으면, 같은 글이 여러 곳이면 원래 자리에서 가장 가까운 곳을, 글이 조금 고쳐졌으면 가장 비슷한 곳을 고르고 상태 줄에 "확인해 주세요"라고 알립니다. 명령줄 `memory <폴더> check`는 옮겨 간 근거, 고쳐진 근거, 사라진 근거를 나눠 알려 주고, `memory <폴더> follow`는 똑같은 글이 옮겨 간 근거만 새 자리로 옮깁니다. `resolve <새 파일> <주소> --old <옛 파일>`은 옛 판과 비교해 주소를 옮깁니다.
 - **일정**: 문서 속 날짜를 일정 후보로, 할 일과 알림(Windows 알림). 확정은 사람이(Ctrl+Shift+D, `docs/PLAN.md`).
 - **명령줄과 MCP**: 창 없이 JSON으로 배치·질의(`cli/urtzi.js`), Claude Desktop 같은 AI 앱이 쓰는 MCP 서버(`Urtzi.exe --mcp`).
 - **개발자 도구**: 배치 스냅샷과 비교(`urtzi snapshot`·`urtzi check`, CI에서 배치가 바뀌면 실패), 배치 들여다보기(앱의 **F12**, 명령줄 `query --inspect x,y`), SVG로 그리기(`render --svg`), npm 패키지 준비(`package.json`, `npx urtzi`), TypeScript 선언(`types/`), 형식 호환 약속(`docs/SCHEMA.md`), 결정성 시험 세트(`conformance/`, 다른 언어로 옮긴 엔진이 같은 결과를 내는지 확인), 영어 구조 안내(`docs/ARCHITECTURE.md`).

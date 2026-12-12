@@ -587,6 +587,7 @@ namespace Urtzi {
         internal void ShowEvidence(string file,int start,int end,string quote) {
             if(String.Equals(file,currentPath,StringComparison.OrdinalIgnoreCase) && OpenFileOrNull()!=null) {
                 if(!view.ShowRange(start,end,quote)) status.Text="문서가 바뀌어 근거 글을 찾지 못했습니다.";
+                else if(FollowNote(quote)!=null) status.Text=FollowNote(quote);
                 return;
             }
             if(!File.Exists(file)) { status.Text="근거 파일을 찾을 수 없습니다: "+file; return; }

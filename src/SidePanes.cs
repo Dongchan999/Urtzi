@@ -566,6 +566,7 @@ namespace Urtzi {
             card.MouseLeftButtonUp+=delegate(object sender,MouseButtonEventArgs e) {
                 if(e.OriginalSource is DependencyObject && InsideButton((DependencyObject)e.OriginalSource)) return;
                 if(!view.ShowRange(k.start,k.end,k.kind=="cite" || k.kind=="note" ? k.quote : null)) status.Text="문서가 바뀌어 그 글을 찾지 못했습니다.";
+                else if(FollowNote(k.quote)!=null) status.Text=FollowNote(k.quote);
                 e.Handled=true;
             };
             card.Measure(new Size(CardsWidth-20,double.PositiveInfinity));
@@ -669,6 +670,7 @@ namespace Urtzi {
                     ToolTip=quote.Length>0 ? "근거: “"+Shorten(quote,120)+"”" : "누르면 이 문장이 선택됩니다"};
                 t.MouseLeftButtonUp+=delegate(object sender,MouseButtonEventArgs e2) {
                     if(!view.ShowRange(s,e,quote.Length>0 ? quote : null)) status.Text="문서가 바뀌어 그 근거를 찾지 못했습니다.";
+                    else if(FollowNote(quote)!=null) status.Text=FollowNote(quote);
                     e2.Handled=true;
                 };
                 stack.Children.Add(t);

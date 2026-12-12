@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urtzi.resolve/1",
   "title": "Urtzi address lookup, version 1",
-  "description": "Output of `urtzi resolve` and the MCP tool urtzi_resolve. An address is urtzi://<first 16 hex of the source sha256>/<start>-<end>~<first 8 hex of sha256 of the range text (UTF-8)>. When status is exact, same-text, relocated or unverified, start/end/text/address describe the range in this document.",
+  "description": "Output of `urtzi resolve` and the MCP tool urtzi_resolve. An address is urtzi://<first 16 hex of the source sha256>/<start>-<end>~<first 8 hex of sha256 of the range text (UTF-8)>. When status is exact, same-text, relocated, unverified or approximate, start/end/text/address describe the range in this document.",
   "type": "object",
   "required": [
     "schema",
@@ -50,9 +50,11 @@
         "ambiguous",
         "changed",
         "mismatch",
-        "out-of-range"
+        "out-of-range",
+        "approximate",
+        "lost"
       ],
-      "description": "exact: same bytes, same text. same-text: the document changed but the range holds the cited text. relocated: the text was found at one other place. unverified: the document changed and the address has no check. ambiguous: found at several places (see candidates). changed: the range now holds other text and it was not found elsewhere. mismatch: same bytes but different text (another engine version). out-of-range: the range is past the end."
+      "description": "exact: same bytes, same text. same-text: the document changed but the range holds the cited text. relocated: the text was found at one other place. unverified: the document changed and the address has no check. ambiguous: found at several places (see candidates). changed: the range now holds other text and it was not found elsewhere. mismatch: same bytes but different text (another engine version). out-of-range: the range is past the end. Only when following an edited document (quote with before/after, an old version, or follow): approximate: the text was edited; start/end name the closest place (see score), for a person to check. lost: nothing close is left (closest, if any, names the best weak guess)."
     },
     "start": {
       "type": "integer"
@@ -81,8 +83,45 @@
           "start",
           "end",
           "address"
-        ]
+        ],
+        "properties": {
+          "score": {
+            "type": "number"
+          }
+        }
       }
+    },
+    "by": {
+      "enum": [
+        "quote",
+        "context",
+        "diff"
+      ],
+      "description": "How a followed range was found: the quote word for word, ranked by context, or the diff from the old version."
+    },
+    "score": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1,
+      "description": "How alike the found range and its context are to the cited ones (1 = the same)."
+    },
+    "old": {
+      "type": "object",
+      "required": [
+        "name",
+        "sha256",
+        "madeFrom"
+      ],
+      "description": "The old version given to follow from; madeFrom tells whether the address was made from it."
+    },
+    "closest": {
+      "type": "object",
+      "required": [
+        "start",
+        "end",
+        "score",
+        "text"
+      ]
     }
   }
 }

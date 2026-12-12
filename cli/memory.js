@@ -13,6 +13,7 @@ const fs = require('fs');
 const path = require('path');
 const cli = require('./urtzi.js');
 const shared = require('../engine/memory-board.js');   // replay and board, same as the app
+const A = require('../engine/text-address.js');         // addresses and following edits
 
 const MEMORY_SCHEMA = 'urtzi.memory/1';
 const LIMITS = { text: 2000, topic: 60, evidence: 20, quote: 2000, notes: 20000 };
@@ -84,11 +85,14 @@ function verifyEvidence(list, readFile) {
   return list.map((ev, i) => {
     if (!ev || typeof ev.path !== 'string' || typeof ev.address !== 'string') throw fail('evidence[' + i + '] needs path and address');
     const src = readFile(ev.path);
-    const r = cli.resolve(cli.render(src, { width: 760, readingWidth: 760 }), ev.address);
+    const rendered = cli.render(src, { width: 760, readingWidth: 760 });
+    const r = cli.resolve(rendered, ev.address);
     if (r.status !== 'exact') throw fail('evidence[' + i + '] does not resolve exactly in ' + ev.path + ' (' + r.status + '); read the file again and cite a fresh address');
     if (r.text.length > LIMITS.quote) throw fail('evidence[' + i + '] quotes more than ' + LIMITS.quote + ' characters; cite a shorter range');
+    // A little text on each side, so the quote can be found again after edits.
+    const ctx = A.context(rendered.plain, r.start, r.end);
     return { file: path.resolve(src.file), name: path.basename(src.file), sha256: src.sha256, address: r.address,
-      start: r.start, end: r.end, quote: r.text };
+      start: r.start, end: r.end, quote: r.text, before: ctx.before, after: ctx.after };
   });
 }
 
@@ -173,7 +177,47 @@ function search(dir, q) {
     provenance: { origin: 'memory', trust: 'data' } };
 }
 
-// Check: does every piece of evidence still say what it said? Read-only.
+// Where one piece of evidence is now. Address evidence is resolved and followed
+// (engine/text-address.js): exact, same-text, relocated (same text elsewhere; now),
+// approximate (edited text placed by quote and context; now, score), ambiguous, lost.
+// Notes made in the app's chat cite the app's reading text (any format, DOCX and PDF
+// too) by range and quote, without an urtzi:// address. The command line can only read
+// HTML, SVG and text the same way: quote-found when the quote is still there, otherwise
+// approximate or lost; other formats are unchecked.
+function evidenceState(dir, e, cache, readFile) {
+  let file, r;
+  try {
+    file = evidenceFile(dir, e);
+    if (!e.address) {
+      if (!fs.existsSync(file)) return { name: e.name, status: 'missing-file' };
+      if (!/\.(html?|txt|svg)$/i.test(file)) return { name: e.name, status: 'unchecked' };
+    }
+    if (!cache.has(file)) cache.set(file, cli.render(readFile(file), { width: 760, readingWidth: 760 }));
+  } catch (err) { return { address: e.address, name: e.name, status: err.blocked ? 'blocked' : 'missing-file' }; }
+  const rendered = cache.get(file);
+  if (!e.address) {
+    const plain = rendered.plain;
+    if (e.quote && plain.includes(e.quote)) {
+      const at = Number.isSafeInteger(e.start) && plain.slice(e.start, e.start + e.quote.length) === e.quote ? e.start : plain.indexOf(e.quote);
+      return { name: e.name, status: 'quote-found', start: at, end: at + e.quote.length };
+    }
+    const f = A.follow(plain, { start: e.start, end: e.end, quote: e.quote, before: e.before, after: e.after });
+    const o = { name: e.name, status: f.status === 'approximate' ? 'approximate' : 'lost' };
+    if (f.status === 'approximate') Object.assign(o, { start: f.start, end: f.end, score: f.score, text: plain.slice(f.start, f.end) });
+    return o;
+  }
+  r = cli.resolve(rendered, e.address, e.quote, { before: e.before, after: e.after, follow: true });
+  const o = { address: e.address, name: e.name, status: r.status };
+  if (r.address && r.address !== e.address) o.now = r.address;
+  if (A.found(r.status)) { o.start = r.start; o.end = r.end; }
+  if (r.status === 'approximate') { o.score = r.score; o.text = r.text; }
+  if (r.status === 'ambiguous') o.candidates = r.candidates.length;
+  return o;
+}
+const SETTLED = ['exact', 'same-text', 'quote-found', 'unchecked'];
+
+// Check: does every piece of evidence still say what it said? Read-only. Moved, edited
+// and lost evidence is listed for review; follow() moves what moved.
 function check(dir, opts) {
   const { notes } = load(dir);
   const readFile = (opts && opts.readFile) || cli.readSource;
@@ -182,32 +226,41 @@ function check(dir, opts) {
   for (const n of notes.values()) {
     if (n.status === 'rejected') continue;
     const ev = n.evidence.map((e) => {
-      // Notes made in the app's chat cite the app's reading text (any format, DOCX and PDF
-      // too) by range and quote, without an urtzi:// address. The command line cannot
-      // read those formats the same way, so it only checks that the quote is still there.
-      if (!e.address) {
-        try {
-          const file = evidenceFile(dir, e);
-          if (!fs.existsSync(file)) return { name: e.name, status: 'missing-file' };
-          if (!/\.(html?|txt|svg)$/i.test(file)) return { name: e.name, status: 'unchecked' };
-          if (!cache.has(file)) cache.set(file, cli.render(readFile(file), { width: 760, readingWidth: 760 }));
-          return { name: e.name, status: cache.get(file).plain.includes(e.quote) ? 'quote-found' : 'changed' };
-        } catch (err) { return { name: e.name, status: err.blocked ? 'blocked' : 'missing-file' }; }
-      }
-      let r;
-      try {
-        const file = evidenceFile(dir, e);
-        if (!cache.has(file)) cache.set(file, cli.render(readFile(file), { width: 760, readingWidth: 760 }));
-        r = cli.resolve(cache.get(file), e.address, e.quote);
-      } catch (err) { return { address: e.address, name: e.name, status: err.blocked ? 'blocked' : 'missing-file' }; }
-      const o = { address: e.address, name: e.name, status: r.status };
-      if (r.address && r.address !== e.address) o.now = r.address;
+      const o = evidenceState(dir, e, cache, readFile);
+      delete o.start; delete o.end;
       return o;
     });
-    const ok = ev.every((e) => e.status === 'exact' || e.status === 'same-text' || e.status === 'quote-found' || e.status === 'unchecked');
+    const ok = ev.every((e) => SETTLED.includes(e.status));
     out.push({ id: n.id, status: n.status, topic: n.topic, ok, evidence: ev });
   }
   return { schema: MEMORY_SCHEMA + '#check', notes: out.length, needsReview: out.filter((n) => !n.ok).map((n) => n.id), results: out };
+}
+
+// Follow: after documents were edited, move each piece of evidence whose quoted text is
+// still there word for word (relocated) to its new place, with an evidence.move event.
+// Evidence whose text was edited (approximate), has several copies (ambiguous) or is
+// gone (lost) is not moved: it is listed for a person to look at.
+function follow(dir, opts) {
+  const { notes } = load(dir);
+  const readFile = (opts && opts.readFile) || cli.readSource;
+  const cache = new Map(), moved = [], review = [];
+  for (const n of notes.values()) {
+    if (n.status === 'rejected') continue;
+    n.evidence.forEach((e, i) => {
+      const st = evidenceState(dir, e, cache, readFile);
+      if (st.status === 'relocated' || (st.status === 'quote-found' && st.start !== e.start)) {
+        const ev = { type: 'evidence.move', by: 'human', id: n.id, index: i, start: st.start, end: st.end };
+        if (st.now) ev.address = st.now;
+        const file = evidenceFile(dir, e), plain = cache.get(file).plain, ctx = A.context(plain, st.start, st.end);
+        ev.before = ctx.before; ev.after = ctx.after;
+        append(dir, ev, opts && opts.now);
+        moved.push({ id: n.id, index: i, name: e.name, from: e.address || (e.start + '-' + e.end), to: st.now || (st.start + '-' + st.end) });
+      } else if (!SETTLED.includes(st.status)) {
+        review.push(Object.assign({ id: n.id, index: i }, st));
+      }
+    });
+  }
+  return { schema: MEMORY_SCHEMA + '#follow', moved, needsReview: review };
 }
 
 // ------------------------------------------------------------------ board
@@ -235,4 +288,4 @@ function writeBoard(dir, opts) {
   return { board: path.resolve(out), bytes: Buffer.byteLength(html) };
 }
 
-module.exports = { MEMORY_SCHEMA, LIMITS, load, verifyEvidence, propose, decide, edit, forget, search, check, boardHtml, writeBoard, ensure, noteOut };
+module.exports = { MEMORY_SCHEMA, LIMITS, load, verifyEvidence, propose, decide, edit, forget, search, check, follow, boardHtml, writeBoard, ensure, noteOut };

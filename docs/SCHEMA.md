@@ -23,7 +23,7 @@ Urtzi의 명령줄, MCP, 엔진이 내놓는 JSON에는 모두 `schema` 이름�
 | `urtzi.layout/1` | `render`, MCP `urtzi_render` | `schema` `engine` `source.{name,type,bytes,sha256}` `provenance.{origin,trust}` `viewport.width` `measure.{kind,exact}` `solve.converged` `height` `text` `lines[].{x,y,w,h,start,end,text}` `overflow[].kind` `warnings` |
 | `urtzi.layout/1#query` | `query` | 위의 `source` `viewport` `measure`, 그리고 물은 것에 따라 `at`·`line`, `find`·`hits[].{start,end,rects,address}`, `region`·`lines`·`text`, `overflow`, `inspect` |
 | `urtzi.outline/1` | `outline` | `items[].{kind,start,end,address}` `items[].level`(제목) `links[].{href,start,end,address}` `counts` |
-| `urtzi.resolve/1` | `resolve`, `open` | `status` `start` `end` `text` `address` `sameDocument` |
+| `urtzi.resolve/1` | `resolve`, `open` | `status` `start` `end` `text` `address` `sameDocument`, 따라가면 `by` `score` `old` `closest` |
 | `urtzi.address/1` | `address`, MCP `urtzi_address` | `start` `end` `text` `address` `link` |
 | `urtzi.report/1` | `report` | `sentences[]` `dates[]` `figures[]`의 `{text,start,end,address}` |
 | `urtzi.evidence/1` | `evidence` | `counts`, `sentences[]`의 `{start,end,text,status,score,reasons,sources[{start,end,text,score,how,address}],cited,numbers,quotes}` |
