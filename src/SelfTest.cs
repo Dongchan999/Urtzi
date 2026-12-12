@@ -902,7 +902,19 @@ namespace Urtzi {
             File.WriteAllText(Path.Combine(Reader.HistoryFolder,"settings.json"),"{}",new UTF8Encoding(false));
             var sent=new System.Collections.Generic.List<string>();
             var replies=new System.Collections.Generic.Queue<string>();
-            Reader.LocalOverride=body=>{
+            var serverSent=new System.Collections.Generic.List<string>();
+            var serverReplies=new System.Collections.Generic.Queue<string>();
+            Func<string,string> serverFails=null;
+            Reader.LocalOverride=(path,body)=>{
+                if(path=="/v1/models") return "{\"object\":\"list\",\"data\":[{\"id\":\"qwen2.5-7b-instruct\"},{\"id\":\"text-embedding-nomic-embed-text-v1.5\"},{\"id\":\"gemma-3-1b\"}]}";
+                if(path=="/v1/chat/completions") {
+                    serverSent.Add(body);
+                    string failure=serverFails!=null ? serverFails(body) : null;
+                    if(failure!=null) throw new IOException(failure);
+                    if(body.Contains("\"gemma-3-1b\"") && body.Contains("\"tools\"")) throw new IOException("로컬 서버 HTTP 500 · tools param requires --jinja flag");
+                    return serverReplies.Count>0 ? serverReplies.Dequeue() : "{\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"<think>음</think>서버 답\"}}]}";
+                }
+                body=body ?? path;
                 sent.Add(body);
                 if(body=="/api/tags") return "{\"models\":[{\"name\":\"qwen3:4b\"},{\"name\":\"gemma3:1b\"}]}";
                 if(body.Contains("\"gemma3:1b\"") && body.Contains("\"tools\"")) throw new IOException("Ollama HTTP 400 · registry.ollama.ai/library/gemma3:1b does not support tools");
@@ -944,6 +956,8 @@ namespace Urtzi {
                     var hit=(System.Collections.Generic.Dictionary<string,object>)hits.Single();
                     Require(Object.Equals(hit["start"],7) && Object.Equals(hit["end"],9),"Ollama 검색 결과 위치");
                     Require(window.ChatTurns[3].text=="둘째는 〔7-9〕에 있습니다" && Reader.LoadSettings().localModel=="qwen3:4b" && Reader.LoadSettings().chatProvider==Reader.LocalProvider,"Ollama 답과 모델 기억");
+                    VerifyLocalLimits(window,sent,json);
+                    VerifyLocalServer(window,serverSent,serverReplies,json,f=>serverFails=f);
                     window.ChatProvider.SelectedIndex=0;
                     Require(window.ChatModel.ContextMenu==null,"Cloud provider must clear the local model menu");
                     // another computer's address is not "this PC"
@@ -955,6 +969,100 @@ namespace Urtzi {
                 File.WriteAllText(Path.Combine(Reader.HistoryFolder,"settings.json"),"{}",new UTF8Encoding(false));
                 Directory.Delete(dir,true);
             }
+        }
+        // 설정 → 길이 바꾸기 (src/LocalAi.cs): the context and the characters sent, per provider;
+        // the context goes to Ollama as num_ctx and the characters cut what is sent.
+        static void VerifyLocalLimits(Reader window,System.Collections.Generic.List<string> sent,JavaScriptSerializer json) {
+            var s=Reader.LoadSettings();
+            Require(Reader.ContextFor(Reader.LocalProvider,s)==16384 && Reader.CharsFor(Reader.LocalProvider,s)==20000 && Reader.SummaryBudgetFor(Reader.LocalProvider,s)==8000 && Reader.CharsAuto(Reader.LocalProvider,s),"로컬 AI 기본 길이");
+            Require(Reader.ParseLimit("32,768")==32768 && Reader.ParseLimit(" 8 192 ")==8192 && Reader.ParseLimit("많이")==-1 && Reader.ParseLimit("-5")==-1,"길이 숫자 읽기");
+            s.localContext=100; s.serverContext=32768; Reader.SaveSettings(s);
+            s=Reader.LoadSettings();
+            Require(Reader.ContextFor(Reader.LocalProvider,s)==16384 && Reader.ContextFor(Reader.ServerProvider,s)==32768 && Reader.CharsFor(Reader.ServerProvider,s)==40000,"범위 밖 문맥은 기본값, 글자 수는 문맥을 따름");
+            var answers=new System.Collections.Generic.Queue<string>(new[]{"32768","12,000"});
+            window.AskTextOverride=(title,initial)=>answers.Dequeue();
+            try {
+                string said=window.AskLimits(Reader.LocalProvider,Reader.LoadSettings());
+                s=Reader.LoadSettings();
+                Require(said!=null && s.localContext==32768 && s.localChars==12000 && Reader.SummaryBudgetFor(Reader.LocalProvider,s)==4800 && s.serverContext==32768,"설정에서 Ollama 길이 바꾸기");
+                answers.Enqueue("1000");
+                Require(window.AskLimits(Reader.LocalProvider,Reader.LoadSettings())==null && Reader.LoadSettings().localContext==32768 && answers.Count==0,"범위 밖 문맥은 받지 않음");
+                answers.Enqueue(""); answers.Enqueue("");
+                s=Reader.LoadSettings();
+                Require(window.AskLimits(Reader.ServerProvider,s)!=null && Reader.LoadSettings().serverContext==0 && Reader.LoadSettings().serverChars==0,"비우면 기본값");
+            } finally { window.AskTextOverride=null; }
+            int turns=window.ChatTurns.Count;
+            window.ChatInput.Text=new string('가',30000); window.SendChat();
+            WaitFor(window,()=>window.ChatTurns.Count==turns+2);
+            var last=(System.Collections.Generic.Dictionary<string,object>)json.DeserializeObject(sent[sent.Count-1]);
+            var messages=((object[])last["messages"]).Cast<System.Collections.Generic.Dictionary<string,object>>().ToList();
+            int length=messages.Sum(m=>((string)m["content"] ?? "").Length);
+            Require(Convert.ToInt32(((System.Collections.Generic.Dictionary<string,object>)last["options"])["num_ctx"])==32768,"설정한 문맥 길이를 Ollama에 보냄");
+            Require(length<=12000 && ((string)messages.Last()["content"]).Contains("길이 한도로 여기서 잘랐습니다"),"설정한 글자 수만큼 보냄");
+            s=Reader.LoadSettings(); s.localContext=0; s.localChars=0; Reader.SaveSettings(s);
+        }
+        // 로컬 서버 (src/LocalAi.cs): an OpenAI-compatible server on this PC (LM Studio, llama-server).
+        // /v1/models fills the model box without embedding models; /v1/chat/completions with tools
+        // in OpenAI's form (tool_call_id); a model without tools asked again without them; JSON mode
+        // dropped when the server has none; an address that is not this PC is never sent to.
+        static void VerifyLocalServer(Reader window,System.Collections.Generic.List<string> serverSent,System.Collections.Generic.Queue<string> serverReplies,
+                JavaScriptSerializer json,Action<Func<string,string>> setFails) {
+            Require(Reader.CheckServerUrl("http://localhost:1234/v1/")=="http://localhost:1234" && Reader.CheckServerUrl("http://127.0.0.1:8080")=="http://127.0.0.1:8080" &&
+                Reader.CheckServerUrl("http://192.168.0.7:1234")==null && Reader.CheckServerUrl("http://localhost:1234/?k=1")==null && Reader.CheckServerUrl("ftp://localhost")==null,"로컬 서버 주소: 이 PC만");
+            Require(Reader.StaysOnPc(Reader.ServerProvider) && Reader.IsLocal(Reader.ServerProvider) && !Reader.IsOllama(Reader.ServerProvider),"로컬 서버 기본 주소는 이 PC");
+            window.ChatProvider.SelectedIndex=4;
+            WaitFor(window,()=>window.ChatModel.Text=="gemma-3-1b");
+            Require(window.ChatModel.ContextMenu!=null && window.ChatModel.ContextMenu.Items.Count==2,"로컬 서버 모델 목록 (임베딩 모델 빼고)");
+            window.CheckLocal(Reader.ServerProvider);
+            WaitFor(window,()=>window.ServerCheck!=null && window.ServerCheck.StartsWith("연결됨",StringComparison.Ordinal));
+            Require(window.ServerCheckOk && window.ServerCheck.Contains("모델 2개") && window.ServerCheck.Contains("(이 PC)") && window.LocalCheck.StartsWith("연결됨",StringComparison.Ordinal),"로컬 서버 연결 확인 결과");
+            // a model without tools: asked again without them
+            int turns=window.ChatTurns.Count;
+            window.ChatInput.Text="안녕"; window.SendChat();
+            WaitFor(window,()=>window.ChatTurns.Count==turns+2);
+            Require(window.ChatTurns[turns+1].text=="서버 답","로컬 서버: 생각 부분을 빼고 답만");
+            var last=(System.Collections.Generic.Dictionary<string,object>)json.DeserializeObject(serverSent[serverSent.Count-1]);
+            Require(serverSent.Count==2 && serverSent[0].Contains("\"tools\"") && !last.ContainsKey("tools") && !last.ContainsKey("options") && Object.Equals(last["stream"],false),"로컬 서버: 도구 없는 모델은 도구 없이 다시");
+            // tools in OpenAI's form: the call's id comes back as tool_call_id
+            window.ChatModel.Text="qwen2.5-7b-instruct";
+            serverReplies.Enqueue("{\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":null,\"tool_calls\":[{\"id\":\"call_1\",\"type\":\"function\",\"function\":{\"name\":\"find_in_open_document\",\"arguments\":\"{\\\"query\\\":\\\"둘째\\\"}\"}}]}}]}");
+            serverReplies.Enqueue("{\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"둘째는 〔7-9〕에 있습니다\"}}]}");
+            int before=serverSent.Count; turns=window.ChatTurns.Count;
+            window.ChatInput.Text="둘째가 어디 있어?"; window.SendChat();
+            WaitFor(window,()=>window.ChatTurns.Count==turns+2);
+            Require(serverSent.Count==before+2 && serverSent[before].Contains("\"tools\""),"로컬 서버 도구 요청 횟수");
+            var follow=(System.Collections.Generic.Dictionary<string,object>)json.DeserializeObject(serverSent[before+1]);
+            var messages=((object[])follow["messages"]).Cast<System.Collections.Generic.Dictionary<string,object>>().ToList();
+            var result=messages[messages.Count-1]; var asked=messages[messages.Count-2];
+            var call=(System.Collections.Generic.Dictionary<string,object>)((object[])asked["tool_calls"])[0];
+            Require(Object.Equals(result["role"],"tool") && Object.Equals(result["tool_call_id"],"call_1") && Object.Equals(asked["role"],"assistant") &&
+                Object.Equals(call["id"],"call_1") && ((System.Collections.Generic.Dictionary<string,object>)call["function"])["arguments"] is string,"로컬 서버 도구 결과 전달 (OpenAI 형식)");
+            var search=(System.Collections.Generic.Dictionary<string,object>)json.DeserializeObject((string)result["content"]);
+            var hit=(System.Collections.Generic.Dictionary<string,object>)((object[])search["hits"]).Single();
+            Require(Object.Equals(hit["start"],7) && Object.Equals(hit["end"],9),"로컬 서버 검색 결과 위치");
+            Require(window.ChatTurns[turns+1].text=="둘째는 〔7-9〕에 있습니다" && Reader.LoadSettings().serverModel=="qwen2.5-7b-instruct" && Reader.LoadSettings().chatProvider==Reader.ServerProvider,"로컬 서버 답과 모델 기억");
+            // the summary's JSON mode, dropped when the server has none; the characters the person set
+            var s=Reader.LoadSettings(); s.serverChars=3000; Reader.SaveSettings(s);
+            int start=serverSent.Count;
+            setFails(b=>b.Contains("response_format") ? "로컬 서버 HTTP 400 · 'response_format.type' must be 'json_schema' or 'text'" : null);
+            string answer;
+            try {
+                answer=Reader.RunLocal(new System.Net.Http.HttpClient(),Reader.ServerProvider,"qwen2.5-7b-instruct",
+                    new System.Collections.Generic.List<ChatTurn>{new ChatTurn {role="user",text=new string('나',5000)}},"요약 지시",null,null,System.Threading.CancellationToken.None,true).GetAwaiter().GetResult();
+            } finally { setFails(null); }
+            Require(answer=="서버 답" && serverSent.Count==start+2 && serverSent[start].Contains("\"json_object\"") && !serverSent[start+1].Contains("response_format"),"로컬 서버: JSON 형식을 못 받으면 없이 다시");
+            var cut=(System.Collections.Generic.Dictionary<string,object>)json.DeserializeObject(serverSent[start+1]);
+            string userText=(string)((object[])cut["messages"]).Cast<System.Collections.Generic.Dictionary<string,object>>().Last()["content"];
+            Require(userText.Length<=3000 && userText.Contains("길이 한도로 여기서 잘랐습니다") && Reader.SummaryBudgetFor(Reader.ServerProvider,Reader.LoadSettings())==1200,"로컬 서버: 설정한 글자 수만큼 보냄");
+            // an address that is not this PC (settings.json changed by hand): nothing is sent
+            s=Reader.LoadSettings(); s.serverChars=0; s.serverUrl="http://192.168.0.7:1234"; Reader.SaveSettings(s);
+            Require(!Reader.StaysOnPc(Reader.ServerProvider),"다른 컴퓨터 주소의 로컬 서버는 이 PC가 아님");
+            string refused=null; int count=serverSent.Count;
+            try {
+                Reader.RunLocal(new System.Net.Http.HttpClient(),Reader.ServerProvider,"m",new System.Collections.Generic.List<ChatTurn>{new ChatTurn {role="user",text="안녕"}},"",null,null,System.Threading.CancellationToken.None,false).GetAwaiter().GetResult();
+            } catch(IOException e) { refused=e.Message; }
+            Require(refused!=null && refused.Contains("이 PC가 아닙니다") && serverSent.Count==count,"다른 컴퓨터 주소의 로컬 서버에는 보내지 않음");
+            s=Reader.LoadSettings(); s.serverUrl=null; Reader.SaveSettings(s);
         }
         // TXT editing: encodings and line ends survive a save; the editor and reading view agree.
         sealed class FakeReminders : IReminderSink {

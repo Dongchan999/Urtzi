@@ -84,9 +84,9 @@ namespace Urtzi {
 
             var prefs=LoadSettings();
             var pick=new DockPanel {Margin=new Thickness(10,0,10,6)};
-            chatProvider=new ComboBox {ItemsSource=new[]{"OpenAI","Anthropic","Gemini",LocalProvider},Width=100,Margin=new Thickness(0,0,6,0),
-                ToolTip="Ollama: 이 PC에서 돌리는 AI (키 없음, 설정에서 주소)"};
-            chatProvider.SelectedIndex=prefs.chatProvider=="Anthropic" ? 1 : prefs.chatProvider=="Gemini" ? 2 : prefs.chatProvider==LocalProvider ? 3 : 0;
+            chatProvider=new ComboBox {ItemsSource=new[]{"OpenAI","Anthropic","Gemini",LocalProvider,ServerProvider},Width=100,Margin=new Thickness(0,0,6,0),
+                ToolTip="Ollama, 로컬 서버(LM Studio·llama.cpp 같은 OpenAI 호환 서버): 이 PC에서 돌리는 AI (키 없음, 설정에서 주소)"};
+            chatProvider.SelectedIndex=prefs.chatProvider=="Anthropic" ? 1 : prefs.chatProvider=="Gemini" ? 2 : prefs.chatProvider==LocalProvider ? 3 : prefs.chatProvider==ServerProvider ? 4 : 0;
             chatModel=new TextBox {Text=ModelFor((string)chatProvider.SelectedItem,prefs),ToolTip="모델 ID",VerticalContentAlignment=VerticalAlignment.Center};
             chatProvider.SelectionChanged+=delegate {
                 chatModel.ContextMenu=null;
@@ -124,6 +124,7 @@ namespace Urtzi {
             ShowPending();
         }
         static string ModelFor(string provider,UrtziSettingsData s) {
+            if(IsServer(provider)) return s.serverModel ?? "";
             if(IsLocal(provider)) return s.localModel ?? "";
             if(provider=="Anthropic") return String.IsNullOrEmpty(s.anthropicModel) ? "claude-sonnet-5-5" : s.anthropicModel;
             if(provider=="Gemini") return String.IsNullOrEmpty(s.geminiModel) ? "gemini-flash-latest" : s.geminiModel;
@@ -258,7 +259,7 @@ namespace Urtzi {
             Bubble(text,true,turn.attachments.Count>0 ? "첨부: "+String.Join(", ",turn.attachments.Select(a=>a.name)) : null);
             chatInput.Clear(); chatAttach.Clear(); ShowPending();
             var saved=LoadSettings(); saved.chatProvider=provider;
-            if(provider=="OpenAI") saved.openaiModel=model; else if(provider=="Gemini") saved.geminiModel=model; else if(IsLocal(provider)) saved.localModel=model; else saved.anthropicModel=model;
+            if(provider=="OpenAI") saved.openaiModel=model; else if(provider=="Gemini") saved.geminiModel=model; else if(IsServer(provider)) saved.serverModel=model; else if(IsOllama(provider)) saved.localModel=model; else saved.anthropicModel=model;
             try { SaveSettings(saved); } catch(Exception) {}
             int generation=chatGeneration;
             string openFile=OpenFileOrNull();

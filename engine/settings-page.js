@@ -33,6 +33,14 @@
     return String(iso);
   }
 
+  // Context length and characters sent for Ollama or the local server, with the link that changes them.
+  function limits(l, p) {
+    l = l || {};
+    var context = l.context || 16384, chars = l.chars || 20000;
+    return '<p class="path">문맥 ' + esc(context) + '토큰 · 보내는 글 ' + esc(chars) + '자' + (l.auto === false ? '' : ' (문맥에 맞춤)') +
+      ' · ' + a('local-limits', { p: p }, '길이 바꾸기') + '</p>';
+  }
+
   function html(d) {
     d = d || {};
     var mcp = d.mcp || {}, node = d.node || {}, claude = d.claude || {}, rules = d.rules || {}, key = d.key || {};
@@ -190,7 +198,13 @@
     out.push('<p>Ollama (내 PC의 AI) · ' + esc(d.localUrl || 'http://localhost:11434') + (d.localOnPc === false ? ' — 다른 컴퓨터' : ' — 이 PC') +
       ' · ' + a('local-url', {}, '주소 바꾸기') + ' · ' + a('local-check', {}, '연결 확인') + '</p>');
     if (d.localCheck) out.push('<p class="path">' + state(d.localCheckOk !== false, d.localCheck) + '</p>');
-    out.push('<p class="note">키 없이 이 PC에서 돌립니다. 주소가 이 PC이면 문서가 밖으로 나가지 않아 민감한 문서도 묻지 않고 보냅니다(차단한 문서는 여전히 보내지 않습니다). 작은 모델은 느리고 틀리기 쉽습니다. 요약의 문장은 문서에서 근거를 찾은 것만 남습니다.</p>');
+    out.push(limits(d.localLimits, 'ollama'));
+    // An OpenAI-compatible server (LM Studio, llama-server): this PC only, no key.
+    out.push('<p>로컬 서버 (LM Studio·llama.cpp 같은 OpenAI 호환 서버) · ' + esc(d.serverUrl || 'http://localhost:1234') + ' — 이 PC' +
+      ' · ' + a('server-url', {}, '주소 바꾸기') + ' · ' + a('server-check', {}, '연결 확인') + '</p>');
+    if (d.serverCheck) out.push('<p class="path">' + state(d.serverCheckOk !== false, d.serverCheck) + '</p>');
+    out.push(limits(d.serverLimits, 'server'));
+    out.push('<p class="note">키 없이 이 PC에서 돌립니다. 주소가 이 PC이면 문서가 밖으로 나가지 않아 민감한 문서도 묻지 않고 보냅니다(차단한 문서는 여전히 보내지 않습니다). 로컬 서버는 이 PC의 주소만 씁니다. 로컬 서버의 문맥 길이는 서버에서 모델을 불러올 때 정하고, 여기 적은 값은 보낼 글의 양만 정합니다. 작은 모델은 느리고 틀리기 쉽습니다. 요약의 문장은 문서에서 근거를 찾은 것만 남습니다.</p>');
     out.push('</section>');
 
     out.push('<p class="note">Urtzi ' + esc(d.version || '') + '　·　설정은 이 PC에만 저장됩니다.</p>');
