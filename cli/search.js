@@ -48,15 +48,17 @@ function search(root, q, opts) {
     let st;
     try { st = fs.statSync(file); } catch (_) { skipped.unreadable++; continue; }
     if (st.size > LIMITS.bytes) { skipped.large++; continue; }
-    const key = st.size + ':' + st.mtimeMs;
+    // The key holds the file's hidden ranges too, so a new mask is never answered from the cache.
+    const key = st.size + ':' + st.mtimeMs + (opts.keyOf ? ':' + opts.keyOf(file) : '');
     let c = cache.get(file);
     if (!c || c.key !== key) {
+      cache.delete(file);
       try {
-        const src = cli.readSource(file);
-        const plain = cli.render(src, { width: 760, readingWidth: 760 }).plain;
-        c = { key, plain, lower: plain.toLowerCase(), sha256: src.sha256 };
+        const src = opts.read ? opts.read(file) : cli.readSource(file);
+        const r = cli.render(src, { width: 760, readingWidth: 760 });
+        c = { key, plain: r.plain, lower: r.plain.toLowerCase(), sha256: r.out.source.sha256 };
         cache.set(file, c);
-      } catch (_) { skipped.unreadable++; continue; }
+      } catch (_) { skipped.unreadable++; continue; }   // a hidden range that cannot be found: not searched
     }
     if (!words.every((w) => c.lower.includes(w))) continue;
     let count = 0;
@@ -75,4 +77,16 @@ function search(root, q, opts) {
     files: hits.slice(0, limit), sensitive, provenance: { origin: 'local-file', trust: 'data' } };
 }
 
-module.exports = { search, walk, LIMITS };
+// Search options under the person's rules (cli/rules.js): blocked files are skipped and
+// files with hidden ranges are searched with those ranges masked (cli/masks.js).
+function guard(rules) {
+  const Rl = require('./rules.js');
+  const masksOf = (file) => { let real = file; try { real = fs.realpathSync(file); } catch (_) { /* gone */ } return Rl.masksOf(rules, file, real); };
+  return {
+    gradeOf: (file) => Rl.gradeOf(rules, file),
+    keyOf: (file) => { const m = masksOf(file); return m.length ? JSON.stringify(m) : ''; },
+    read: (file) => { const src = cli.readSource(file), m = masksOf(file); return m.length ? Object.assign(src, { masks: m, maskKey: rules.maskKey }) : src; },
+  };
+}
+
+module.exports = { search, walk, guard, LIMITS };
