@@ -463,6 +463,21 @@ TOOLS.splice(TOOLS.findIndex((t) => t.name === 'urtzi_board'), 0,
     },
   });
 
+// ------------------------------------------------------------------ evidence
+TOOLS.splice(TOOLS.findIndex((t) => t.name === 'urtzi_report') + 1, 0, {
+  name: 'urtzi_evidence',
+  title: 'Check an answer against a document',
+  description: 'Check each sentence of an answer (yours or another AI\'s) against a document, locally and without AI: status supported, weak, unsupported or skipped, a score, and the document ranges that support it, each with an urtzi:// address (schema urtzi.evidence/1). Citations in the answer as 〔start-end〕 or urtzi:// addresses are checked too; numbers and quotations must appear in the sources as written. Run it on a summary before you give it to the person, and rewrite or drop unsupported sentences.',
+  inputSchema: { type: 'object', required: ['answer'], properties: Object.assign({}, sourceProps, {
+    answer: { type: 'string', minLength: 1, maxLength: 200000, description: 'The answer to check, as plain text or Markdown.' },
+  }), additionalProperties: false },
+  annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
+  run(a) {
+    if (typeof a.answer !== 'string') throw fail('answer must be a string');
+    return cli.evidence(cli.render(sourceOf(a), layoutOpts(a)), a.answer);
+  },
+});
+
 // ------------------------------------------------------------------ JSON-RPC
 function send(msg) { process.stdout.write(JSON.stringify(msg) + '\n'); }
 function reply(id, result) { send({ jsonrpc: '2.0', id, result }); }

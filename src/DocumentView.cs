@@ -248,6 +248,21 @@ namespace Urtzi {
             double y=engine.Locate(index,true);
             if(y>=0) SetScroll(y-48);
         }
+        // A PDF page start at the top edge (ReadingTools.cs): only that line's text may sit at the top,
+        // so the page shown is the page asked for. False when the offset has no place in the layout.
+        public bool ScrollOffsetToTop(int index) {
+            double y=engine.Locate(index,true);
+            if(y<0) return false;
+            SetScroll(y-18); return true;
+        }
+        // The source offset of the topmost text in view, -1 when none is in view.
+        public int TopOffset() {
+            if(frame==null) return -1;
+            Command best=null;
+            foreach(var c in frame.commands)
+                if(c.offset.HasValue && c.y>=scroll && c.y<=scroll+ActualHeight && (best==null || c.y<best.y || (c.y==best.y && c.offset.Value<best.offset.Value))) best=c;
+            return best==null ? -1 : best.offset.Value;
+        }
         public void OpenWord(List<WordSection> sections) {
             engine.OpenWord(sections);
             ResetDocument();

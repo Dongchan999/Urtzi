@@ -56,6 +56,7 @@ claude mcp add urtzi -- node /경로/mcp/urtzi-mcp.js --root /경로/문서폴�
 | `urtzi_memory_search` | (`--memory`일 때) 메모를 낱말·주제·상태로 찾습니다. | `query`, `topic`, `status`, `limit` |
 | `urtzi_memory_check` | (`--memory`일 때) 모든 근거를 다시 읽어 바뀐 메모를 알려 줍니다. 아무것도 고치지 않습니다. | 없음 |
 | `urtzi_report` | 읽기 일꾼 보고서(`urtzi.report/1`): 핵심 문장·핵심어·날짜·수치·제목과 주소. 긴 문서는 이것부터. | 문서 인수, `sentences` |
+| `urtzi_evidence` | 답의 문장마다 문서의 근거 범위(주소 포함)와 판정(`supported`·`weak`·`unsupported`·`skipped`)을 AI 없이 돌려줍니다(`urtzi.evidence/1`). 요약을 사람에게 주기 전에 돌려서 근거 없는 문장을 고치거나 빼게 합니다. 차단 문서는 거절합니다. | 문서 인수, `answer` |
 | `urtzi_search` | 문서 폴더에서 모든 낱말이 들어 있는 파일(HTML·TXT·SVG·Excel)과 발췌, 첫 낱말의 주소. 차단 파일 제외, 민감 파일이 걸리면 세션 표시. | `query`, `limit` |
 | `urtzi_plan_list` | (`--memory`일 때) 사람의 일정·할 일을 시작 순으로, 오늘·기한 지남 표시. | `query`, `from`, `to`, `status`, `limit` |
 | `urtzi_plan_propose` | (`--memory`일 때) 일정이나 할 일을 제안. 사람이 Urtzi에서 확정해야 알림이 옴. `memory.propose` 임대 필요(앱이 만든 규칙은 항상 허용). 근거 주소를 주면 지금 정확히 맞아야 함. | `title`, `kind`, `start`, `end`, `remind`, `place`, `note`, `evidence`, `agent` |

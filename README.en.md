@@ -45,10 +45,12 @@ npx urtzi snapshot site/ --width 360,760                # layout snapshot for CI
 npx urtzi check --text                                  # exit 1 when a layout changed
 npx urtzi query page.html --inspect 120,340             # boxes and line under a point
 npx urtzi render page.html --svg page.svg               # draw it as SVG
+npx urtzi evidence report.html --answer answer.md     # which sentences of an AI answer the document supports
 npx urtzi-mcp --root ~/Documents                        # MCP server for AI agents
 ```
 
 - **Layout snapshots** (`docs/SNAPSHOT.md`): because layout is deterministic, a snapshot compares exactly — no screenshots, no tolerance for fonts, anti-aliasing or GPUs. `check` names the first changed line, its source offset, the text before and after, and new overflow. The snapshot file has no time stamps, so git shows only layout changes.
+- **Evidence check** (`evidence`, MCP `urtzi_evidence`, and under each answer in the app's AI chat): splits an AI answer into sentences and, for each, finds the document ranges that say the same (with urtzi:// addresses), or marks it unsupported. Numbers and quotations must appear in the sources as written; citations in the answer are checked too. Local and deterministic, no AI. It finds copied and lightly reworded claims; "supported" means the document says it, not that it is true.
 - **Inspector**: `query --inspect x,y` (and F12 in the app) lists the boxes under a point from the page down — place, size, margins (and `auto` centring), padding, widths, float, flex, font — and the line there with why it ends where it does (a newline in the source, the end of the paragraph, or the next word against the room left).
 - **SVG output**: the engine's paint commands as SVG. Glyphs are drawn by whatever reads the SVG, so with the default approximate measure, letters can be wider or narrower than their places; pass `--font file.ttf` to measure with a real font.
 - **Library**: `require('urtzi')` is the engine (`loadDocument`, `layoutDocument`, `paintDocument`, `solveStep`); `urtzi/inspect`, `urtzi/cli`, `urtzi/snapshot`, `urtzi/svg`. TypeScript declarations are in `types/`.

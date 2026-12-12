@@ -114,6 +114,8 @@ const propose = (p, address, text) => tool('urtzi_memory_propose', { text, topic
   assert.equal(rep.structuredContent.provenance.grade, 'normal'); assert.deepEqual(rep.structuredContent.session.taint, []);
   const blocked = await tool('urtzi_render', { path: '비밀/k.txt' });
   assert.equal(blocked.isError, true); assert(/blocked/.test(blocked.content[0].text));
+  const blockedCheck = await tool('urtzi_evidence', { path: '비밀/k.txt', answer: '아무 문장이나 검사해 봅니다.' });
+  assert.equal(blockedCheck.isError, true); assert(/blocked/.test(blockedCheck.content[0].text), 'no evidence check on a blocked file');
   assert.equal((await tool('urtzi_render', { path: 'free.html' })).structuredContent.provenance.grade, 'public');
 
   // no lease → refused, and the message says who can grant

@@ -36,7 +36,7 @@ const waitStray = () => new Promise((r) => setTimeout(r, 300));
   assert.deepEqual((await call('ping')).result, {});
 
   const list = (await call('tools/list')).result.tools;
-  assert.deepEqual(list.map((t) => t.name), ['urtzi_render', 'urtzi_query', 'urtzi_outline', 'urtzi_search', 'urtzi_resolve', 'urtzi_address', 'urtzi_report', 'urtzi_sheet', 'urtzi_web_read', 'urtzi_board', 'urtzi_subtitle', 'urtzi_info']);
+  assert.deepEqual(list.map((t) => t.name), ['urtzi_render', 'urtzi_query', 'urtzi_outline', 'urtzi_search', 'urtzi_resolve', 'urtzi_address', 'urtzi_report', 'urtzi_evidence', 'urtzi_sheet', 'urtzi_web_read', 'urtzi_board', 'urtzi_subtitle', 'urtzi_info']);
   for (const t of list) { assert.equal(t.inputSchema.type, 'object'); assert(t.description.length > 20); assert(!('run' in t)); }
 
   // render from a file under root equals the CLI output (minus the trimmed fields)
@@ -97,6 +97,11 @@ const waitStray = () => new Promise((r) => setTimeout(r, 300));
   const rep = (await tool('urtzi_report', { path: 'first-light.html', sentences: 3 })).structuredContent;
   assert.equal(rep.schema, 'urtzi.report/1'); assert.equal(rep.sentences.length, 3); assert.equal(rep.headings.length, 5);
   assert.equal((await tool('urtzi_resolve', { path: 'first-light.html', address: rep.sentences[0].address })).structuredContent.status, 'exact');
+  // evidence check of an answer: same as the command line, sources carry addresses that resolve
+  const ev = (await tool('urtzi_evidence', { path: 'first-light.html', answer: '그림자가 책등 쪽으로 짧아졌습니다. 창밖에는 비가 내렸습니다.' })).structuredContent;
+  assert.equal(ev.schema, 'urtzi.evidence/1'); assert.deepEqual(ev.sentences.map((x) => x.status), ['supported', 'unsupported']);
+  assert.equal((await tool('urtzi_resolve', { path: 'first-light.html', address: ev.sentences[0].sources[0].address })).structuredContent.status, 'exact');
+  await bad('urtzi_evidence', { path: 'first-light.html' }, /answer/);
   // web reading without a rules file: refused, and the reason says who can allow it
   const web = await tool('urtzi_web_read', { url: 'https://example.com/' });
   assert.equal(web.isError, true); assert(/no site has been allowed/.test(web.content[0].text) && /grant web\.fetch/.test(web.content[0].text));

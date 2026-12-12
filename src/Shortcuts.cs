@@ -27,6 +27,7 @@ namespace Urtzi {
             new[]{"Ctrl+Shift+E","열린 파일을 탐색기에서 보기"},
             new[]{"Ctrl+Shift+M","문서 지도 (실험, 설정에서 끔)"},
             new[]{"←/→ · PgUp/PgDn","PDF 원본 지면에서 쪽 넘기기"},
+            new[]{"Ctrl+G · Home/End","PDF 쪽 번호 칸(적고 Enter, 본문 보기에서도) · 원본 지면 첫 쪽·마지막 쪽"},
             new[]{"Esc","찾기 닫기 · 자동 스크롤 멈춤 · 읽기 작업 취소"},
             new[]{"F12","배치 들여다보기 (상자·줄·여백, 누르면 자세히)"},
             new[]{"F1","이 목록"},

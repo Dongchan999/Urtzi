@@ -522,6 +522,7 @@ function parse(argv) {
       if (!m) throw usage('--range is START-END (UTF-16 offsets)');
       o.range = [Number(m[1]), Number(m[2])];
     } else if (a === '--nth') o.nth = Number(v());
+    else if (a === '--answer') o.answer = v();
     else if (a.startsWith('--')) throw usage('unknown option ' + a);
     else if (!o.file) o.file = a;
     else if (o.cmd === 'resolve' && !o.address) o.address = a;
@@ -709,7 +710,7 @@ function main(argv) {
   if (argv[0] === 'rules') return rulesMain(argv);
   if (argv[0] === 'snapshot' || argv[0] === 'check') return require('./snapshot.js').main(argv);
   if (argv[0] === '--version') return { text: 'urtzi-cli ' + CLI_VERSION + ' engine ' + E.version };
-  if (!['render', 'query', 'board', 'outline', 'resolve', 'report', 'address', 'open'].includes(argv[0])) throw usage('command must be render, query, outline, report, resolve, address, open, board, snapshot, check, memory, rules, plan or search');
+  if (!['render', 'query', 'board', 'outline', 'resolve', 'report', 'evidence', 'address', 'open'].includes(argv[0])) throw usage('command must be render, query, outline, report, resolve, evidence, address, open, board, snapshot, check, memory, rules, plan or search');
   const o = parse(argv);
   if (!o.file) throw usage('missing input file');
   if (o.cmd === 'open') {
@@ -722,6 +723,7 @@ function main(argv) {
     o.cmd = 'resolve'; o.file = file; o.address = l.address;
   }
   if (o.cmd === 'resolve' && !o.address) throw usage('resolve needs an urtzi:// address after the file');
+  if (o.cmd === 'evidence' && !o.answer) throw usage('evidence needs --answer <file with the AI answer> (- reads standard input)');
   const finish = (src) => {
     if (o.cmd === 'board') return { json: board(o.file, o), pretty: o.pretty };
     const r = render(src, o);
@@ -735,7 +737,7 @@ function main(argv) {
     }
     const out = o.cmd === 'render' ? r.out : o.cmd === 'outline' ? outline(r) : o.cmd === 'resolve' ? resolve(r, o.address, o.quote) :
       o.cmd === 'address' ? address(r, Object.assign({ linkFile: o.file }, o)) :
-      o.cmd === 'report' ? report(r, o) : query(r, o);
+      o.cmd === 'report' ? report(r, o) : o.cmd === 'evidence' ? evidence(r, readAnswer(o.answer)) : query(r, o);
     return { json: out, pretty: o.pretty };
   };
   // A web address is fetched (static HTML only, see cli/web.js); everything else is a file.
@@ -763,8 +765,29 @@ function report(r, o) {
     links: ol.counts.links, tables: ol.counts.tables }, rep, { schema: REPORT_SCHEMA });
 }
 
+// ---------------------------------------------------------------- evidence
+// Each sentence of an AI answer checked against the document (engine/evidence-check.js):
+// where the document supports it, as ranges with urtzi:// addresses, or that it does not.
+// Local and deterministic; no AI and no network.
+const EVIDENCE_SCHEMA = 'urtzi.evidence/1';
+const MAX_ANSWER = 200000;
+function readAnswer(file) {
+  let text;
+  try { text = fs.readFileSync(file === '-' ? 0 : file, 'utf8'); } catch (e) { throw usage('cannot read the answer: ' + (file === '-' ? 'standard input' : file)); }
+  return text.replace(/^\uFEFF/, '');
+}
+function evidence(r, answer) {
+  if (typeof answer !== 'string') throw usage('the answer must be text');
+  if (answer.length > MAX_ANSWER) throw usage('the answer is longer than ' + MAX_ANSWER + ' characters');
+  const Ev = require('../engine/evidence-check.js');
+  const hash = r.out.source.sha256;
+  const res = Ev.check(answer, r.plain, { docHash: hash });
+  for (const s of res.sentences) for (const x of s.sources) x.address = addressOf(hash, r.plain, x.start, x.end);
+  return Object.assign({ schema: EVIDENCE_SCHEMA, engine: E.version, cli: CLI_VERSION, source: r.out.source, provenance: r.out.provenance }, res, { schema: EVIDENCE_SCHEMA });
+}
+
 // Exported before main runs, so cli/memory.js can require this module back.
-module.exports = { main, render, query, outline, resolve, address, report, ADDRESS_SCHEMA, REPORT_SCHEMA, provenanceOf, readWorkbook, addressOf, parseAddress, provenanceNote, boardFrom, readSource, sourceFromText, typeOf, approxMeasure, usage, SCHEMA, BOARD_SCHEMA, OUTLINE_SCHEMA, RESOLVE_SCHEMA, CLI_VERSION };
+module.exports = { main, render, query, outline, resolve, address, report, evidence, ADDRESS_SCHEMA, EVIDENCE_SCHEMA, REPORT_SCHEMA, provenanceOf, readWorkbook, addressOf, parseAddress, provenanceNote, boardFrom, readSource, sourceFromText, typeOf, approxMeasure, usage, SCHEMA, BOARD_SCHEMA, OUTLINE_SCHEMA, RESOLVE_SCHEMA, CLI_VERSION };
 
 if (require.main === module) {
   try {
@@ -775,7 +798,7 @@ if (require.main === module) {
   } catch (e) { fail(e); }
   function fail(e) {
     process.stderr.write('urtzi: ' + e.message + '\n');
-    if (e.usage) process.stderr.write('usage: node cli/urtzi.js render|query|outline|report|resolve|address|board <file or http(s) address> [options], snapshot <files>, check [snapshot]  (see docs/CLI.md)\n');
+    if (e.usage) process.stderr.write('usage: node cli/urtzi.js render|query|outline|report|resolve|evidence|address|open|board <file or http(s) address> [options], snapshot <files>, check [snapshot]  (see docs/CLI.md)\n');
     process.exit(e.usage ? 2 : e.web ? 4 : 3);
   }
 }

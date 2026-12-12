@@ -65,11 +65,15 @@ namespace Urtzi {
                 try {
                     var text = new StringBuilder();
                     Chunk chunk;
+                    int pages = 0;
                     while ((result = filter.GetChunk(out chunk)) != EndOfChunks) {
                         Check(result);
                         if ((chunk.flags & 1) == 0 || chunk.attribute.set != Storage ||
                             chunk.attribute.property.kind != 1 || chunk.attribute.property.value.ToInt64() != 19) continue;
-                        bool first = true;
+                        // One text chunk per page (an empty one for a page without text): a form feed
+                        // between pages lets the reader tell where each page starts (PdfPages.cs).
+                        bool first = pages == 0;
+                        if (pages++ > 0) text.Append('\f');
                         do {
                             uint length = capacity;
                             result = filter.GetText(ref length, buffer);
@@ -77,7 +81,7 @@ namespace Urtzi {
                             Check(result);
                             if (length > capacity) throw new InvalidDataException("PDF 필터의 문자 수가 올바르지 않습니다.");
                             if (length == 0) break;
-                            string piece = Marshal.PtrToStringUni(buffer, (int)length).TrimEnd('\0');
+                            string piece = Marshal.PtrToStringUni(buffer, (int)length).TrimEnd('\0').Replace('\f', '\n');
                             if (piece.Length == 0) continue;
                             if (first && text.Length > 0 && chunk.breakType != 0) {
                                 if (chunk.breakType >= 3 && text[text.Length - 1] != '\n' && text[text.Length - 1] != '\r') text.Append('\n');
@@ -88,7 +92,7 @@ namespace Urtzi {
                             first = false;
                         } while (result != LastText);
                     }
-                    string body = text.ToString().Replace('\u2029', '\n').Replace('\u2028', '\n').Replace('\f','\n');
+                    string body = text.ToString().Replace('\u2029', '\n').Replace('\u2028', '\n');
                     if (String.IsNullOrWhiteSpace(body))
                         throw new InvalidDataException("추출할 본문 글자가 없습니다. 스캔 PDF라면 먼저 OCR로 텍스트 층을 추가하세요.");
                     return body;
