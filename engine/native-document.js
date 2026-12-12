@@ -160,6 +160,9 @@ var nativeDocument = (function (engine) {
   }
   function summaryRequest(budget) { var c = currentSections(); return JSON.stringify(UrtziSide.summaryRequest(c.plain, c.list, budget || 60000)); }
   function readSummary(answer) { var c = currentSections(); return JSON.stringify(UrtziSide.readSummary(answer, c.plain, c.list)); }
+  // Evidence check (evidence-check.js): each sentence of an AI answer against the text it was about.
+  // plain: the text the answer's citations point into; empty means the open document.
+  function evidenceCheck(answer, plain) { return JSON.stringify(UrtziEvidence.check(answer, plain || (doc ? doc.plainText || '' : ''))); }
   // Notes in the memory log whose evidence is in this file (rejected ones left out), for the
   // right pane: id, status, who proposed it, text and the evidence range.
   function memoryFor(logText, file) {
@@ -353,5 +356,5 @@ var nativeDocument = (function (engine) {
     }
     return JSON.stringify(tables);
   }
-  return { anchor, inspectAt, inspectFrame, docMap, examples, sidePanes, tops, memoryFor, summaryRequest, readSummary, open, openStart, openSettings, openBoard, openPlan, fontLoad, fontFaces, fontUse, fontWidth, fileKind, openHwpx, hwpxSkipped: hwpxSkippedJson, planCall, planCandidates, memoryNote, memoryEvent, memoryWithout, memorySearch, reportCurrent, reportText, webRead, openSheet, sheetCells, openText, openWord, imageSources, accessibleTables, layout, viewport, nearest, scrollTable, step, locate, linkAt };
+  return { anchor, inspectAt, inspectFrame, docMap, examples, sidePanes, tops, memoryFor, summaryRequest, readSummary, evidenceCheck, open, openStart, openSettings, openBoard, openPlan, fontLoad, fontFaces, fontUse, fontWidth, fileKind, openHwpx, hwpxSkipped: hwpxSkippedJson, planCall, planCandidates, memoryNote, memoryEvent, memoryWithout, memorySearch, reportCurrent, reportText, webRead, openSheet, sheetCells, openText, openWord, imageSources, accessibleTables, layout, viewport, nearest, scrollTable, step, locate, linkAt };
 })(UrtziEngine);

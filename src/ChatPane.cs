@@ -271,6 +271,8 @@ namespace Urtzi {
                 Bubble(answer,false,provider+" · "+model);
                 // Citations point into the document that is open now (the tools read this one).
                 EvidenceButtons(answer,openFile,citedText);
+                // Each sentence checked against the same text on this PC (no AI, nothing sent).
+                EvidenceCheckPanel(answer,openFile,citedText);
                 FoundButtons();
                 SaveChat(provider,model);
             } catch(OperationCanceledException) {

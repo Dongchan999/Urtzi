@@ -784,6 +784,9 @@ namespace Urtzi {
                     Require(window.ChatTurns[7].text=="둘째는 〔7-9〕에 있습니다","도구 뒤 최종 답");
                     window.ShowEvidence(doc,7,9,"둘째");
                     Require(window.TextView.Selected=="둘째","근거 버튼으로 그 자리 선택");
+                    // each sentence of an answer checked against the text on this PC (engine/evidence-check.js)
+                    string check=window.EvidenceLine("둘째 문장은 여기에 있습니다. 화성에는 바다가 흐릅니다.","첫째 문장. 둘째 문장은 여기에.");
+                    Require(check!=null && check.Contains("근거 있음 1") && check.Contains("근거 없음 1"),"답 문장 근거 검사: "+check);
                     // proposing a note: asked in the chat; declined writes nothing, approved writes a proposed note
                     window.ChatProvider.SelectedIndex=1;
                     string log=Path.Combine(Reader.DefaultMemoryOverride,"log.jsonl");

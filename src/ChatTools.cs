@@ -471,6 +471,89 @@ namespace Urtzi {
             // The same citations as cards beside their paragraphs in the AI's column (SidePanes.cs).
             AddCitationCards(answer,file,ranges,quotes,at);
         }
+        // ------------------------------------------------------------ evidence check
+        // Each sentence of an answer checked against the text it was about (engine/evidence-check.js),
+        // on this PC with no AI. Nothing is sent anywhere, so it runs whatever the document's grade.
+        // Sentences the document does not support are marked, and each source opens that range.
+        const string EvidenceTip="AI 답의 문장마다 문서에서 같은 내용을 찾아 봅니다. 이 PC에서 하며 아무것도 보내지 않습니다. "+
+            "글자 조각이 겹치는 정도로 찾으므로, 말을 완전히 바꾼 문장은 약함이나 근거 없음으로 나올 수 있습니다. "+
+            "근거 있음은 문서에 같은 말이 있다는 뜻이지, 그 말이 사실이라는 뜻은 아닙니다.";
+        Dictionary<string,object> EvidenceResult(string answer,string text) {
+            if(String.IsNullOrEmpty(text) || String.IsNullOrWhiteSpace(answer)) return null;
+            try { return PanesJson.DeserializeObject(engine.EvidenceCheck(answer,text)) as Dictionary<string,object>; }
+            catch(Exception) { return null; }
+        }
+        static int[] EvidenceCounts(Dictionary<string,object> result) {
+            object c; var counts=result!=null && result.TryGetValue("counts",out c) ? c as Dictionary<string,object> : null;
+            return new[]{Math.Max(0,PaneInt(counts,"supported")),Math.Max(0,PaneInt(counts,"weak")),Math.Max(0,PaneInt(counts,"unsupported"))};
+        }
+        static string EvidenceHead(int[] n) {
+            return "근거 검사 · 문장 "+(n[0]+n[1]+n[2])+"개: 근거 있음 "+n[0]+(n[1]>0 ? " · 약함 "+n[1] : "")+(n[2]>0 ? " · 근거 없음 "+n[2] : "");
+        }
+        static string EvidenceReason(Dictionary<string,object> s) {
+            var reasons=PaneList(s,"reasons").Select(r=>Convert.ToString(r,CultureInfo.InvariantCulture)).ToList();
+            var parts=new List<string>();
+            if(reasons.Contains("no-match") || reasons.Contains("little-match")) parts.Add("문서에서 같은 내용을 찾지 못했습니다");
+            if(reasons.Contains("partial-match")) parts.Add("일부만 문서와 맞습니다");
+            object nv; var numbers=s.TryGetValue("numbers",out nv) ? nv as Dictionary<string,object> : null;
+            var missing=PaneList(numbers,"missing").Select(r=>Convert.ToString(r,CultureInfo.InvariantCulture)).ToArray();
+            if(missing.Length>0) parts.Add("근거에 없는 숫자: "+String.Join(", ",missing));
+            if(reasons.Contains("quote-not-found")) parts.Add("따옴표 안의 글이 문서에 그대로 있지 않습니다");
+            if(reasons.Contains("citation-off")) parts.Add("답에 단 인용 자리가 이 문장과 맞지 않습니다");
+            return String.Join(" · ",parts);
+        }
+        static string EvidenceSentence(string text) {
+            return Shorten(Regex.Replace(CitationPattern.Replace(text,""),@"\s+"," ").Trim(),140);
+        }
+        // Under a chat answer: a folded list, opened by itself when the answer cites the document
+        // and some sentence is weak or unsupported.
+        void EvidenceCheckPanel(string answer,string file,string text) {
+            if(file==null) return;
+            var result=EvidenceResult(answer,text);
+            if(result==null) return;
+            int[] n=EvidenceCounts(result);
+            if(n[0]+n[1]+n[2]==0) return;   // nothing in the answer reads as a claim
+            var list=new StackPanel {Margin=new Thickness(4,4,0,0)};
+            foreach(var s in PaneList(result,"sentences").OfType<Dictionary<string,object>>()) {
+                string state=PaneText(s,"status");
+                if(state=="skipped") continue;
+                string mark=state=="supported" ? "✓ 근거 있음" : state=="weak" ? "△ 약함" : "✗ 근거 없음";
+                string color=state=="supported" ? "#2f6b4f" : state=="weak" ? "#8a6a12" : "#a03a2c";
+                var line=new TextBlock {TextWrapping=TextWrapping.Wrap,FontSize=12};
+                line.Inlines.Add(new System.Windows.Documents.Run(mark+"  ") {Foreground=Hex(color),FontWeight=FontWeights.Bold});
+                line.Inlines.Add(new System.Windows.Documents.Run(EvidenceSentence(PaneText(s,"text"))));
+                list.Children.Add(line);
+                string why=EvidenceReason(s);
+                if(why.Length>0) list.Children.Add(new TextBlock {Text=why,TextWrapping=TextWrapping.Wrap,FontSize=11,Foreground=Hex("#5a6661"),Margin=new Thickness(14,1,0,0)});
+                var places=new WrapPanel {Margin=new Thickness(14,2,0,6)};
+                int k=0;
+                foreach(var src in PaneList(s,"sources").OfType<Dictionary<string,object>>()) {
+                    int from=PaneInt(src,"start"), to=PaneInt(src,"end");
+                    if(from<0 || to<=from || to>text.Length) continue;
+                    string quote=text.Substring(from,Math.Min(to-from,MaxQuoteChars)), how=PaneText(src,"how");
+                    int a=from, b=from+quote.Length; k++;
+                    var go=new Button {Content=how=="cited" ? "인용한 곳" : how=="quote" ? "따옴표 글" : "근거 "+k,Padding=new Thickness(6,0,6,0),Margin=new Thickness(0,0,4,2),FontSize=11.5,
+                        ToolTip="“"+Shorten(Regex.Replace(quote,@"\s+"," "),120)+"” ("+from+"–"+b+")"};
+                    go.Click+=delegate { ShowEvidence(file,a,b,quote); };
+                    places.Children.Add(go);
+                }
+                if(places.Children.Count>0) list.Children.Add(places);
+                else list.Children.Add(new Border {Height=6});
+            }
+            var head=new TextBlock {Text=EvidenceHead(n),FontSize=12,Foreground=Hex(n[2]>0 ? "#a03a2c" : n[1]>0 ? "#8a6a12" : "#2f6b4f"),TextWrapping=TextWrapping.Wrap};
+            var fold=new Expander {Header=head,Content=list,ToolTip=EvidenceTip,Margin=new Thickness(0,0,24,6),
+                IsExpanded=CitationPattern.IsMatch(answer) && n[1]+n[2]>0};
+            chatList.Children.Add(fold); chatScroll.ScrollToEnd();
+        }
+        // One line for a short answer (선택 질문): the counts and the first sentence with no support.
+        internal string EvidenceLine(string answer,string text) {
+            var result=EvidenceResult(answer,text);
+            if(result==null) return null;
+            int[] n=EvidenceCounts(result);
+            if(n[0]+n[1]+n[2]==0) return null;
+            var first=PaneList(result,"sentences").OfType<Dictionary<string,object>>().FirstOrDefault(s=>PaneText(s,"status")=="unsupported");
+            return EvidenceHead(n)+(first!=null ? " · 근거 없는 문장: “"+Shorten(EvidenceSentence(PaneText(first,"text")),60)+"”" : "");
+        }
         // Files found by search_documents in this turn, shown as open buttons under the answer.
         readonly List<string> chatFound=new List<string>();
         async Task<string> SearchDocuments(Dictionary<string,object> a) {
