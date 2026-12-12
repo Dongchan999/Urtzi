@@ -33,7 +33,7 @@ One file, no dependencies, the same bytes in every host. Its sections, in order:
 2. **Styles.** A CSS parser, selectors and the cascade for the properties Urtzi knows. Unknown properties are ignored.
 3. **Box tree.** Block, inline, table, picture and text boxes. Box coordinates are relative to the parent box.
 4. **Text layout.** Line breaking with the host's measure: breaks at spaces, after hyphens, inside long URLs after `/ . ? & =`, and inside over-long words by grapheme clusters the host gives. Trailing spaces at a wrap are not drawn.
-5. **Block layout.** Margins (with `auto` centring), padding, borders, widths, floats, flex rows (with wrapping), tables, and a reading width that keeps text columns readable.
+5. **Block layout.** Margins (with `auto` centring), padding, borders, widths, floats and `clear`, flex rows (with wrapping, `flex-grow`/`flex-shrink`/`flex-basis`), tables, and a reading width that keeps text columns readable.
 6. **Equilibrium layout (`layout:field`).** Cards placed by forces (kin groups, likes, avoids). Solved by an evaluation budget (`solveStep`), never by wall-clock time, so the result does not depend on machine speed.
 7. **Paint.** A display list of plain objects (`text`, `rect`, `line`, `image`, `path`, `arc`, `link`, …). The engine never draws; hosts do.
 8. **Document API.** `loadDocument`, `layoutDocument`, `solveStep`, `paintDocument`, `walkBoxes`, `linkAt` (see `types/index.d.ts`).

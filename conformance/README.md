@@ -48,6 +48,7 @@ Each entry stores, per file and width, every visual line as `[start, end, x, y, 
 | `10-inline-styles-links.html` | bold, italic, underline, code, small and large text in one paragraph; a link; `<br>` |
 | `11-svg.svg` | an SVG drawing (its height; SVG text is drawn, not part of the reading text) |
 | `12-field.html` | `layout:field` (Urtzi's equilibrium layout) with kin groups |
+| `13-clear-flex-grow.html` | a heading with `clear:both` below a float; a `flex:1` column beside a fixed one; wrapped cards that grow by `flex` factors; `max-width` stopping growth; `flex:none` |
 
 ## When the engine changes on purpose
 
@@ -57,4 +58,4 @@ A change to the engine that moves any line here fails `npm test`. If the change 
 
 - The cases use the approximate measure, so they test the engine's rules, not a real font's line breaks. A host measuring with a font file (`--font`) gives other numbers by design.
 - They cover the command-line inputs (HTML, SVG, TXT). Word, PDF, HWPX and Excel readers turn files into documents first; their own output is not part of this set.
-- Twelve cases are a start, not full coverage. Cases that show a difference between two engines are the most useful ones to add.
+- Thirteen cases are a start, not full coverage. Cases that show a difference between two engines are the most useful ones to add.

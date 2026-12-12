@@ -314,14 +314,38 @@
       if (m) { props['border-width'] = m[1]; props['border-color'] = m[m.length - 1]; }
       return;
     }
+    if (p === 'flex') {
+      // Shorthand into its longhands, so a later flex-grow/-shrink/-basis still wins as in CSS.
+      const f = flexShorthand(v);
+      if (f) { props['flex-grow'] = f[0]; props['flex-shrink'] = f[1]; props['flex-basis'] = f[2]; }
+      return;
+    }
     props[p] = v;
+  }
+  // CSS `flex`: none | [ <grow> <shrink>? || <basis> ]. A number alone means `n 1 0%`,
+  // a basis alone means `1 1 basis`. Returns [grow, shrink, basis] as strings, or null.
+  function flexShorthand(v) {
+    const t = String(v).trim().toLowerCase().split(/\s+/).filter(Boolean);
+    if (t.length === 1 && t[0] === 'none') return ['0', '0', 'auto'];
+    if (t.length === 1 && t[0] === 'auto') return ['1', '1', 'auto'];
+    if (t.length === 1 && t[0] === 'initial') return ['0', '1', 'auto'];
+    const nums = [];
+    let basis = null;
+    for (const x of t) {
+      if (/^(\d+\.?\d*|\.\d+)$/.test(x) && nums.length < 2 && (basis === null || nums.length === 0)) nums.push(x);
+      else if (basis === null) basis = x;
+      else return null;
+    }
+    if (nums.length) return [nums[0], nums[1] || '1', basis || '0%'];
+    return basis ? ['1', '1', basis] : null;
   }
 
   function computeStyles(node, parentCs, rules, ctx) {
     if (node.type === 'text') return;
     if (node.tag === 'svg') {
       node.cs = Object.assign({}, parentCs || ROOT_STYLE, {display:'block', margin:[0,0,0,0], padding:[0,0,0,0],
-        borderWidth:0, background:null, width:null, height:null, maxWidth:null, minWidth:null, layout:'flow'});
+        borderWidth:0, background:null, width:null, height:null, maxWidth:null, minWidth:null, layout:'flow',
+        clear:null, flexGrow:0, flexShrink:1, flexBasis:null});
       return;
     }
     const matched = [];
@@ -353,6 +377,15 @@
     cs.floatSide = /^(left|right)$/.test(props.float) ? props.float : null;
     cs.flexRow = /^(inline-)?flex$/.test(cs.display) && (!props['flex-direction'] || props['flex-direction']==='row') && (!props['flex-wrap'] || props['flex-wrap']==='nowrap' || props['flex-wrap']==='wrap');
     cs.flexWrap = cs.flexRow && props['flex-wrap']==='wrap';
+    // clear: a block or float starts below the earlier floats on that side (inline-start/-end read as left/right).
+    const clearValue = String(props.clear || '').trim().toLowerCase();
+    cs.clear = clearValue === 'both' ? 'both' : /^(left|inline-start)$/.test(clearValue) ? 'left' : /^(right|inline-end)$/.test(clearValue) ? 'right' : null;
+    // As an item of a flex row: grow and shrink factors, and the basis (null: auto, the item's width or content).
+    const flexGrow = parseFloat(props['flex-grow']), flexShrink = parseFloat(props['flex-shrink']);
+    cs.flexGrow = flexGrow > 0 ? flexGrow : 0;
+    cs.flexShrink = flexShrink >= 0 ? flexShrink : 1;
+    const flexBasis = props['flex-basis'] !== undefined ? len(String(props['flex-basis']).toLowerCase(), em) : null;
+    cs.flexBasis = flexBasis === undefined ? null : flexBasis;
     // rowGap: the gap between items in a row (CSS column-gap); lineGap: between wrapped lines (CSS row-gap).
     const gaps = String(props.gap || '').trim().split(/\s+/);
     cs.rowGap = Math.max(0, px(len(props['column-gap'] || gaps[1] || gaps[0] || '0', em), 0));
@@ -971,37 +1004,85 @@
     } else if (cs.flexRow && box.children.length) {
       const items=box.children, gap=cs.rowGap;
       // Each item's preferred width and its narrowest width (longest word or picture). Items
-      // shrink in proportion to their preferred width but never below the narrowest one, as in
-      // CSS (min-width:auto). Anonymous text items carry the container's style: its width and
-      // padding are not theirs.
-      const bases=[], mins=[];
+      // shrink in proportion to their preferred width (times flex-shrink) but never below the
+      // narrowest one, as in CSS (min-width:auto), and share the room left over by flex-grow.
+      // The preferred width is flex-basis when set, else width, else the content. Like width,
+      // flex-basis counts padding and border. Anonymous text items carry the container's style:
+      // its width, padding and flex factors are not theirs.
+      const bases=[], mins=[], hyps=[], grows=[], shrinks=[], maxs=[];
       for (const k of items) {
         const own=k.kind!=='text', inset=own ? k.cs.padding[1]+k.cs.padding[3]+2*k.cs.borderWidth : 0;
         const c=intrinsicWidths(k,measure);
-        let base=own && k.cs.width!=null ? resolve(k.cs.width,cw) : k.replaced ? (k.replaced.w || k.cs.fontSize) : c.wide+inset;
-        let least=k.replaced ? base : Math.min(base,c.narrow+inset);
-        bases.push(base); mins.push(least);
+        const basis=own && k.cs.flexBasis!=null ? resolve(k.cs.flexBasis,cw) : null;
+        const width=own && k.cs.width!=null ? resolve(k.cs.width,cw) : null;
+        const natural=k.replaced ? (k.replaced.w || k.cs.fontSize) : null;
+        let base, least;
+        if (basis==null) {
+          base=width!=null ? width : k.replaced ? natural : c.wide+inset;
+          least=k.replaced ? base : Math.min(base,c.narrow+inset);
+        } else {
+          // The basis does not set the narrowest width; the item's width or content still does.
+          base=Math.max(0,basis);
+          least=k.replaced ? (width!=null ? Math.min(width,natural) : natural) : Math.min(width!=null ? width : Infinity,c.narrow+inset);
+        }
+        const most=own && k.cs.maxWidth!=null ? resolve(k.cs.maxWidth,cw) : null;
+        let hyp=Math.max(base,least);
+        if (basis!=null && most!=null) hyp=Math.max(least,Math.min(hyp,most));
+        bases.push(base); mins.push(least); hyps.push(hyp);
+        grows.push(own ? k.cs.flexGrow || 0 : 0); shrinks.push(own && k.cs.flexShrink!=null ? k.cs.flexShrink : 1);
+        maxs.push(most!=null ? Math.max(least,most) : Infinity);
       }
       const margin=k=>k.kind==='text' ? [0,0,0,0] : k.cs.margin;
       const side=i=>margin(items[i])[1]+margin(items[i])[3];
       const sum=a=>a.reduce((s,v)=>s+v,0);
+      // flex-grow, as CSS resolves flexible lengths: the free space goes to the growing items in
+      // proportion to their factors (only part of it when the factors add up to less than 1);
+      // an item held by its narrowest or max-width keeps that size and the rest is shared again.
+      const growLine=(line,space)=>{
+        const target=line.map(i=>bases[i]), fixed=line.map(i=>!(grows[i]>0) || bases[i]>hyps[i]);
+        line.forEach((i,j)=>{ if (fixed[j]) target[j]=hyps[i]; });
+        const initial=space-sum(target);
+        for (let round=0; round<=line.length; round++) {
+          let used=0, factor=0;
+          line.forEach((i,j)=>{ if (fixed[j]) used+=target[j]; else { used+=bases[i]; factor+=grows[i]; } });
+          if (factor<=0) break;
+          let free=space-used;
+          if (factor<1 && Math.abs(initial*factor)<Math.abs(free)) free=initial*factor;
+          let violation=0;
+          const want=line.map(()=>0);
+          line.forEach((i,j)=>{
+            if (fixed[j]) return;
+            want[j]=bases[i]+free*grows[i]/factor;
+            target[j]=Math.max(Math.min(want[j],maxs[i]),mins[i]);
+            violation+=target[j]-want[j];
+          });
+          if (Math.abs(violation)<1e-9) break;
+          line.forEach((i,j)=>{
+            if (fixed[j]) return;
+            if (violation>0 ? target[j]>want[j] : target[j]<want[j]) fixed[j]=true;
+          });
+        }
+        return target;
+      };
       // One line of items (indices), shrunk in proportion to their preferred widths down to their
-      // narrowest, then placed with the container's justify-content and align-items.
+      // narrowest or grown by flex-grow, then placed with justify-content and align-items.
       const placeLine=(line)=>{
         const space=Math.max(0,cw-sum(line.map(side))-gap*(line.length-1));
-        const sizes=line.map(i=>bases[i]), frozen=line.map(()=>false);
+        let sizes=line.map(i=>hyps[i]);
+        const frozen=line.map(i=>!(shrinks[i]>0));
         for (let round=0; round<line.length && sum(sizes)>space+1e-6; round++) {
           let over=sum(sizes)-space, weight=0;
-          line.forEach((i,j)=>{ if (!frozen[j]) weight+=bases[i]; });
+          line.forEach((i,j)=>{ if (!frozen[j]) weight+=bases[i]*shrinks[i]; });
           if (weight<=0) break;
           let clamped=false;
           line.forEach((i,j)=>{
             if (frozen[j]) return;
-            const want=sizes[j]-over*bases[i]/weight;
+            const want=sizes[j]-over*bases[i]*shrinks[i]/weight;
             if (want<=mins[i]) { sizes[j]=mins[i]; frozen[j]=true; clamped=true; } else sizes[j]=want;
           });
           if (!clamped) break;
         }
+        if (sum(sizes)<space-1e-6 && line.some(i=>grows[i]>0)) sizes=growLine(line,space);
         const spare=Math.max(0,space-sum(sizes));
         let x=innerX+(cs.justify==='center'?spare/2:cs.justify==='flex-end'?spare:0), height=0;
         line.forEach((i,j)=>{
@@ -1021,13 +1102,13 @@
         // flex-wrap: as many items per line as fit at their preferred widths, then the next line.
         const lines=[]; let line=[], used=0;
         for (const i of all) {
-          const outer=bases[i]+side(i);
+          const outer=hyps[i]+side(i);
           if (line.length && used+gap+outer>cw+0.5) { lines.push(line); line=[]; used=0; }
           used+=(line.length ? gap : 0)+outer; line.push(i);
         }
         if (line.length) lines.push(line);
         lines.forEach((l,n)=>{ y+=placeLine(l)+(n<lines.length-1 ? cs.lineGap : 0); });
-      } else if (items.length>1 && sum(mins)>Math.max(0,cw-sum(all.map(side))-gap*(items.length-1))) {
+      } else if (items.length>1 && sum(all.map(i=>shrinks[i]>0 ? mins[i] : hyps[i]))>Math.max(0,cw-sum(all.map(side))-gap*(items.length-1))) {
         // Even the narrowest widths do not fit side by side: stack the items, each at full width.
         for (const k of items) {
           const m=margin(k);
@@ -1042,6 +1123,12 @@
     } else {
       const localFloats=box.children.some(k=>k.node && k.cs.floatSide);
       if (localFloats) floats=floats ? floats.slice() : [];
+      // clear: the lowest bottom of the floats placed so far on that side (absolute y).
+      const clearance=side=>{
+        let bottom=-Infinity;
+        if (floats) for (const f of floats) if (side==='both' || f.side===side) bottom=Math.max(bottom,f.bottom);
+        return bottom;
+      };
       let cursor = y, prevMb = 0, first = true;
       for (const k of box.children) {
         if (k.kind === 'text') {
@@ -1057,6 +1144,7 @@
             const outer=width+m[1]+m[3], lo=originX+innerX, hi=lo+cw;
             let top=originY+cursor+prevMb, at=k.cs.floatSide==='left' ? lo : hi-outer;
             for (const f of floats) top=Math.max(top,f.top);
+            if (k.cs.clear) top=Math.max(top,clearance(k.cs.clear));
             for (let guard=0; guard<500; guard++) {
               let left=lo, right=hi, next=Infinity;
               for (const f of floats) if (f.top<=top && top<f.bottom) {
@@ -1073,6 +1161,8 @@
           }
           const mt = k.cs.margin[0];
           k.y = first ? cursor + mt : cursor + Math.max(prevMb, mt);
+          // Cleared: its border edge moves down to the bottom of those floats, if they reach lower.
+          if (k.cs.clear) k.y = Math.max(k.y, clearance(k.cs.clear) - originY);
           layoutBlock(k,cw,measure,undefined,floats,originX+innerX+k.cs.margin[3],originY+k.y);
           k.x = innerX + blockLeft(k, cw, false);
           cursor = k.y + k.h; prevMb = k.cs.margin[2];
