@@ -116,6 +116,8 @@ namespace Urtzi {
         // A document cannot clear the list, open files or decide on notes by itself.
         internal void FollowLink(string href) {
             href=(href ?? "").Trim();
+            // A character address (urtzi://…, or a file#urtzi://… link): open those characters (TextAddress.cs).
+            if(LooksLikeAddress(href)) { OpenAddress(href,currentPath==null ? null : Path.GetDirectoryName(currentPath)); return; }
             if(href.StartsWith("urtzi:",StringComparison.OrdinalIgnoreCase)) { AppLink(href); return; }
             if(href.StartsWith("#")) { JumpInDocument(href,true); return; }
             Uri web;

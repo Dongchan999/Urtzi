@@ -18,6 +18,7 @@ namespace Urtzi {
             new[]{"Alt+← · Alt+→","뒤로 · 앞으로 (마우스 뒤로·앞으로 버튼도)"},
             new[]{"Alt+Home","시작 화면"},
             new[]{"Ctrl+A · Ctrl+C","모두 선택 · 복사"},
+            new[]{"Ctrl+Shift+C · Ctrl+Shift+V","고른 글의 글자 주소 복사 · 복사한 글자 주소 열기"},
             new[]{"Ctrl+E","TXT 편집 ↔ 읽기"},
             new[]{"Ctrl+Shift+A","AI 대화"},
             new[]{"Ctrl+Shift+D","일정 · 할 일"},
