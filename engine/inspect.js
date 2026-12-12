@@ -61,6 +61,8 @@
     if (cs.borderWidth) d.border = round(cs.borderWidth);
     ['width', 'minWidth', 'maxWidth', 'height'].forEach(function (k) { var v = size(cs[k]); if (v != null) d[k] = v; });
     if (cs.floatSide) d['float'] = cs.floatSide;
+    if (cs.clear) d.clear = cs.clear;
+    if (cs.flexGrow || (cs.flexShrink != null && cs.flexShrink !== 1) || cs.flexBasis != null) d.flexItem = { grow: cs.flexGrow || 0, shrink: cs.flexShrink != null ? cs.flexShrink : 1, basis: size(cs.flexBasis) };
     if (cs.flexRow) { d.flex = { wrap: !!cs.flexWrap, gap: round(cs.gap || 0), rowGap: round(cs.rowGap || cs.lineGap || 0), justify: cs.justify || null, align: cs.alignItems || null }; }
     if (cs.layout && cs.layout !== 'flow') d.layout = cs.layout;
     d.font = (cs.fontWeight || '400') + ' ' + round(cs.fontSize || 16) + 'px ' + (cs.fontFamily || '');

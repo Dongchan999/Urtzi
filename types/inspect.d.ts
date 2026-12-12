@@ -12,6 +12,9 @@ export interface InspectedBox {
   border?: number;
   width?: number | string; minWidth?: number | string; maxWidth?: number | string; height?: number | string;
   float?: 'left' | 'right';
+  clear?: 'left' | 'right' | 'both';
+  /** As an item of a flex row, when it sets flex-grow, flex-shrink or flex-basis (basis null: auto). */
+  flexItem?: { grow: number; shrink: number; basis: number | string | null };
   flex?: { wrap: boolean; gap: number; rowGap: number; justify: string | null; align: string | null };
   layout?: string;
   font: string; lineHeight: number; textAlign?: string; color?: string; background?: string;

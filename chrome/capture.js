@@ -47,6 +47,7 @@ function urtziCapture(maxChars, pictures) {
     else if (want !== engine && !/^TABLE|^T[RDHB]|^THEAD|^TFOOT|^CAPTION/.test(a.tagName)) out.push('display:' + want);
     const floated = cs.cssFloat === 'left' || cs.cssFloat === 'right';
     if (floated) out.push('float:' + cs.cssFloat);
+    if (cs.clear && cs.clear !== 'none') out.push('clear:' + cs.clear);
     const inRow = parent && /^(inline-)?flex$/.test(parent.display) && parent.flexDirection === 'row' && (parent.flexWrap === 'nowrap' || parent.flexWrap === 'wrap');
     if ((floated || inRow) && !a.style.width) out.push('width:' + a.getBoundingClientRect().width + 'px');
     const box = (p) => [cs[p + 'Top'], cs[p + 'Right'], cs[p + 'Bottom'], cs[p + 'Left']].map((v) => Math.round(px(v) * 10) / 10 + 'px');
