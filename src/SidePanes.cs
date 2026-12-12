@@ -653,6 +653,7 @@ namespace Urtzi {
             var f=PlanDialog(new Dictionary<string,object>{{"kind","event"},{"title",PaneText(c,"title")},{"start",PaneText(c,"start")}},false);
             if(f==null) return;
             var ev=new Dictionary<string,object>{{"file",panesFile},{"name",Path.GetFileName(panesFile)},{"start",k.start},{"end",k.end},{"quote",k.quote}};
+            AddCitation(ev);
             AddPlanItem(f,"human",null,new object[]{ev});
             status.Text="문서의 날짜로 “"+(string)f["title"]+"”을(를) 일정에 넣었습니다.";
         }
@@ -747,8 +748,10 @@ namespace Urtzi {
             string plain=engine.Plain ?? "";
             var evidence=lines.Select(l=>{
                 int from=PaneInt(l,"start"), to=PaneInt(l,"end");
-                return (object)new Dictionary<string,object>{{"file",panesFile},{"name",Path.GetFileName(panesFile)},{"start",from},{"end",to},
+                var cited=new Dictionary<string,object>{{"file",panesFile},{"name",Path.GetFileName(panesFile)},{"start",from},{"end",to},
                     {"quote",from>=0 && to<=plain.Length && to>from ? plain.Substring(from,Math.Min(to-from,2000)) : ""},{"grade",grade}};
+                if(to-from<=2000) AddCitation(cited);
+                return (object)cited;
             }).ToArray();
             string log=Path.Combine(mem,"log.jsonl");
             var propose=new Dictionary<string,object>{{"type","note.propose"},{"by",k.by=="ai" ? "ai" : "human"},{"via","summary-card"},

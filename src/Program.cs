@@ -235,6 +235,7 @@ namespace Urtzi {
                     if(targetPage.HasValue && targetPage.Value!=saved.page) saved.paperX=saved.paperY=0;
                     DisplayPage(sheet,saved,fromPage>=0 ? fromWithin : -1); DocumentOpened(name);paperScroll.Focus();
                     status.Text="원본 지면　·　Ctrl+휠 확대/축소　·　Ctrl+F 본문 검색";
+                    ShowPaperMark(path);   // the text selected before switching, marked near its place (ReadingTools.cs)
                 } else {
                     if(sections!=null) {view.OpenWord(sections); DocumentOpened(name);}
                     else if(bytes!=null) {currentCodePage=0; ShowDecoded(bytes,name,content,encoding);}

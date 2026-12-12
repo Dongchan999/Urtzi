@@ -100,6 +100,7 @@ namespace Urtzi {
                         int start=Convert.ToInt32(from["start"],CultureInfo.InvariantCulture), end=Convert.ToInt32(from["end"],CultureInfo.InvariantCulture);
                         string quote=(string)c["quote"];
                         var ev=new Dictionary<string,object>{{"file",planCandFile},{"name",Path.GetFileName(planCandFile)},{"start",start},{"end",end},{"quote",quote}};
+                        AddCitation(ev);
                         AddPlanItem(f,"human",null,new object[]{ev});
                         status.Text="문서의 날짜로 “"+(string)f["title"]+"”을(를) 추가했습니다.";
                         break;
@@ -141,8 +142,7 @@ namespace Urtzi {
                         if(target.Length==0 || !Path.IsPathRooted(target) || !File.Exists(target)) { status.Text="근거 파일을 찾을 수 없습니다: "+target; return; }
                         string ext=Path.GetExtension(target).ToLowerInvariant();
                         if(ext==".jsonl" || Array.IndexOf(Readable,ext)<0) { status.Text="Urtzi가 열 수 없는 근거 파일입니다."; return; }
-                        pendingRange=new PendingRange {path=target,start=Number(e,"start"),end=Number(e,"end"),quote=Field(e,"quote")};
-                        ReadFile(target);
+                        FollowCited(CitedRange(target,e));
                         return;
                     }
                     default: status.Text="알 수 없는 앱 링크입니다: "+action; return;
@@ -278,7 +278,9 @@ namespace Urtzi {
                 if(refusal!=null) return ToolJson(new Dictionary<string,object>{{"error",refusal}});
                 text=aiOpenText;
                 quote=text.Substring(start,end-start);
-                evidence=new object[]{new Dictionary<string,object>{{"file",file},{"name",Path.GetFileName(file)},{"start",start},{"end",end},{"quote",quote}}};
+                var cited=new Dictionary<string,object>{{"file",file},{"name",Path.GetFileName(file)},{"start",start},{"end",end},{"quote",quote}};
+                AddCitation(cited);
+                evidence=new object[]{cited};
             }
             string desc=(string)PlanValue("describe",clean,today);
             var times=(object[])PlanValue("reminderTimes",clean);

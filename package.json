@@ -68,6 +68,7 @@
     "engine/urtzi-edit.js",
     "engine/web-page.js",
     "engine/text-address.js",
+    "engine/word-pages.js",
     "engine/evidence-check.js",
     "cli/",
     "schema/",

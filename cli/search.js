@@ -1,12 +1,13 @@
 // Search a document folder: every word of the query must appear in a file's reading text.
 // Used by the command line (`search`) and the MCP server (urtzi_search). HTML, TXT, SVG
-// and Excel files; Word and PDF need the Windows app (its chat has the same search with them).
+// and Excel files, and Word where the Windows app's reader is there (Urtzi.exe --mcp,
+// cli/office.js). PDF is left out: its text takes a child process per file.
 'use strict';
 const fs = require('fs');
 const path = require('path');
 const cli = require('./urtzi.js');
 
-const KINDS = /\.(html?|txt|svg|xlsx)$/i;
+const KINDS = require('./office.js').available ? /\.(html?|txt|svg|xlsx|docx)$/i : /\.(html?|txt|svg|xlsx)$/i;
 const LIMITS = { files: 5000, depth: 12, bytes: 2000000, results: 50, snippets: 3, around: 60 };
 const SKIP_DIRS = /^(\.|node_modules$|\$RECYCLE\.BIN$|System Volume Information$)/i;
 

@@ -223,6 +223,14 @@ namespace Urtzi {
             });
             Register("httpGet",a=>HttpGet(a[0],a[1]=="1"));
             Register("zipParts",a=>SheetFile.PartsJson(a[0],a[1]));
+            // Word and PDF through the app's own readers (cli/office.js), so an address means the same
+            // characters for an AI as in the app: the Word rows as Engine.OpenWord gets them, and the
+            // PDF text view's text with where each page starts.
+            Register("wordSections",a=>Json.Serialize(WordText.Read(a[0])));
+            Register("pdfText",a=>{
+                var pages=PdfWorker.ReadPages(a[0],System.Threading.CancellationToken.None);
+                return Json.Serialize(new Dictionary<string,object>{{"text",pages.Text},{"starts",pages.Starts},{"pages",pages.Count}});
+            });
             Register("compile",a=>{ IntPtr fn; Check(JsRunScript(a[0],(UIntPtr)(++sourceId),a[1],out fn)); return fn; });
             Native letter=delegate(IntPtr callee,bool construct,IntPtr args,ushort count,IntPtr data) {
                 double n=0; IntPtr v;

@@ -144,6 +144,56 @@ namespace Urtzi {
             if(view.Followed=="ambiguous") return "문서가 바뀌었고 같은 글이 여러 곳에 있어 원래 자리에서 가장 가까운 곳을 골랐습니다.";
             return null;
         }
+        // Evidence the app writes (chat notes, summary cards, schedule items) carries the address of
+        // its range and the text just around it, like evidence an AI cites (cli/memory.js): following
+        // it later says whether it is still the same text and finds it after edits, in every format
+        // the app reads (Word and PDF included). Only for the open file's own reading text.
+        internal void AddCitation(Dictionary<string,object> evidence) {
+            object f,s,e;
+            if(!evidence.TryGetValue("file",out f) || !evidence.TryGetValue("start",out s) || !evidence.TryGetValue("end",out e)) return;
+            if(!String.Equals(f as string,currentPath,StringComparison.OrdinalIgnoreCase) || !ShowsFileText) return;
+            string plain=engine.Plain ?? "";
+            int start=Convert.ToInt32(s), end=Convert.ToInt32(e);
+            if(start<0 || end<start || end>plain.Length) return;
+            // Only when the range still holds the quote word for word (the text may have changed since).
+            object q; string quote=evidence.TryGetValue("quote",out q) ? q as string : null;
+            if(quote!=null && (quote.Length!=end-start || String.CompareOrdinal(plain,start,quote,0,quote.Length)!=0)) return;
+            string hash;
+            try { hash=CurrentHash(); } catch(Exception) { return; }
+            if(hash==null) return;
+            evidence["address"]=AddrText(AddressCall("make",new Dictionary<string,object>{{"doc",hash},{"plain",plain},{"start",start},{"end",end}}),"address");
+            var around=AddressCall("context",new Dictionary<string,object>{{"plain",plain},{"start",start},{"end",end}});
+            evidence["before"]=AddrText(around,"before") ?? ""; evidence["after"]=AddrText(around,"after") ?? "";
+        }
+        // Select cited evidence: by its address when it has one (checked, and followed through edits
+        // with its quote and the text around it), else by range and quote as before.
+        void ShowCited(PendingRange p) {
+            string quote=p.quote ?? "", note=null;
+            bool shown=false;
+            if(!String.IsNullOrEmpty(p.address)) {
+                string hash;
+                try { hash=CurrentHash(); } catch(Exception) { hash=null; }
+                var r=AddressCall("resolve",new Dictionary<string,object>{{"plain",engine.Plain ?? ""},{"doc",hash ?? ""},{"address",p.address},
+                    {"quote",quote.Length>0 ? quote : null},{"before",p.before},{"after",p.after},{"follow",true},{"budget",AddressBudget}});
+                string s=AddrText(r,"status") ?? "";
+                int start=AddrInt(r,"start"), end=AddrInt(r,"end");
+                if(s=="ambiguous") {
+                    var places=((System.Collections.IEnumerable)r["candidates"]).Cast<Dictionary<string,object>>().ToList();
+                    if(places.Count>0) { start=AddrInt(places[0],"start"); end=AddrInt(places[0],"end"); }
+                    note="문서가 바뀌었고 같은 글이 여러 곳에 있어 원래 자리에서 가장 가까운 곳을 골랐습니다.";
+                } else if(s=="approximate") note="문서가 바뀌어 근거 글과 가장 비슷한 곳을 골랐습니다. 확인해 주세요. 원래 글: “"+Shorten(quote,50)+"”";
+                else if(s=="relocated") note="문서가 바뀌어 근거 글이 옮겨 간 자리를 찾았습니다: “"+Shorten(quote,60)+"”";
+                else if(s=="unverified") note="검사값이 없는 주소라 같은 글인지 확인하지 못했습니다: “"+Shorten(AddrText(r,"text") ?? "",40)+"”";
+                shown=start>=0 && view.ShowRange(start,end,null);
+                if(!shown && s=="lost") { status.Text="문서가 바뀌어 근거 글을 찾지 못했습니다: “"+Shorten(quote,60)+"”"; return; }
+            }
+            if(!shown) {
+                shown=view.ShowRange(p.start,p.end,quote);
+                if(shown) note=FollowNote(quote);
+            }
+            if(!shown) { status.Text="문서가 바뀌어 근거 글을 찾지 못했습니다: “"+Shorten(quote,60)+"”"; return; }
+            status.Text=(note ?? "근거 위치: “"+Shorten(quote,60)+"”")+(textPages!=null ? "　·　원본 지면 버튼: 그 쪽에 자리 표시" : "")+"　·　Alt+← 돌아가기";
+        }
         void ShowAddress(string address) {
             string hash;
             try { hash=CurrentHash(); } catch(Exception) { hash=null; }

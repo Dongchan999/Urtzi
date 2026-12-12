@@ -17,7 +17,9 @@ namespace Urtzi {
         const long MaxLogBytes=50*1024*1024;
         const string BoardStatus="확정·보류·잊기는 확인 창에서 결정합니다　·　근거의 파일 이름을 누르면 그 자리로 갑니다";
         string boardLog;
-        sealed class PendingRange { public string path,quote; public int start,end; }
+        // A cited place: the range and quote, and when the evidence has them, its urtzi:// address
+        // and the text just around it (docs/ADDRESS.md), so it is checked and followed like an address.
+        sealed class PendingRange { public string path,quote,address,before,after; public int start,end; }
         PendingRange pendingRange;
         // Self-test hook: answers the confirmation instead of a message box.
         internal Func<string,bool> Confirm;
@@ -137,15 +139,28 @@ namespace Urtzi {
             string ext=Path.GetExtension(target).ToLowerInvariant();
             if(file.Length==0 || ext==".jsonl" || Array.IndexOf(Readable,ext)<0) { status.Text="Urtzi가 열 수 없는 근거 파일입니다: "+Path.GetFileName(target); return; }
             if(!File.Exists(target)) { status.Text="근거 파일을 찾을 수 없습니다: "+target; return; }
-            pendingRange=new PendingRange {path=target,start=Number(e,"start"),end=Number(e,"end"),quote=Field(e,"quote")};
-            ReadFile(target);
+            FollowCited(CitedRange(target,e));
+        }
+        // Evidence as written in the log (research board, schedule).
+        PendingRange CitedRange(string target,Dictionary<string,object> e) {
+            return new PendingRange {path=Path.GetFullPath(target),start=Number(e,"start"),end=Number(e,"end"),quote=Field(e,"quote"),
+                address=Field(e,"address"),before=Field(e,"before"),after=Field(e,"after")};
+        }
+        // Open the cited document at the cited text. A PDF opens as text even if it was last read as its
+        // original pages: evidence names characters of the text view, and the 원본 지면 button then marks
+        // that place on its page (ReadingTools.cs).
+        void FollowCited(PendingRange p) {
+            if(String.Equals(p.path,currentPath,StringComparison.OrdinalIgnoreCase) && ShowsFileText) { ShowCited(p); return; }
+            if(!LeaveEditor(true)) return;
+            pendingRange=p;
+            Record();
+            OpenPath(p.path,false,null,false);
         }
         // After a document opens: if it was opened from an evidence link, select the cited text.
         void ShowPendingRange(bool canSelect) {
             var p=pendingRange; pendingRange=null;
             if(p==null || !canSelect || !String.Equals(p.path,currentPath,StringComparison.OrdinalIgnoreCase)) return;
-            if(view.ShowRange(p.start,p.end,p.quote)) status.Text=FollowNote(p.quote) ?? "근거 위치: “"+Shorten(p.quote,60)+"”　·　Alt+← 연구 보드로";
-            else status.Text="문서가 바뀌어 근거 글을 찾지 못했습니다: “"+Shorten(p.quote,60)+"”";
+            ShowCited(p);
         }
     }
 }

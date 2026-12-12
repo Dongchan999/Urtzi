@@ -21,6 +21,8 @@ namespace Urtzi {
         // The page count the filter's breaks give.
         public int Count {get{return count;}}
         public int Start(int page) {return starts[Math.Max(0,Math.Min(starts.Length-1,page))];}
+        // Where each page starts, as the filter's breaks give them (the AI connection reports pages with it).
+        public int[] Starts {get{return (int[])starts.Clone();}}
         // When the original pages say the PDF has another number of pages than the breaks found,
         // the breaks are not trusted and pages are spread evenly over the text.
         public bool Exact {get{return count==starts.Length;}}

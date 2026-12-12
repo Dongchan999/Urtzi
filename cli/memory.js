@@ -181,19 +181,25 @@ function search(dir, q) {
 // (engine/text-address.js): exact, same-text, relocated (same text elsewhere; now),
 // approximate (edited text placed by quote and context; now, score), ambiguous, lost.
 // Notes made in the app's chat cite the app's reading text (any format, DOCX and PDF
-// too) by range and quote, without an urtzi:// address. The command line can only read
-// HTML, SVG and text the same way: quote-found when the quote is still there, otherwise
-// approximate or lost; other formats are unchecked.
+// too) by range and quote, without an urtzi:// address. HTML, SVG and text are read the same
+// way everywhere, Word and PDF where the Windows app's readers are (Urtzi.exe --mcp,
+// cli/office.js): quote-found when the quote is still there, otherwise approximate or lost.
+// Other formats, and Word or PDF where they cannot be read, are unchecked (not missing).
+const CHECKABLE = require('./office.js').available ? /\.(html?|txt|svg|docx|pdf)$/i : /\.(html?|txt|svg)$/i;
 function evidenceState(dir, e, cache, readFile) {
   let file, r;
   try {
     file = evidenceFile(dir, e);
     if (!e.address) {
       if (!fs.existsSync(file)) return { name: e.name, status: 'missing-file' };
-      if (!/\.(html?|txt|svg)$/i.test(file)) return { name: e.name, status: 'unchecked' };
+      if (!CHECKABLE.test(file)) return { name: e.name, status: 'unchecked' };
     }
     if (!cache.has(file)) cache.set(file, cli.render(readFile(file), { width: 760, readingWidth: 760 }));
-  } catch (err) { return { address: e.address, name: e.name, status: err.blocked ? 'blocked' : 'missing-file' }; }
+  } catch (err) {
+    // A file that is there but cannot be read here (Word or PDF under Node) is not missing.
+    const there = !err.blocked && err.usage && file && fs.existsSync(file);
+    return { address: e.address, name: e.name, status: err.blocked ? 'blocked' : there ? 'unchecked' : 'missing-file' };
+  }
   const rendered = cache.get(file);
   if (!e.address) {
     const plain = rendered.plain;
@@ -228,6 +234,7 @@ function check(dir, opts) {
     const ev = n.evidence.map((e) => {
       const o = evidenceState(dir, e, cache, readFile);
       delete o.start; delete o.end;
+      if (opts && opts.withFile) o.file = e.file;   // the MCP server hides evidence of masked files by it
       return o;
     });
     const ok = ev.every((e) => SETTLED.includes(e.status));
