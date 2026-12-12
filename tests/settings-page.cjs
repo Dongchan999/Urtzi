@@ -90,6 +90,12 @@ console.log('PASS settings page states, links, escaping, lease times, bridge lay
   assert(S.html({}).includes('urtzi:map?on=0'), 'on by default');
   console.log('PASS settings: experimental document map toggle');
 }
+// 편집: TXT autosave is on unless turned off; the link flips it.
+{
+  assert(S.html({}).includes('urtzi:autosave?on=0') && S.html({}).includes('TXT 자동 저장'), 'on by default');
+  assert(S.html({ autosave: false }).includes('urtzi:autosave?on=1'));
+  console.log('PASS settings: TXT autosave toggle');
+}
 {
   // Ollama: no key, an address; "이 PC" unless the address is another computer
   const here = S.html({ claude: {} }), there = S.html({ claude: {}, localUrl: 'http://192.168.0.7:11434', localOnPc: false });
@@ -97,4 +103,20 @@ console.log('PASS settings page states, links, escaping, lease times, bridge lay
   assert(there.includes('http://192.168.0.7:11434 — 다른 컴퓨터'));
   assert(!here.includes('응답 없음') && S.html({ claude: {}, localCheck: '응답 없음 · x', localCheckOk: false }).includes('○ 응답 없음 · x'), 'the check result shows on the page');
   console.log('PASS settings: Ollama address and check');
+}
+{
+  // The OpenAI-compatible server (LM Studio, llama-server): this PC only, its own check
+  const page = S.html({ claude: {} });
+  assert(page.includes('urtzi:server-url') && page.includes('urtzi:server-check') && page.includes('http://localhost:1234 — 이 PC'));
+  assert(S.html({ claude: {}, serverUrl: 'http://127.0.0.1:8080' }).includes('http://127.0.0.1:8080 — 이 PC'));
+  assert(!page.includes('○ 응답 없음') && S.html({ claude: {}, serverCheck: '응답 없음 · y', serverCheckOk: false }).includes('○ 응답 없음 · y'), 'the server check shows on the page');
+  console.log('PASS settings: local server address and check');
+}
+{
+  // Context length and characters sent, for each, with the link that changes them
+  const page = S.html({ claude: {}, localLimits: { context: 32768, chars: 30000, auto: false }, serverLimits: { context: 8192, chars: 10000, auto: true } });
+  assert(page.includes('문맥 32768토큰 · 보내는 글 30000자 · <a href="urtzi:local-limits?p=ollama">'), 'Ollama numbers the person set');
+  assert(page.includes('문맥 8192토큰 · 보내는 글 10000자 (문맥에 맞춤) · <a href="urtzi:local-limits?p=server">'), 'server characters follow the context');
+  assert(S.html({ claude: {} }).includes('문맥 16384토큰 · 보내는 글 20000자 (문맥에 맞춤)'), 'defaults without host data');
+  console.log('PASS settings: local AI limits');
 }

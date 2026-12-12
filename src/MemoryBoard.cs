@@ -17,9 +17,10 @@ namespace Urtzi {
         const long MaxLogBytes=50*1024*1024;
         const string BoardStatus="확정·보류·잊기는 확인 창에서 결정합니다　·　근거의 파일 이름을 누르면 그 자리로 갑니다";
         string boardLog;
-        // A cited place: the range and quote, and when the evidence has them, its urtzi:// address
+        // A cited place: the range and quote, the file's sha256 when it was cited (EditVersions.cs keeps
+        // the text of versions edited in Urtzi), and when the evidence has them, its urtzi:// address
         // and the text just around it (docs/ADDRESS.md), so it is checked and followed like an address.
-        sealed class PendingRange { public string path,quote,address,before,after; public int start,end; }
+        sealed class PendingRange { public string path,quote,sha,address,before,after; public int start,end; }
         PendingRange pendingRange;
         // Self-test hook: answers the confirmation instead of a message box.
         internal Func<string,bool> Confirm;
@@ -143,7 +144,7 @@ namespace Urtzi {
         }
         // Evidence as written in the log (research board, schedule).
         PendingRange CitedRange(string target,Dictionary<string,object> e) {
-            return new PendingRange {path=Path.GetFullPath(target),start=Number(e,"start"),end=Number(e,"end"),quote=Field(e,"quote"),
+            return new PendingRange {path=Path.GetFullPath(target),start=Number(e,"start"),end=Number(e,"end"),quote=Field(e,"quote"),sha=Field(e,"sha256"),
                 address=Field(e,"address"),before=Field(e,"before"),after=Field(e,"after")};
         }
         // Open the cited document at the cited text. A PDF opens as text even if it was last read as its

@@ -221,12 +221,13 @@ namespace Urtzi {
         // "ambiguous" (several copies; the nearest one) or "approximate" (the text was edited;
         // the closest place). engine/text-address.js follow, docs/ADDRESS.md.
         public string Followed { get; private set; }
-        public bool ShowRange(int start,int end,string quote) {
+        public bool ShowRange(int start,int end,string quote,string oldPlain=null) {
             Followed=null;
+            if(String.IsNullOrEmpty(quote) && oldPlain!=null && start>=0 && end>start && end<=oldPlain.Length) quote=oldPlain.Substring(start,end-start);
             int index=EvidenceStart(engine.Plain ?? "",start,end,quote);
             int length=String.IsNullOrEmpty(quote) ? end-start : quote.Length;
-            if(index<0 && !String.IsNullOrEmpty(quote)) {
-                int fs,fe; string how=FollowQuote(start,end,quote,out fs,out fe);
+            if(index<0 && (!String.IsNullOrEmpty(quote) || oldPlain!=null)) {
+                int fs,fe; string how=FollowQuote(start,end,quote,oldPlain,out fs,out fe);
                 if(how!=null) { index=fs; length=fe-fs; Followed=how; }
             }
             if(index<0) return false;
@@ -238,11 +239,12 @@ namespace Urtzi {
             }
             InvalidateVisual(); return true;
         }
-        string FollowQuote(int start,int end,string quote,out int fs,out int fe) {
+        string FollowQuote(int start,int end,string quote,string oldPlain,out int fs,out int fe) {
             fs=fe=-1;
             try {
                 var js=new System.Web.Script.Serialization.JavaScriptSerializer {MaxJsonLength=int.MaxValue};
-                var args=new Dictionary<string,object> {{"plain",engine.Plain ?? ""},{"start",start},{"end",end},{"quote",quote}};
+                var args=new Dictionary<string,object> {{"plain",engine.Plain ?? ""},{"start",start},{"end",end},{"quote",quote ?? ""}};
+                if(oldPlain!=null) args["oldPlain"]=oldPlain;   // the text before an edit (EditVersions.cs): a diff maps the range
                 var r=js.DeserializeObject(engine.Address("follow",js.Serialize(args))) as Dictionary<string,object>;
                 if(r==null || !r.ContainsKey("status")) return null;
                 string s=r["status"] as string;

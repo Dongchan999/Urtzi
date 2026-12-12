@@ -316,7 +316,7 @@ namespace Urtzi {
                 Func<string,Dictionary<string,object>,Task<string>> tool,Action<string> progress,CancellationToken cancel) {
             var json=new JavaScriptSerializer {MaxJsonLength=int.MaxValue};
             bool openai=provider=="OpenAI";
-            if(IsLocal(provider)) return await RunOllama(client==ApiClient ? LocalClient : client,LocalUrl(LoadSettings()),model,turns,system,tool,progress,cancel,false);
+            if(IsLocal(provider)) return await RunLocal(client==ApiClient ? LocalClient : client,provider,model,turns,system,tool,progress,cancel,false);
             if(String.IsNullOrWhiteSpace(key) || key.Any(c=>c<33 || c>126)) throw new ArgumentException("API 키 형식을 확인하세요.");
             if(provider=="Gemini") return await RunGemini(client,model,key,turns,system,tool,progress,cancel);
             if(!openai && provider!="Anthropic") throw new ArgumentException("공급자 오류");

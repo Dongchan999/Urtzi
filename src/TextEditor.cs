@@ -12,7 +12,7 @@ namespace Urtzi {
     public class EditCaret { public double x,y,h; }
     public class EditFrame {
         public double height; public Command[] commands; public EditCaret caret;
-        public bool composing,dirty; public int length,selected;
+        public bool composing,dirty; public int length,selected,version,hits,hitIndex;
     }
     // Plain-text editor drawn by the engine (engine/urtzi-edit.js through native-edit.js).
     // The editor itself takes keyboard focus. Committed text (plain typing and finished IME
@@ -31,6 +31,8 @@ namespace Urtzi {
         public Action<double,double> ScrollChanged;
         public Action<string> Report;
         public Action SaveRequested, ExitRequested, Changed;
+        // The saving part of the status line (autosave, EditMode.cs); null: saved or not saved.
+        public Func<bool,string> SaveState;
 
         public EditorHost(Engine engine,FontBook fonts) {
             this.engine=engine; this.fonts=fonts;
@@ -57,8 +59,30 @@ namespace Urtzi {
             Refresh(true);
         }
         public string Text {get{return engine.Edit("text");}}
+        public string Selected {get{return engine.Edit("selected");}}
         public bool Dirty {get{return engine.Edit("dirty")=="1";}}
         public void MarkSaved() { engine.Edit("markSaved"); Refresh(false); }
+        // From the last layout, without asking the engine again.
+        internal bool FrameDirty {get{return frame!=null && frame.dirty;}}
+        internal bool Composing {get{return frame!=null && frame.composing;}}
+        internal int Version {get{return frame==null ? -1 : frame.version;}}
+        // Matches drawn by Highlight: how many (-1 when nothing is highlighted) and which one is
+        // selected (1-based, 0 when the selection is not a match).
+        internal int Hits {get{return frame==null ? -1 : frame.hits;}}
+        internal int HitIndex {get{return frame==null ? 0 : frame.hitIndex;}}
+
+        // Find and replace (EditFind.cs, engine/urtzi-edit.js). find and replaceNext answer JSON
+        // ({start, end, index, count, wrapped}; '' when nothing matches).
+        internal string Find(string query,bool matchCase,bool wholeWord,bool backward,bool incremental) {
+            string r=engine.Edit("find",query ?? "",matchCase,wholeWord,backward,incremental); Refresh(true); return r;
+        }
+        internal string ReplaceNext(string query,string replacement,bool matchCase,bool wholeWord) {
+            string r=engine.Edit("replaceNext",query ?? "",replacement ?? "",matchCase,wholeWord); Changed_(); return r;
+        }
+        internal int ReplaceAll(string query,string replacement,bool matchCase,bool wholeWord) {
+            int n=Int32.Parse(engine.Edit("replaceAll",query ?? "",replacement ?? "",matchCase,wholeWord),System.Globalization.CultureInfo.InvariantCulture); Changed_(); return n;
+        }
+        internal void Highlight(string query,bool matchCase,bool wholeWord) { engine.Edit("highlight",query ?? "",matchCase,wholeWord); Refresh(false); }
         public void FocusInput() { Focus(); Keyboard.Focus(this); }
 
         [DllImport("imm32.dll")] static extern IntPtr ImmGetDefaultIMEWnd(IntPtr hWnd);
@@ -131,7 +155,7 @@ namespace Urtzi {
             caretOn=true; PlaceIme();
             if(ScrollChanged!=null) ScrollChanged(scroll,max);
             if(Report!=null) Report(frame.length+"자"+(frame.selected>0 ? " · "+frame.selected+"자 선택" : "")+(frame.composing ? " · 조합 중" : "")+
-                (frame.dirty ? " · 저장 안 됨 (Ctrl+S)" : " · 저장됨")+"　·　Esc 읽기로 돌아가기");
+                " · "+(SaveState!=null ? SaveState(frame.dirty) : frame.dirty ? "저장 안 됨 (Ctrl+S)" : "저장됨")+"　·　Ctrl+F 찾기 · Ctrl+H 바꾸기　·　Esc 읽기로 돌아가기");
             surface.InvalidateVisual();
         }
         public void SetScroll(double y) { scroll=y; Refresh(false); }

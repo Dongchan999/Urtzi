@@ -91,7 +91,9 @@ namespace Urtzi {
             try {
                 target=await Task.Run(()=>FindDocument(doc,named,open));
             } catch(Exception e) { status.Text="글자 주소의 문서를 찾지 못했습니다: "+e.Message; return; }
-            // Nothing has this fingerprint: the named file (it may have been edited), else the open document.
+            // Nothing has this fingerprint: the file Urtzi edited away from it (EditVersions.cs), the
+            // named file (it may have been edited), else the open document.
+            if(target==null && named==null) { string kept; if(EditVersions.Plain(doc,out kept)!=null && kept!=null && File.Exists(kept)) target=kept; }
             if(target==null) target=named!=null && File.Exists(named) ? named : open;
             if(target==null) {
                 status.Text="이 글자 주소의 문서(지문 "+doc+")를 이 PC에서 찾지 못했습니다. 그 문서를 연 뒤 다시 Ctrl+Shift+V를 누르세요.";
@@ -170,11 +172,18 @@ namespace Urtzi {
         void ShowCited(PendingRange p) {
             string quote=p.quote ?? "", note=null;
             bool shown=false;
+            string hash;
+            try { hash=CurrentHash(); } catch(Exception) { hash=null; }
+            // Cited before an edit in Urtzi: the text then is kept (EditVersions.cs), so a diff follows it.
+            string cited=!String.IsNullOrEmpty(p.sha) ? p.sha : null;
+            if(cited==null && !String.IsNullOrEmpty(p.address)) cited=AddrText(AddressCall("parse",new Dictionary<string,object>{{"text",p.address}}),"doc");
+            string keptPath, old=cited==null || (hash!=null && hash.StartsWith(cited.Substring(0,Math.Min(16,cited.Length)),StringComparison.OrdinalIgnoreCase)) ? null : EditVersions.Plain(cited,out keptPath);
+            if(old==(engine.Plain ?? "")) old=null;
             if(!String.IsNullOrEmpty(p.address)) {
-                string hash;
-                try { hash=CurrentHash(); } catch(Exception) { hash=null; }
-                var r=AddressCall("resolve",new Dictionary<string,object>{{"plain",engine.Plain ?? ""},{"doc",hash ?? ""},{"address",p.address},
-                    {"quote",quote.Length>0 ? quote : null},{"before",p.before},{"after",p.after},{"follow",true},{"budget",AddressBudget}});
+                var args=new Dictionary<string,object>{{"plain",engine.Plain ?? ""},{"doc",hash ?? ""},{"address",p.address},
+                    {"quote",quote.Length>0 ? quote : null},{"before",p.before},{"after",p.after},{"follow",true},{"budget",AddressBudget}};
+                if(old!=null) args["oldPlain"]=old;
+                var r=AddressCall("resolve",args);
                 string s=AddrText(r,"status") ?? "";
                 int start=AddrInt(r,"start"), end=AddrInt(r,"end");
                 if(s=="ambiguous") {
@@ -188,7 +197,7 @@ namespace Urtzi {
                 if(!shown && s=="lost") { status.Text="문서가 바뀌어 근거 글을 찾지 못했습니다: “"+Shorten(quote,60)+"”"; return; }
             }
             if(!shown) {
-                shown=view.ShowRange(p.start,p.end,quote);
+                shown=view.ShowRange(p.start,p.end,quote,old);
                 if(shown) note=FollowNote(quote);
             }
             if(!shown) { status.Text="문서가 바뀌어 근거 글을 찾지 못했습니다: “"+Shorten(quote,60)+"”"; return; }
@@ -197,7 +206,15 @@ namespace Urtzi {
         void ShowAddress(string address) {
             string hash;
             try { hash=CurrentHash(); } catch(Exception) { hash=null; }
-            var r=AddressCall("resolve",new Dictionary<string,object>{{"plain",engine.Plain ?? ""},{"doc",hash ?? ""},{"address",address},{"budget",AddressBudget}});
+            var args=new Dictionary<string,object>{{"plain",engine.Plain ?? ""},{"doc",hash ?? ""},{"address",address},{"budget",AddressBudget}};
+            // Made before an edit in Urtzi: the text it was made against is kept, so a diff follows the
+            // characters through the edit (engine/text-address.js follow), even where they were changed.
+            string doc=AddrText(AddressCall("parse",new Dictionary<string,object>{{"text",address}}),"doc"), keptPath;
+            if(doc!=null && (hash==null || !hash.StartsWith(doc,StringComparison.Ordinal))) {
+                string old=EditVersions.Plain(doc,out keptPath);
+                if(old!=null) args["oldPlain"]=old;
+            }
+            var r=AddressCall("resolve",args);
             string s=AddrText(r,"status") ?? "";
             int start=AddrInt(r,"start"), end=AddrInt(r,"end");
             if(s=="ambiguous") {
@@ -216,6 +233,7 @@ namespace Urtzi {
             status.Text=s=="exact" ? "글자 주소: “"+quote+"”" :
                 s=="same-text" ? "문서가 바뀌었지만 같은 자리에 같은 글이 있습니다: “"+quote+"”" :
                 s=="relocated" ? "문서가 바뀌어 글이 옮겨 간 자리를 찾았습니다: “"+quote+"”" :
+                s=="approximate" ? "주소를 만든 뒤 이 글이 고쳐져 가장 비슷한 곳을 골랐습니다. 확인해 주세요: “"+quote+"”" :
                 "검사값이 없는 주소라 같은 글인지 확인하지 못했습니다: “"+quote+"”";
         }
     }

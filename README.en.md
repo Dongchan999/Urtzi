@@ -12,7 +12,7 @@ Urtzi is a **deterministic layout engine** and a Windows **reading app** built o
 
 - **Developers**: the same layout for the same input everywhere; a command line, an MCP server, layout snapshots for CI, an inspector, JSON formats with a stated promise. Built to be called as a tool by AI agents.
 - **Researchers**: every glyph keeps its source offset, so AI answers, summaries and notes carry evidence ("this place in this document"); sentences without evidence in the document are dropped; notes become memory only when a person confirms them.
-- **Workplaces where information security keeps AI out**: grade files and folders public, normal, sensitive or blocked; blocked documents go to no AI, sensitive ones only after a yes; with Ollama on your own PC nothing leaves it; outline, topics, section summaries and date finding work on the PC with no AI at all.
+- **Workplaces where information security keeps AI out**: grade files and folders public, normal, sensitive or blocked; blocked documents go to no AI, sensitive ones only after a yes; with Ollama or an OpenAI-compatible server (LM Studio, llama.cpp) on your own PC nothing leaves it; outline, topics, section summaries and date finding work on the PC with no AI at all.
 - **Good-looking pages**: the engine decides line breaks and placement itself so text reads well — it started from wanting a nicer personal website.
 
 ## Not goals
@@ -62,7 +62,7 @@ npx urtzi-mcp --root ~/Documents                        # MCP server for AI agen
 
 ## The Windows app
 
-Unzip, run `Test-Urtzi.cmd` (it builds `Urtzi.exe` with the .NET Framework compiler that ships with Windows, then runs the self-test), then run `Urtzi.exe`. It reads HTML, TXT, Markdown, Word, PDF, Hangul HWPX, Excel and SVG; pages sent from Chrome or Edge with the bundled extension are drawn with the styles Chrome computed. Side panes show a document list, an outline and topics, and an AI pane with section summaries, citations, proposed notes and upcoming dates. The AI chat (OpenAI, Anthropic, Gemini, or Ollama on your own PC) reads the open document with tools and cites places you can click. Per file or folder, you grade documents public, normal, sensitive or blocked: blocked documents are never sent, sensitive ones only after a yes. The UI is in Korean.
+Download `Urtzi_<version>_Windows_x64_Release.zip` from [Releases](https://github.com/Dongchan999/Urtzi/releases), unzip it into a new folder and run `Urtzi.exe` (built and tested by GitHub Actions from that version's source; it is unsigned, so SmartScreen may warn: choose **More info → Run anyway**). From the source alone, run `Test-Urtzi.cmd` first: it builds `Urtzi.exe` with the .NET Framework compiler that ships with Windows, then runs the self-test. It reads HTML, TXT, Markdown, Word, PDF, Hangul HWPX, Excel and SVG; pages sent from Chrome or Edge with the bundled extension are drawn with the styles Chrome computed. Side panes show a document list, an outline and topics, and an AI pane with section summaries, citations, proposed notes and upcoming dates. The AI chat (OpenAI, Anthropic, Gemini, or Ollama on your own PC) reads the open document with tools and cites places you can click. Per file or folder, you grade documents public, normal, sensitive or blocked: blocked documents are never sent, sensitive ones only after a yes. The UI is in Korean.
 
 ## Limits
 
@@ -72,7 +72,7 @@ The full, current list is in Korean in [README.md](README.md#한계와-부족한
 - **Web**: scripts never run; forms, video and iframes are left out; `#fragment` links move within the document (table of contents, footnotes), but Alt+← does not return to the earlier spot in the same document. The page-sending extension is for Chrome and Edge only — there is no Safari version (no Apple device or budget to build and test one).
 - **Formats**: no legacy .hwp/.doc/.xls, encrypted documents or PowerPoint. DOCX and PDF only in the Windows app.
 - **App**: Windows 10/11 only. No screen-reader document tree.
-- **Verification**: one non-major author with Claude; real-world testing on the author's two PCs (a Ryzen AI 9 HX 370 mini PC with 32 GB and an external RTX 5060 Ti, and a low-end Intel N100 mini PC with 16 GB); no professional security audit or code review. Paid-API situations (heavy use, rate limits, cost) are untested; Ollama was tested only with fake responses.
+- **Verification**: one non-major author with Claude; real-world testing on the author's two PCs (a Ryzen AI 9 HX 370 mini PC with 32 GB and an external RTX 5060 Ti, and a low-end Intel N100 mini PC with 16 GB); no professional security audit or code review. Paid-API situations (heavy use, rate limits, cost) are untested; Ollama and OpenAI-compatible local servers were tested only with fake responses.
 - **Unsigned executable**: `Urtzi.exe` is not code-signed — there is no money for a signing certificate. Windows SmartScreen may warn ("unknown publisher") and antivirus software may flag it. If that worries you, build it yourself from the source with `Test-Urtzi.cmd` (it uses only the compiler that ships with Windows).
 - **Distribution**: not published to npm; no installer; Korean documentation first (this file is the only English one). Before 1.0 the format promise is narrow (see `docs/SCHEMA.md`).
 
