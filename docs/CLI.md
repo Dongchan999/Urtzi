@@ -7,6 +7,8 @@ node cli/urtzi.js render <파일> [--width 760] [--commands] [--pretty] [--svg �
 node cli/urtzi.js query  <파일> [--width 760] --at N | --find 글자 | --region x,y,w,h | --overflow | --inspect x,y
 node cli/urtzi.js outline <파일> [--width 760]
 node cli/urtzi.js resolve <파일> <urtzi://주소> [--quote 글귀]
+node cli/urtzi.js address <파일> --range 시작-끝 | --find 글귀 [--nth N]
+node cli/urtzi.js open <파일>#<urtzi://주소> [--quote 글귀]
 node cli/urtzi.js board  <카드.json> [--width 900] [--explain]
 node cli/urtzi.js memory <폴더> list|propose|accept|reject|edit|forget|check|board   (docs/MEMORY.md)
 node cli/urtzi.js rules <rules.json> init|show|grade|ungrade|check|grant|revoke|mask|masks|unmask   (docs/RULES.md)
@@ -91,6 +93,8 @@ urtzi://bd960658d37dcc91/16-25~8905054a
 | `out-of-range` | 범위가 문서 끝을 넘음 |
 
 글이 옮겨 갔을 때는 같은 길이의 구간을 검사값으로 찾습니다(최대 2천만 글자 계산). `--quote 글귀`를 주면 그 글귀로 찾습니다. 형식은 `schema/urtzi.resolve-1.schema.json`입니다.
+
+`address <파일> --range 시작-끝`이나 `--find 글귀 [--nth N]`은 새 주소를 만듭니다(`urtzi.address/1`). `link`는 준 파일 경로 뒤에 `#`와 주소를 붙인 것이고, `open <링크>`는 그 링크로 `resolve`를 합니다. 주소는 `--width`가 달라도 같습니다. 형식 전체와 Urtzi.exe에서 쓰는 법은 [ADDRESS.md](ADDRESS.md)에 있습니다.
 
 ## report (urtzi.report/1) — 읽기 일꾼
 

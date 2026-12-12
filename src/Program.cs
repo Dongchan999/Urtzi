@@ -93,10 +93,12 @@ namespace Urtzi {
             view.LinkClicked=FollowLink;
             var menu=new ContextMenu(); var copy=new MenuItem {Header="복사",InputGestureText="Ctrl+C"};
             copy.Click+=delegate { view.Copy(Clipboard.SetText); }; menu.Items.Add(copy);
+            var copyAddress=new MenuItem {Header="글자 주소 복사",InputGestureText="Ctrl+Shift+C"};
+            copyAddress.Click+=delegate { CopyAddress(); }; menu.Items.Add(copyAddress);
             var all=new MenuItem {Header="모두 선택",InputGestureText="Ctrl+A"};
             all.Click+=delegate { view.SelectAll(); }; menu.Items.Add(all);
-            menu.Opened+=delegate {copy.IsEnabled=view.Selected.Length>0;}; view.ContextMenu=menu;
-            Loaded+=delegate { ShowStart(); if(path!=null) ReadFile(path); InitReminders(); };
+            menu.Opened+=delegate {copy.IsEnabled=view.Selected.Length>0; copyAddress.IsEnabled=copy.IsEnabled && ShowsFileText;}; view.ContextMenu=menu;
+            Loaded+=delegate { ShowStart(); if(path!=null) OpenArgument(path); InitReminders(); };
             Closed+=delegate {
                 SaveReading();openRequest++; CancelExtraction();
                 if(pdfTask!=null) try {pdfTask.Wait(1500);} catch(AggregateException) {}
@@ -139,6 +141,8 @@ namespace Urtzi {
                 if((Keyboard.Modifiers & ModifierKeys.Control)!=0) {
                     if(e.Key==Key.O) Choose();
                     else if(e.Key==Key.A) view.SelectAll();
+                    else if(e.Key==Key.C && (Keyboard.Modifiers & ModifierKeys.Shift)!=0) CopyAddress();   // TextAddress.cs
+                    else if(e.Key==Key.V && (Keyboard.Modifiers & ModifierKeys.Shift)!=0) PasteAddress();
                     else if(e.Key==Key.C) view.Copy(Clipboard.SetText);
                     else return;
                     e.Handled=true;
@@ -248,6 +252,7 @@ namespace Urtzi {
                 onStart=false; onSettings=false; onPlan=false; shownResource=null; boardLog=ext==".jsonl" ? path : null; Recent.Add(path); UpdateEditButton();
                 RefreshPanes();
                 ShowPendingRange(sheet==null);
+                ShowPendingAddress(sheet==null);
                 if(kindNote!=null) status.Text=kindNote+"　·　"+status.Text;
                 // A page sent from Chrome lives in the document folder; say where, so it can be found again.
                 if(String.Equals(Path.GetFileName(Path.GetDirectoryName(path)),ChromeHost.Folder,StringComparison.Ordinal))

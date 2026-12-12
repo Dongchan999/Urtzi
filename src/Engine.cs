@@ -58,6 +58,11 @@ namespace Urtzi {
                 Register("measureNative", delegate(IntPtr a) { return Num(fonts.Width(Str(Arg(a,1)), Str(Arg(a,2)))); });
                 // Web pages: links are made absolute by .NET's Uri (Chakra has no URL class).
                 Register("resolveUrlNative", delegate(IntPtr a) { return JsString(new Uri(new Uri(Str(Arg(a,1))),Str(Arg(a,2))).AbsoluteUri); });
+                // Character addresses hash with .NET (engine/text-address.js; UTF-8, a lone surrogate as U+FFFD, like Node).
+                Register("sha256Native", delegate(IntPtr a) {
+                    using(var sha=System.Security.Cryptography.SHA256.Create())
+                        return JsString(BitConverter.ToString(sha.ComputeHash(new System.Text.UTF8Encoding(false,false).GetBytes(Str(Arg(a,1))))).Replace("-","").ToLowerInvariant());
+                });
                 Register("isLetter", delegate(IntPtr a) { double n; Check(JsNumberToDouble(Arg(a,1),out n)); return Num(char.IsLetter(char.ConvertFromUtf32((int)n),0) ? 1 : 0); });
                 Register("clusterNative", delegate(IntPtr a) {
                     var words = new List<string>();
@@ -65,7 +70,7 @@ namespace Urtzi {
                     while(e.MoveNext()) words.Add((string)e.Current);
                     return JsString(json.Serialize(words));
                 });
-                Run("urtzi-engine.js", 1); Run("urtzi-chart.js",4); Run("word-pages.js", 2); Run("start-page.js",5); Run("urtzi-edit.js",6); Run("native-document.js", 3); Run("native-edit.js",7); Run("memory-board.js",8); Run("settings-page.js",9); Run("web-page.js",10); Run("reader-worker.js",11); Run("sheet-reader.js",12); Run("planner.js",13); Run("font-metrics.js",14); Run("file-kind.js",15); Run("hwpx-reader.js",16); Run("kin-preprocess.js",17); Run("side-panes.js",18); Run("doc-map.js",19); Run("inspect.js",20); Run("evidence-check.js",21);
+                Run("urtzi-engine.js", 1); Run("urtzi-chart.js",4); Run("word-pages.js", 2); Run("start-page.js",5); Run("urtzi-edit.js",6); Run("native-document.js", 3); Run("native-edit.js",7); Run("memory-board.js",8); Run("settings-page.js",9); Run("web-page.js",10); Run("reader-worker.js",11); Run("sheet-reader.js",12); Run("planner.js",13); Run("font-metrics.js",14); Run("file-kind.js",15); Run("hwpx-reader.js",16); Run("kin-preprocess.js",17); Run("side-panes.js",18); Run("doc-map.js",19); Run("inspect.js",20); Run("evidence-check.js",21); Run("text-address.js",22);
                 api = Property(global, "nativeDocument");
             } catch(EntryPointNotFoundException e) { Dispose(); throw MissingRuntime(e); }
               catch { Dispose(); throw; }
@@ -116,7 +121,12 @@ namespace Urtzi {
             IntPtr result; Check(JsRunScript(script,(UIntPtr)id,resource,out result));
         }
         IntPtr Call(string name, params IntPtr[] values) { return CallOn(api,name,values); }
-        IntPtr editApi;
+        IntPtr editApi, addressApi;
+        // Character addresses (engine/text-address.js): a call name and JSON in, JSON out.
+        public string Address(string name,string argsJson) {
+            if(addressApi==IntPtr.Zero) { addressApi=Property(global,"UrtziAddress"); Hold(addressApi); }
+            return Str(CallOn(addressApi,"call",JsString(name),JsString(argsJson)));
+        }
         // Editor bridge (engine/native-edit.js). Strings, numbers and booleans in; a string out.
         public string Edit(string name, params object[] args) {
             if(editApi==IntPtr.Zero) editApi=Property(global,"nativeEdit");

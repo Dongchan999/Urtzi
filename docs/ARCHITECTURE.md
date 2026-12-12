@@ -40,7 +40,7 @@ One file, no dependencies, the same bytes in every host. Its sections, in order:
 
 **Determinism.** The same HTML, width, reading width and measure give the same lines, byte for byte. The engine reads no clock, no random numbers and no platform state; everything that varies by machine comes in through `measure`. The repository pins four hashes (geometry, equilibrium, command-line render, line breaks) and the conformance cases (`conformance/`), so a change that moves any line is noticed.
 
-**Source offsets.** With `selectable: true` the engine builds `plainText` (the document's text in reading order: an empty line between blocks, `\t` between cells of a table row, `\n` between rows) and puts on every text command the `offset` of its first character. Selection, copying, search, citations, the side panes, the inspector and `urtzi://` addresses all use these offsets. An address is `urtzi://<16 hex of the source sha256>/<start>-<end>~<8 hex of sha256(the text)>`, so it can be checked and found again after the file changes (`resolve`).
+**Source offsets.** With `selectable: true` the engine builds `plainText` (the document's text in reading order: an empty line between blocks, `\t` between cells of a table row, `\n` between rows) and puts on every text command the `offset` of its first character. Selection, copying, search, citations, the side panes, the inspector and `urtzi://` addresses all use these offsets. An address is `urtzi://<16 hex of the source sha256>/<start>-<end>~<8 hex of sha256(the text)>`, so it can be checked and found again after the file changes (`resolve`). `engine/text-address.js` makes, parses and resolves addresses for every host; the format is in [ADDRESS.md](ADDRESS.md).
 
 ## Pure modules around the engine (`engine/`)
 

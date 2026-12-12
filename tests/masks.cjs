@@ -108,11 +108,18 @@ try {
   assert.notEqual(rendered.source.sha256, fileSha, 'the file hash is not shown (it would let a guess be checked)');
   for (const args of [['query', txt, '--find', '900101'], ['query', txt, '--region', '0,0,760,400'], ['query', txt, '--at', String(start)],
     ['outline', html], ['report', html], ['render', html, '--commands'], ['report', book], ['render', book],
-    ['resolve', txt, 'urtzi://' + fileSha.slice(0, 16) + '/' + start + '-' + (start + 3)]]) {
+    ['resolve', txt, 'urtzi://' + fileSha.slice(0, 16) + '/' + start + '-' + (start + 3)],
+    ['address', txt, '--range', start + '-' + (start + 3)], ['address', txt, '--range', '0-' + TXT.length], ['address', html, '--find', '회의'],
+    ['open', txt + '#urtzi://' + fileSha.slice(0, 16) + '/' + start + '-' + (start + 3)]]) {
     const out = run(...args, '--rules', rules);
     noSecret(out, args.slice(0, 2).join(' '));
   }
   assert.equal(JSON.parse(run('query', txt, '--find', '900101', '--rules', rules)).count, 0, 'find cannot test a guess');
+  // an address of a hidden range is made from the hidden text (█), names nothing, and opens again with the same rules
+  const made = JSON.parse(run('address', txt, '--range', start + '-' + (start + 3), '--rules', rules));
+  assert.equal(made.text, '███');
+  assert.equal(JSON.parse(run('open', made.link, '--rules', rules)).status, 'exact', 'an address made under the rules opens under them');
+  assert.notEqual(fails('address', txt, '--find', '홍길동', '--rules', rules).status, 0, 'address --find cannot test a guess');
   assert.equal(JSON.parse(run('resolve', txt, 'urtzi://' + fileSha.slice(0, 16) + '/' + start + '-' + (start + 3), '--quote', '홍길동', '--rules', rules)).status !== 'exact', true);
   const s1 = run('search', docs, '이름이', '--rules', rules);
   noSecret(s1, 'search');
@@ -169,6 +176,11 @@ try {
     const hit = (await tool('urtzi_query', { path: '계약.txt', find: '주민번호는' })).structuredContent.hits[0];
     const wide = hit.address.replace(/\/\d+-\d+~.*$/, '') + '/' + hit.start + '-' + (hit.start + 20);
     const at = (await tool('urtzi_resolve', { path: '계약.txt', address: wide })).structuredContent;
+    const addr = (await tool('urtzi_address', { path: '계약.txt', start: hit.start, end: hit.start + 20 })).structuredContent;
+    assert(addr.text.includes('█') && addr.link.startsWith('계약.txt#urtzi://'), 'urtzi_address gives the hidden text as █');
+    assert.equal((await tool('urtzi_resolve', { path: '계약.txt', address: addr.address })).structuredContent.status, 'exact');
+    assert.equal((await tool('urtzi_address', { path: '계약.txt', find: '900101-1234567' })).isError, true, 'urtzi_address find cannot test a guess');
+    assert.equal((await tool('urtzi_address', { path: '계약.txt', find: '주민번호는' })).isError, false);
     const p = await tool('urtzi_memory_propose', { text: '상대방 번호가 적혀 있다', evidence: [{ path: '계약.txt', address: at.address }] });
     assert.equal(p.isError, false, p.content[0].text);
     assert((await tool('urtzi_memory_search', { query: '상대방' })).structuredContent.notes[0].evidence[0].quote.includes('█'));

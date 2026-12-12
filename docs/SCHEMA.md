@@ -23,7 +23,8 @@ Urtzi의 명령줄, MCP, 엔진이 내놓는 JSON에는 모두 `schema` 이름�
 | `urtzi.layout/1` | `render`, MCP `urtzi_render` | `schema` `engine` `source.{name,type,bytes,sha256}` `provenance.{origin,trust}` `viewport.width` `measure.{kind,exact}` `solve.converged` `height` `text` `lines[].{x,y,w,h,start,end,text}` `overflow[].kind` `warnings` |
 | `urtzi.layout/1#query` | `query` | 위의 `source` `viewport` `measure`, 그리고 물은 것에 따라 `at`·`line`, `find`·`hits[].{start,end,rects,address}`, `region`·`lines`·`text`, `overflow`, `inspect` |
 | `urtzi.outline/1` | `outline` | `items[].{kind,start,end,address}` `items[].level`(제목) `links[].{href,start,end,address}` `counts` |
-| `urtzi.resolve/1` | `resolve` | `status` `start` `end` `text` `address` `sameDocument` |
+| `urtzi.resolve/1` | `resolve`, `open` | `status` `start` `end` `text` `address` `sameDocument` |
+| `urtzi.address/1` | `address`, MCP `urtzi_address` | `start` `end` `text` `address` `link` |
 | `urtzi.report/1` | `report` | `sentences[]` `dates[]` `figures[]`의 `{text,start,end,address}` |
 | `urtzi.evidence/1` | `evidence` | `counts`, `sentences[]`의 `{start,end,text,status,score,reasons,sources[{start,end,text,score,how,address}],cited,numbers,quotes}` |
 | `urtzi.board/1` | `board` | `items[].{id,x,y,w,h}` `width` `height` |
@@ -31,9 +32,9 @@ Urtzi의 명령줄, MCP, 엔진이 내놓는 JSON에는 모두 `schema` 이름�
 | `urtzi.check/1` | `check` | `ok` `checked` `changed` `results[].{file,width,status}`, 바뀐 항목의 `diff.{firstLine,from,kind,lines}` `overflowAdded` |
 | `urtzi.map/1` | 앱의 문서 지도 | 실험 기능이라 약속하지 않습니다 |
 
-모든 `start`·`end`는 그 결과의 `text`(원문 순서의 글)에서의 **UTF-16 위치**입니다. `address`(`urtzi://<문서 해시 16자>/<start>-<end>~<글 해시 8자>`)는 형식을 바꾸지 않습니다. 문서가 바뀌어도 `resolve`로 찾아갈 수 있게 만든 주소라서입니다.
+모든 `start`·`end`는 그 결과의 `text`(원문 순서의 글)에서의 **UTF-16 위치**입니다. `address`(`urtzi://<문서 해시 16자>/<start>-<end>~<글 해시 8자>`)는 형식을 바꾸지 않습니다. 문서가 바뀌어도 `resolve`로 찾아갈 수 있게 만든 주소라서입니다. 형식 설명은 [ADDRESS.md](ADDRESS.md)에 있습니다.
 
-JSON Schema 파일은 `schema/` 폴더에 있습니다(`urtzi.layout-1`, `urtzi.outline-1`, `urtzi.resolve-1`). TypeScript 선언은 `types/`에 있습니다.
+JSON Schema 파일은 `schema/` 폴더에 있습니다(`urtzi.layout-1`, `urtzi.outline-1`, `urtzi.resolve-1`, `urtzi.address-1`). TypeScript 선언은 `types/`에 있습니다.
 
 ## 1.0에서 바뀔 것
 

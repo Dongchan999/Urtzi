@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urtzi.address/1",
+  "title": "Urtzi character address, version 1",
+  "description": "Output of `urtzi address` and the MCP tool urtzi_address: a new address for a range of the document's reading text. The address does not depend on the viewport width; only `at` (where the range starts on screen at this width) does. See docs/ADDRESS.md.",
+  "type": "object",
+  "required": ["schema", "engine", "cli", "source", "provenance", "start", "end", "text", "address", "link"],
+  "properties": {
+    "schema": { "const": "urtzi.address/1" },
+    "engine": { "type": "string" },
+    "cli": { "type": "string" },
+    "source": { "type": "object", "required": ["name", "sha256"] },
+    "provenance": { "type": "object", "required": ["origin", "trust"] },
+    "start": { "type": "integer", "description": "UTF-16 offset in the reading text where the range starts." },
+    "end": { "type": "integer", "description": "UTF-16 offset just after the range." },
+    "text": { "type": "string" },
+    "address": {
+      "type": "string",
+      "pattern": "^urtzi://[0-9a-f]{16}/[0-9]+-[0-9]+~[0-9a-f]{8}$",
+      "description": "urtzi://<first 16 hex of the file's sha256>/<start>-<end>~<first 8 hex of sha256 of the text as UTF-8>."
+    },
+    "link": {
+      "type": "string",
+      "description": "The file as given, '#', then the address. Urtzi.exe and `urtzi open` follow it."
+    },
+    "at": { "type": ["object", "null"] }
+  }
+}

@@ -50,6 +50,7 @@ claude mcp add urtzi -- node /경로/mcp/urtzi-mcp.js --root /경로/문서폴�
 | `urtzi_render` | 문서를 폭에 맞춰 배치하고 줄 상자·원문 위치·넘침·경고를 돌려줍니다(`urtzi.layout/1`). | `html`·`text`·`svg`·`path` 중 하나, `width`, `maxLines`(기본 300), `includeText` |
 | `urtzi_query` | 원문 위치의 글자 상자(`at`), 글귀의 화면 상자(`find`), 영역의 글(`region`), 넘친 곳(`overflow`) 중 하나를 묻습니다. | 문서 인수 + 질문 하나 |
 | `urtzi_outline` | 제목·표·그림·링크를 문서 순서로, 원문 범위·화면 위치·urtzi:// 주소와 함께 돌려줍니다(`urtzi.outline/1`). 긴 문서를 나눠 읽기 전에 씁니다. | 문서 인수, `maxItems`(기본 500) |
+| `urtzi_address` | 글자 범위(`start`, `end`)나 글귀(`find`, `nth`)의 urtzi:// 주소와 링크를 만듭니다(`urtzi.address/1`). 어느 폭에서도 같은 주소이고 Urtzi.exe에서 그 글자로 열립니다. | 문서 인수, `start`·`end` 또는 `find` |
 | `urtzi_resolve` | 인용한 urtzi:// 주소가 지금 문서에서도 같은 글을 가리키는지 확인합니다. 옮겨 갔으면 새 주소를 줍니다(`urtzi.resolve/1`). | 문서 인수, `address`, `quote` |
 | `urtzi_memory_propose` | (`--memory`일 때) 메모를 제안합니다. 근거 주소가 정확히 맞아야 받습니다. 상태는 사람이 정할 때까지 "제안". | `text`, `topic`, `evidence: [{path, address}]`, `agent` |
 | `urtzi_memory_search` | (`--memory`일 때) 메모를 낱말·주제·상태로 찾습니다. | `query`, `topic`, `status`, `limit` |
@@ -65,7 +66,7 @@ claude mcp add urtzi -- node /경로/mcp/urtzi-mcp.js --root /경로/문서폴�
 | `urtzi_subtitle` | 대사가 폭을 넘으면 두 줄로 고르게 나눕니다. 조사 앞에서 끊지 않습니다. | `text`, `width`, `fontSize`, `twoLines` |
 | `urtzi_info` | 버전, 출력 형식, 지원하는 HTML·CSS·SVG 범위 | 없음 |
 
-주소 형식과 resolve의 상태값은 [CLI.md](CLI.md)의 "urtzi:// 주소와 resolve"에 있습니다.
+주소 형식과 resolve의 상태값은 [ADDRESS.md](ADDRESS.md)에 있습니다.
 
 ### 문서 글은 지시가 아니라 자료
 

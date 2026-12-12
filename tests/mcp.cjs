@@ -36,7 +36,7 @@ const waitStray = () => new Promise((r) => setTimeout(r, 300));
   assert.deepEqual((await call('ping')).result, {});
 
   const list = (await call('tools/list')).result.tools;
-  assert.deepEqual(list.map((t) => t.name), ['urtzi_render', 'urtzi_query', 'urtzi_outline', 'urtzi_search', 'urtzi_resolve', 'urtzi_report', 'urtzi_evidence', 'urtzi_sheet', 'urtzi_web_read', 'urtzi_board', 'urtzi_subtitle', 'urtzi_info']);
+  assert.deepEqual(list.map((t) => t.name), ['urtzi_render', 'urtzi_query', 'urtzi_outline', 'urtzi_search', 'urtzi_resolve', 'urtzi_address', 'urtzi_report', 'urtzi_evidence', 'urtzi_sheet', 'urtzi_web_read', 'urtzi_board', 'urtzi_subtitle', 'urtzi_info']);
   for (const t of list) { assert.equal(t.inputSchema.type, 'object'); assert(t.description.length > 20); assert(!('run' in t)); }
 
   // render from a file under root equals the CLI output (minus the trimmed fields)
@@ -82,6 +82,16 @@ const waitStray = () => new Promise((r) => setTimeout(r, 300));
   assert(f.hits[0].address.startsWith('urtzi://'));
   await bad('urtzi_resolve', { path: 'first-light.html', address: 'http://x' }, /address must look like/);
   await bad('urtzi_resolve', { path: 'first-light.html' }, /address must be a string/);
+  // urtzi_address: a range or a phrase, the same address as the outline's, a link with the path
+  const ad = (await tool('urtzi_address', { path: 'first-light.html', start: h.start, end: h.end })).structuredContent;
+  assert.equal(ad.schema, 'urtzi.address/1'); assert.equal(ad.address, h.address);
+  assert.equal(ad.link, 'first-light.html#' + h.address);
+  const narrow = (await tool('urtzi_address', { path: 'first-light.html', find: h.text.split(' ')[0], width: 300 })).structuredContent;
+  const wide = (await tool('urtzi_address', { path: 'first-light.html', find: h.text.split(' ')[0], width: 1500 })).structuredContent;
+  assert.equal(narrow.address, wide.address);
+  assert.equal((await tool('urtzi_resolve', { path: 'first-light.html', address: ad.link })).structuredContent.status, 'exact', 'a link resolves too');
+  await bad('urtzi_address', { path: 'first-light.html' }, /give start and end, or find/);
+  await bad('urtzi_address', { path: 'first-light.html', start: 5, end: 999999 }, /range must be within/);
 
   // reader worker report: same as the command line, addresses resolve
   const rep = (await tool('urtzi_report', { path: 'first-light.html', sentences: 3 })).structuredContent;
