@@ -6,6 +6,8 @@
 //   node cli/urtzi.js query  <file> [--width 760] (--at N | --find TEXT | --region x,y,w,h | --overflow | --inspect x,y)
 //   node cli/urtzi.js outline <file> [--width 760]
 //   node cli/urtzi.js resolve <file> <urtzi://address> [--quote TEXT]
+//   node cli/urtzi.js address <file> (--range START-END | --find TEXT [--nth N])   (docs/ADDRESS.md)
+//   node cli/urtzi.js open <file>#<urtzi://address> [--quote TEXT]   resolve, with the file taken from the link
 //   node cli/urtzi.js board  <cards.json> [--width 900] [--explain]
 //   node cli/urtzi.js memory <folder> list|propose|accept|reject|edit|forget|check|board ...
 //   node cli/urtzi.js rules <rules.json> init|show|grade|ungrade|grant|revoke|check ...   (docs/RULES.md)
@@ -31,6 +33,7 @@ const BOARD_SCHEMA = 'urtzi.board/1';
 const CLI_VERSION = '0.9.4';
 const OUTLINE_SCHEMA = 'urtzi.outline/1';
 const RESOLVE_SCHEMA = 'urtzi.resolve/1';
+const ADDRESS_SCHEMA = 'urtzi.address/1';
 const MAX_SOLVE_ROUNDS = 400;
 
 // ---------------------------------------------------------------- measure
@@ -300,18 +303,14 @@ function provenanceNote(out) {
 // start/end are UTF-16 offsets into the engine's source-order text. The document
 // hash says which bytes were read; the text check says what the range held, so an
 // address still proves its quote after the file is edited and the range moves.
-const RELOCATE_BUDGET = 20000000;   // characters hashed while searching without a quote
-const ADDRESS = /^urtzi:\/\/([0-9a-f]{16})\/(\d+)-(\d+)(?:~([0-9a-f]{8}))?$/;
-function sha256(text) { return crypto.createHash('sha256').update(text, 'utf8').digest('hex'); }
-function addressOf(sourceHash, plain, start, end) {
-  return 'urtzi://' + sourceHash.slice(0, 16) + '/' + start + '-' + end + '~' + sha256(plain.slice(start, end)).slice(0, 8);
-}
+// The format and its statuses live in engine/text-address.js (docs/ADDRESS.md), shared
+// with Urtzi.exe.
+const A = require(path.join(ROOT, 'engine', 'text-address.js'));
+function addressOf(sourceHash, plain, start, end) { return A.make(sourceHash, plain, start, end); }
 function parseAddress(text) {
-  const m = ADDRESS.exec(String(text).trim());
-  if (!m) throw usage('address must look like urtzi://<16 hex>/<start>-<end>~<8 hex>');
-  const start = Number(m[2]), end = Number(m[3]);
-  if (!(Number.isSafeInteger(start) && Number.isSafeInteger(end) && start <= end)) throw usage('address range must be start <= end');
-  return { doc: m[1], start, end, check: m[4] || null };
+  const a = A.parse(text);
+  if (!a) throw usage(A.problem(text));
+  return a;
 }
 // status: exact (same document bytes, same text), same-text (document changed,
 // the range still holds the same text), relocated (found the text at one other
@@ -320,33 +319,39 @@ function parseAddress(text) {
 // out-of-range, or mismatch (same bytes but different text: another engine version).
 function resolve(r, address, quote) {
   const a = parseAddress(address), plain = r.plain, out = r.out;
-  const sameDoc = out.source.sha256.slice(0, 16) === a.doc;
   const base = { schema: RESOLVE_SCHEMA, engine: E.version, cli: CLI_VERSION, requested: String(address).trim(),
-    source: out.source, provenance: out.provenance, sameDocument: sameDoc };
-  const checkOf = (s, e) => sha256(plain.slice(s, e)).slice(0, 8);
-  const hit = (s, e, status) => {
-    const line = r.lines.find((l) => s >= l.start && s < l.end) || null;
-    return Object.assign(base, { status, start: s, end: e, text: plain.slice(s, e),
-      address: addressOf(out.source.sha256, plain, s, e),
-      at: line ? { x: line.x, y: line.y, w: line.w, h: line.h } : null });
-  };
-  const inRange = a.end <= plain.length;
-  const fits = inRange && (a.check == null || checkOf(a.start, a.end) === a.check);
-  if (sameDoc) return fits ? hit(a.start, a.end, 'exact') : Object.assign(base, { status: inRange ? 'mismatch' : 'out-of-range' });
-  if (fits && a.check) return hit(a.start, a.end, 'same-text');
-  if (fits && !quote) return hit(a.start, a.end, 'unverified');   // no check to compare against
-  // Relocate by the caller's quote, or else by sliding the old length over the
-  // text and comparing checks (bounded so a huge document cannot stall a call).
-  const found = [], len = quote ? quote.length : a.end - a.start;
-  if (quote) {
-    for (let i = plain.indexOf(quote); i >= 0 && found.length < 20; i = plain.indexOf(quote, i + 1)) found.push(i);
-  } else if (a.check && len > 0 && (plain.length - len + 1) * len <= RELOCATE_BUDGET) {
-    for (let i = 0; i + len <= plain.length && found.length < 20; i++) if (checkOf(i, i + len) === a.check) found.push(i);
+    source: out.source, provenance: out.provenance };
+  const res = Object.assign(base, A.resolve(plain, out.source.sha256, a, { quote }));
+  if (A.found(res.status)) {
+    const line = r.lines.find((l) => res.start >= l.start && res.start < l.end) || null;
+    res.at = line ? { x: line.x, y: line.y, w: line.w, h: line.h } : null;
   }
-  if (found.length === 1) return hit(found[0], found[0] + len, 'relocated');
-  if (found.length > 1) return Object.assign(base, { status: 'ambiguous',
-    candidates: found.map((i) => ({ start: i, end: i + len, address: addressOf(out.source.sha256, plain, i, i + len) })) });
-  return Object.assign(base, { status: inRange ? 'changed' : 'out-of-range' });
+  return res;
+}
+// A new address for a range, or for the nth place a phrase appears: what a person copies
+// in Urtzi.exe (Ctrl+Shift+C) or an agent cites. link puts the file in front of it
+// (opts.linkFile: the path as given, else the file's name).
+function address(r, opts) {
+  const plain = r.plain, out = r.out;
+  let start, end;
+  if (opts.find != null) {
+    if (!opts.find) throw usage('--find needs text');
+    const nth = opts.nth == null ? 1 : opts.nth;
+    if (!(Number.isSafeInteger(nth) && nth >= 1)) throw usage('--nth must be 1 or more');
+    let i = -1;
+    for (let k = 0; k < nth; k++) { i = plain.indexOf(opts.find, i + 1); if (i < 0) break; }
+    if (i < 0) throw usage('the text was not found' + (nth > 1 ? ' ' + nth + ' times' : ''));
+    start = i; end = i + opts.find.length;
+  } else if (opts.range) {
+    [start, end] = opts.range;
+  } else throw usage('address needs --range START-END or --find TEXT');
+  if (!(Number.isSafeInteger(start) && Number.isSafeInteger(end) && start >= 0 && start <= end && end <= plain.length))
+    throw usage('range must be within 0..' + plain.length + ' with start <= end');
+  const addr = addressOf(out.source.sha256, plain, start, end);
+  const line = r.lines.find((l) => start >= l.start && start < l.end) || null;
+  return { schema: ADDRESS_SCHEMA, engine: E.version, cli: CLI_VERSION, source: out.source, provenance: out.provenance,
+    start, end, text: plain.slice(start, end), address: addr, link: A.link(opts.linkFile || out.source.name, addr),
+    at: line ? { x: line.x, y: line.y, w: line.w, h: line.h } : null };
 }
 
 // ---------------------------------------------------------------- outline
@@ -512,6 +517,11 @@ function parse(argv) {
     else if (a === '--overflow') o.overflow = true;
     else if (a === '--explain') o.explain = true;
     else if (a === '--quote') o.quote = v();
+    else if (a === '--range') {
+      const m = /^(\d+)-(\d+)$/.exec(v());
+      if (!m) throw usage('--range is START-END (UTF-16 offsets)');
+      o.range = [Number(m[1]), Number(m[2])];
+    } else if (a === '--nth') o.nth = Number(v());
     else if (a.startsWith('--')) throw usage('unknown option ' + a);
     else if (!o.file) o.file = a;
     else if (o.cmd === 'resolve' && !o.address) o.address = a;
@@ -699,9 +709,18 @@ function main(argv) {
   if (argv[0] === 'rules') return rulesMain(argv);
   if (argv[0] === 'snapshot' || argv[0] === 'check') return require('./snapshot.js').main(argv);
   if (argv[0] === '--version') return { text: 'urtzi-cli ' + CLI_VERSION + ' engine ' + E.version };
-  if (!['render', 'query', 'board', 'outline', 'resolve', 'report'].includes(argv[0])) throw usage('command must be render, query, outline, report, resolve, board, snapshot, check, memory, rules, plan or search');
+  if (!['render', 'query', 'board', 'outline', 'resolve', 'report', 'address', 'open'].includes(argv[0])) throw usage('command must be render, query, outline, report, resolve, address, open, board, snapshot, check, memory, rules, plan or search');
   const o = parse(argv);
   if (!o.file) throw usage('missing input file');
+  if (o.cmd === 'open') {
+    // open <file>#urtzi://…: a link names its file, so it is resolve in one argument.
+    const l = A.parse(o.file);
+    if (!l) throw usage(A.problem(o.file));
+    if (!l.file) throw usage('open needs a link <file>#urtzi://…; for a bare address use resolve <file> <address>');
+    let file = l.file;
+    if (/^file:\/\//i.test(file)) file = require('url').fileURLToPath(file);
+    o.cmd = 'resolve'; o.file = file; o.address = l.address;
+  }
   if (o.cmd === 'resolve' && !o.address) throw usage('resolve needs an urtzi:// address after the file');
   const finish = (src) => {
     if (o.cmd === 'board') return { json: board(o.file, o), pretty: o.pretty };
@@ -715,6 +734,7 @@ function main(argv) {
         source: r.out.source, measure: r.out.measure }, pretty: o.pretty };
     }
     const out = o.cmd === 'render' ? r.out : o.cmd === 'outline' ? outline(r) : o.cmd === 'resolve' ? resolve(r, o.address, o.quote) :
+      o.cmd === 'address' ? address(r, Object.assign({ linkFile: o.file }, o)) :
       o.cmd === 'report' ? report(r, o) : query(r, o);
     return { json: out, pretty: o.pretty };
   };
@@ -744,7 +764,7 @@ function report(r, o) {
 }
 
 // Exported before main runs, so cli/memory.js can require this module back.
-module.exports = { main, render, query, outline, resolve, report, REPORT_SCHEMA, provenanceOf, readWorkbook, addressOf, parseAddress, provenanceNote, boardFrom, readSource, sourceFromText, typeOf, approxMeasure, usage, SCHEMA, BOARD_SCHEMA, OUTLINE_SCHEMA, RESOLVE_SCHEMA, CLI_VERSION };
+module.exports = { main, render, query, outline, resolve, address, report, ADDRESS_SCHEMA, REPORT_SCHEMA, provenanceOf, readWorkbook, addressOf, parseAddress, provenanceNote, boardFrom, readSource, sourceFromText, typeOf, approxMeasure, usage, SCHEMA, BOARD_SCHEMA, OUTLINE_SCHEMA, RESOLVE_SCHEMA, CLI_VERSION };
 
 if (require.main === module) {
   try {
@@ -755,7 +775,7 @@ if (require.main === module) {
   } catch (e) { fail(e); }
   function fail(e) {
     process.stderr.write('urtzi: ' + e.message + '\n');
-    if (e.usage) process.stderr.write('usage: node cli/urtzi.js render|query|outline|report|resolve|board <file or http(s) address> [options], snapshot <files>, check [snapshot]  (see docs/CLI.md)\n');
+    if (e.usage) process.stderr.write('usage: node cli/urtzi.js render|query|outline|report|resolve|address|board <file or http(s) address> [options], snapshot <files>, check [snapshot]  (see docs/CLI.md)\n');
     process.exit(e.usage ? 2 : e.web ? 4 : 3);
   }
 }

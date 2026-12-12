@@ -43,6 +43,10 @@
     },
     "./font-metrics": "./engine/font-metrics.js",
     "./chart": "./engine/urtzi-chart.js",
+    "./address": {
+      "types": "./types/address.d.ts",
+      "default": "./engine/text-address.js"
+    },
     "./package.json": "./package.json"
   },
   "bin": {
@@ -63,6 +67,7 @@
     "engine/memory-board.js",
     "engine/urtzi-edit.js",
     "engine/web-page.js",
+    "engine/text-address.js",
     "cli/",
     "schema/",
     "types/",

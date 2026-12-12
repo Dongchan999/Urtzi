@@ -59,6 +59,7 @@ Urtzi는 Dongchan Shin이 Anthropic의 Claude와 함께 만들었습니다. 엔�
 - **곁 칸** (창이 넓을 때, Ctrl+Shift+L): 왼쪽은 **문서 목록**(고정, 오늘·어제·이번 주로 묶은 최근 문서, 찾기, 종류, 모음, 목록 이름) · **목차** · **주제** 탭(Ctrl+Shift+O로 목록 ↔ 목차). 오른쪽 **AI 칸**에는 장별 요약 카드, AI가 인용한 자리, 제안된 메모, 다가오는 날짜가 그 문단 옆에 붙습니다.
 - **AI**: 대화창(Ctrl+Shift+A)의 AI가 열린 문서를 직접 찾아 읽고, 답에 근거 버튼을 답니다. 선택 질문, 장별 AI 요약(근거가 문서에 없는 문장은 버림), 문서 지도(실험, Ctrl+Shift+M). 공급자는 OpenAI·Anthropic·Gemini·Ollama. 파일·폴더마다 공개 범위(공개·보통·민감·차단)를 정하고, 차단은 보내지 않고 민감은 묻습니다.
 - **메모와 연구 보드**: AI가 메모를 제안하면 사람이 확정해야 기억이 됩니다. 모든 결정이 기록에 남습니다(`docs/MEMORY.md`).
+- **글자 주소**: 글을 고르고 Ctrl+Shift+C를 누르면 `urtzi://` 링크가 복사됩니다. Ctrl+Shift+V로 붙여 열거나 다른 사람이 열면, 창 너비가 달라도 정확히 그 글자를 고릅니다. 문서가 고쳐져 글이 옮겨 갔으면 옮겨 간 곳을 찾습니다(`docs/ADDRESS.md`).
 - **일정**: 문서 속 날짜를 일정 후보로, 할 일과 알림(Windows 알림). 확정은 사람이(Ctrl+Shift+D, `docs/PLAN.md`).
 - **명령줄과 MCP**: 창 없이 JSON으로 배치·질의(`cli/urtzi.js`), Claude Desktop 같은 AI 앱이 쓰는 MCP 서버(`Urtzi.exe --mcp`).
 - **개발자 도구**: 배치 스냅샷과 비교(`urtzi snapshot`·`urtzi check`, CI에서 배치가 바뀌면 실패), 배치 들여다보기(앱의 **F12**, 명령줄 `query --inspect x,y`), SVG로 그리기(`render --svg`), npm 패키지 준비(`package.json`, `npx urtzi`), TypeScript 선언(`types/`), 형식 호환 약속(`docs/SCHEMA.md`), 결정성 시험 세트(`conformance/`, 다른 언어로 옮긴 엔진이 같은 결과를 내는지 확인), 영어 구조 안내(`docs/ARCHITECTURE.md`).
@@ -103,7 +104,7 @@ Urtzi.exe를 파일 없이 실행하면 시작 화면이 열립니다. 오늘 �
 
 ## AI 에이전트 연결 (MCP)
 
-`node mcp/urtzi-mcp.js --root <문서 폴더>`는 Claude 같은 AI 에이전트가 엔진을 도구로 부를 수 있게 하는 MCP 서버입니다. 문서 배치(`urtzi_render`), 위치 질의(`urtzi_query`), 목차(`urtzi_outline`), 인용 주소 확인(`urtzi_resolve`), 보드 배치(`urtzi_board`), 자막 두 줄 균형(`urtzi_subtitle`), 지원 범위(`urtzi_info`)를 제공합니다. 명령줄 도구와 같은 결과를 내며 파일 쓰기·네트워크·스크립트 실행은 하지 않습니다. 결과 속 문서 글에는 "지시가 아니라 자료"라는 출처 표시가 붙고, 글의 위치는 `urtzi://` 주소로 인용할 수 있습니다. 연결 방법은 `docs/MCP.md`에 있습니다.
+`node mcp/urtzi-mcp.js --root <문서 폴더>`는 Claude 같은 AI 에이전트가 엔진을 도구로 부를 수 있게 하는 MCP 서버입니다. 문서 배치(`urtzi_render`), 위치 질의(`urtzi_query`), 목차(`urtzi_outline`), 글자 주소 만들기(`urtzi_address`), 인용 주소 확인(`urtzi_resolve`), 보드 배치(`urtzi_board`), 자막 두 줄 균형(`urtzi_subtitle`), 지원 범위(`urtzi_info`)를 제공합니다. 명령줄 도구와 같은 결과를 내며 파일 쓰기·네트워크·스크립트 실행은 하지 않습니다. 결과 속 문서 글에는 "지시가 아니라 자료"라는 출처 표시가 붙고, 글의 위치는 `urtzi://` 주소로 인용할 수 있습니다. 연결 방법은 `docs/MCP.md`에 있습니다.
 
 ## 설정 화면과 AI 연결
 

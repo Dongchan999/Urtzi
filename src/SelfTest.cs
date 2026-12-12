@@ -67,6 +67,7 @@ namespace Urtzi {
                 finally { tableView.Stop(); }
                 SizeView(view,800,420); view.Open(html);
                 Require(expected==engine.Plain,"문서 순서와 엔티티");
+                VerifyAddress(engine,json);
                 Frame a=engine.Layout(800),b=engine.Layout(320),c=engine.Layout(800);
                 Require(b.height>a.height,"좁은 폭의 줄바꿈 "+a.height+" / "+b.height+" : "+json.Serialize(a.commands.Take(5)));
                 Require(json.Serialize(a)==json.Serialize(c),"800-320-800 좌표 왕복");
@@ -1261,6 +1262,22 @@ namespace Urtzi {
                     Require(window.TextView.Selected=="첫 줄\n둘째 줄과 셋째","읽기 화면이 저장한 글을 보여 줌");
                 } finally {window.Close();}
             } finally {File.Delete(file);}
+        }
+        // Character addresses (engine/text-address.js) on Windows' JavaScript with .NET's SHA-256:
+        // the same address as Node (tests/address.cjs), found again after the text moves.
+        static void VerifyAddress(Engine engine,JavaScriptSerializer json) {
+            string plain=engine.Plain, doc=new string('a',64);
+            int at=plain.IndexOf("한국어");
+            Func<string,object,System.Collections.Generic.Dictionary<string,object>> call=(name,args)=>json.Deserialize<System.Collections.Generic.Dictionary<string,object>>(engine.Address(name,json.Serialize(args)));
+            string check;
+            using(var sha=System.Security.Cryptography.SHA256.Create()) check=BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes("한국어"))).Replace("-","").Substring(0,8).ToLowerInvariant();
+            string address=(string)call("make",new System.Collections.Generic.Dictionary<string,object>{{"doc",doc},{"plain",plain},{"start",at},{"end",at+3}})["address"];
+            Require(address=="urtzi://aaaaaaaaaaaaaaaa/"+at+"-"+(at+3)+"~"+check,"글자 주소 만들기 "+address);
+            Require((string)call("resolve",new System.Collections.Generic.Dictionary<string,object>{{"doc",doc},{"plain",plain},{"address","C:\\x.html#"+address}})["status"]=="exact","글자 주소 그대로");
+            var moved=call("resolve",new System.Collections.Generic.Dictionary<string,object>{{"doc",new string('b',64)},{"plain","앞에 넣은 줄\n"+plain},{"address",address}});
+            Require((string)moved["status"]=="relocated" && Convert.ToInt32(moved["start"])==at+8,"옮겨 간 글자 주소");
+            Require(call("parse",new System.Collections.Generic.Dictionary<string,object>{{"text","urtzi:open"}}).ContainsKey("problem"),"글자 주소가 아닌 것");
+            Require(Reader.LooksLikeAddress("a.html#urtzi://"+new string('a',16)+"/1-2") && !Reader.LooksLikeAddress("urtzi:open?path=x"),"글자 주소 링크 알아보기");
         }
         // Side panes: outline and topics on the left, the AI's column of cards on the right.
         static void VerifyPanes(string output) {
