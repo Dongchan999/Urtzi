@@ -28,10 +28,13 @@ namespace Urtzi {
             using(var output=Console.OpenStandardOutput()) output.Write(bytes,0,bytes.Length);
             return code;
         }
-        public static string Read(string path,CancellationToken cancel) {
+        // The PDF's text, one line break between pages.
+        public static string Read(string path,CancellationToken cancel) {return ReadPages(path,cancel).Text;}
+        // The text and where each page starts in it (PdfPages.cs).
+        public static PdfPages ReadPages(string path,CancellationToken cancel) {
             var info=new ProcessStartInfo(Assembly.GetExecutingAssembly().Location,
                 "--extract \""+Path.GetFullPath(path)+"\"");
-            return Run(info,30000,cancel,true);
+            return PdfPages.From(Run(info,30000,cancel,true));
         }
         internal static string Run(ProcessStartInfo info,int milliseconds,CancellationToken cancel,bool hosted=false) {
             cancel.ThrowIfCancellationRequested();

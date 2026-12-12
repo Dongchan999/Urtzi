@@ -86,6 +86,7 @@ namespace Urtzi {
                 updatingBar=true;bar.Maximum=max; bar.ViewportSize=view.ActualHeight; bar.LargeChange=Math.Max(1,view.ActualHeight-30);
                 bar.Value=y; bar.IsEnabled=max>0; updatingBar=false;
                 PanesScrolled(y,max);
+                if(!originalPage && textPages!=null) ShowPageNumber();
             };
             bar.ValueChanged+=delegate { if(updatingBar) return; if(editing) editor.SetScroll(bar.Value); else view.SetScroll(bar.Value); };
             view.Report=delegate(string msg) { status.Text=msg; };
@@ -176,6 +177,8 @@ namespace Urtzi {
         async void OpenPath(string path,bool? original,int? targetPage,bool searchAfter) {
             int request=++openRequest;
             string jump=pendingAnchor; pendingAnchor=null;   // a link's #id in this file (StartScreen.cs)
+            // 본문 보기 ↔ 원본 지면: the page to open at and the place on it (ReadingTools.cs SwitchSurface)
+            int fromPage=switchPage,fromPages=switchPages; double fromWithin=switchWithin; switchPage=-1;
             CancelExtraction();
             cancelPdf.Visibility=Visibility.Collapsed;
             try {
@@ -183,7 +186,7 @@ namespace Urtzi {
                 SaveReading();
                 var saved=key==historyKey ? position : history.Read(key);
                 var ext=Path.GetExtension(path).ToLowerInvariant();
-                string name=Path.GetFileName(path),content=null,encoding=null,kindNote=null;byte[] bytes=null; PdfSheet sheet=null;
+                string name=Path.GetFileName(path),content=null,encoding=null,kindNote=null;byte[] bytes=null; PdfSheet sheet=null; PdfPages pages=null;
                 // What the file really is, from its bytes (FileKind.cs, engine/file-kind.js): a renamed file is
                 // read as what it is, and files Urtzi cannot read are refused with a reason.
                 if(ext!=".jsonl") {
@@ -213,7 +216,7 @@ namespace Urtzi {
                                 var task=Task.Run(()=>PdfSheet.Read(path,targetPage ?? saved.page,cancel.Token));
                                 pdfTask=task;sheet=await task;
                             } else {
-                                var task=Task.Run(()=>PdfWorker.Read(path,cancel.Token));pdfTask=task;content=await task;
+                                var task=Task.Run(()=>PdfWorker.ReadPages(path,cancel.Token));pdfTask=task;pages=await task;content=pages.Text;
                             }
                         }
                         finally { if(extracting==cancel) {pdfTask=null;extracting=null;cancelPdf.Visibility=Visibility.Collapsed;} }
@@ -226,7 +229,7 @@ namespace Urtzi {
                 SetScale(saved.zoom);UpdateLayout();
                 if(sheet!=null) {
                     if(targetPage.HasValue && targetPage.Value!=saved.page) saved.paperX=saved.paperY=0;
-                    DisplayPage(sheet,saved); DocumentOpened(name);paperScroll.Focus();
+                    DisplayPage(sheet,saved,fromPage>=0 ? fromWithin : -1); DocumentOpened(name);paperScroll.Focus();
                     status.Text="원본 지면　·　Ctrl+휠 확대/축소　·　Ctrl+F 본문 검색";
                 } else {
                     if(sections!=null) {view.OpenWord(sections); DocumentOpened(name);}
@@ -239,6 +242,7 @@ namespace Urtzi {
                     }
                     else ShowDocument(content,name,ext==".pdf");
                     view.Restore(saved);
+                    if(pages!=null) OpenedPdfText(pages,saved,fromPage,fromPages,fromWithin);
                 }
                 currentPath=path;historyKey=key;position=saved;
                 onStart=false; onSettings=false; onPlan=false; shownResource=null; boardLog=ext==".jsonl" ? path : null; Recent.Add(path); UpdateEditButton();
