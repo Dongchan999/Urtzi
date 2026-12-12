@@ -787,12 +787,12 @@ namespace Urtzi {
             if(!String.Equals(file,panesFile,StringComparison.OrdinalIgnoreCase) || hash!=panesHash) return;
             engine.SetAiMask(HiddenSpansJson(seen.info));
             // a model on this PC reads far less at once than the companies' models
-            var req=(Dictionary<string,object>)PanesJson.DeserializeObject(engine.SummaryRequest(local ? LocalSummaryBudget : 60000));
+            var req=(Dictionary<string,object>)PanesJson.DeserializeObject(engine.SummaryRequest(local ? SummaryBudgetFor(provider,LoadSettings()) : 60000));
             int count=PaneInt(req,"sections");
             if(count<=0) { status.Text="요약할 장이 없습니다."; return; }
             bool onPc=local && StaysOnPc(provider);
             string message=(grade=="sensitive" && !onPc ? "민감 문서입니다.\n" : "")+
-                (onPc ? "이 문서의 장 "+count+"개를 이 PC의 Ollama ("+model+")로 요약할까요?" : "이 문서의 장 "+count+"개를 "+provider+" ("+model+")에 보내 장마다 요약을 만들까요?")+
+                (onPc ? "이 문서의 장 "+count+"개를 이 PC의 "+provider+" ("+model+")로 요약할까요?" : "이 문서의 장 "+count+"개를 "+provider+" ("+model+")에 보내 장마다 요약을 만들까요?")+
                 (Object.Equals(req["truncated"],true) ? "\n요청 길이에 맞춰 일부 내용만 보냅니다." : "")+
                 (local ? "\n사용료는 없지만 PC에 따라 몇 분 걸릴 수 있습니다. 기다리는 동안 \"요약 취소\"로 멈출 수 있습니다." : "\nAPI 사용료가 나올 수 있습니다.")+" 결과는 이 PC에 저장됩니다.";
             bool yes=Confirm!=null ? Confirm(message) :
@@ -804,7 +804,7 @@ namespace Urtzi {
             try {
                 string system=PaneText(req,"system"), input=PaneText(req,"input"), answer;
                 if(SummaryOverride!=null) answer=SummaryOverride(system,input);
-                else if(local) answer=await RunOllama(ChatClientOverride ?? LocalClient,LocalUrl(LoadSettings()),model,new List<ChatTurn>{new ChatTurn {role="user",text=input}},system,null,null,summaryCancel.Token,true);
+                else if(local) answer=await RunLocal(ChatClientOverride ?? LocalClient,provider,model,new List<ChatTurn>{new ChatTurn {role="user",text=input}},system,null,null,summaryCancel.Token,true);
                 else answer=await RunChat(ChatClientOverride ?? ApiClient,provider,model,key,new List<ChatTurn>{new ChatTurn {role="user",text=input}},system,null,null,summaryCancel.Token);
                 if(!String.Equals(file,panesFile,StringComparison.OrdinalIgnoreCase) || hash!=panesHash) { status.Text="문서가 바뀌어 요약을 쓰지 않았습니다."; return; }
                 engine.SetAiMask(HiddenSpansJson(seen.info));
