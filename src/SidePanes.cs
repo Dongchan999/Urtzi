@@ -779,6 +779,11 @@ namespace Urtzi {
                     try { key=ReadSecret(ProviderKey(provider)); } catch(Exception e) { status.Text="키를 읽지 못했습니다: "+e.Message; return; }
                 }
             }
+            // Ranges the person hid from AI go as marks; unchecked ranges: nothing is sent (HiddenRanges.cs).
+            var seen=await AiOpenDocument(file);
+            if(seen.refusal!=null) { status.Text=HiddenProblem(seen.info); return; }
+            if(!String.Equals(file,panesFile,StringComparison.OrdinalIgnoreCase) || hash!=panesHash) return;
+            engine.SetAiMask(HiddenSpansJson(seen.info));
             // a model on this PC reads far less at once than the companies' models
             var req=(Dictionary<string,object>)PanesJson.DeserializeObject(engine.SummaryRequest(local ? LocalSummaryBudget : 60000));
             int count=PaneInt(req,"sections");
@@ -800,6 +805,7 @@ namespace Urtzi {
                 else if(local) answer=await RunOllama(ChatClientOverride ?? LocalClient,LocalUrl(LoadSettings()),model,new List<ChatTurn>{new ChatTurn {role="user",text=input}},system,null,null,summaryCancel.Token,true);
                 else answer=await RunChat(ChatClientOverride ?? ApiClient,provider,model,key,new List<ChatTurn>{new ChatTurn {role="user",text=input}},system,null,null,summaryCancel.Token);
                 if(!String.Equals(file,panesFile,StringComparison.OrdinalIgnoreCase) || hash!=panesHash) { status.Text="문서가 바뀌어 요약을 쓰지 않았습니다."; return; }
+                engine.SetAiMask(HiddenSpansJson(seen.info));
                 var read=(Dictionary<string,object>)PanesJson.DeserializeObject(engine.ReadSummary(answer));
                 int made=PaneList(read,"sections").Length, dropped=PaneInt(read,"dropped");
                 if(made==0) { status.Text="AI 답에서 근거가 문서와 맞는 요약을 찾지 못했습니다"+(read.ContainsKey("error") ? " ("+PaneText(read,"error")+")" : "")+"."; return; }

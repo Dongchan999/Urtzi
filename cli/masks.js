@@ -12,8 +12,8 @@
 // Both grades are hidden from AI; the grade is the person's label (shown in the app).
 //
 // It fails closed:
-//   - a mask is found by its address: the same file, or the same text at the same offsets
-//     after an edit, or the same text moved (every place it is found is hidden). If it is not
+//   - a mask is found by its address: the same text at the same offsets, or the same text
+//     moved by an edit or read in another way (every place it is found is hidden). If it is not
 //     found, the whole document is refused until the person looks at the masks again.
 //   - every other place the hidden text appears in the same document is hidden too.
 //   - the document's fingerprint is replaced by a keyed one, so the file hash cannot be used
@@ -41,13 +41,13 @@ function locate(entries, sha, plain) {
     if (!a) return { ok: false, reason: 'a hidden range has no valid address' };
     const doc = a[1], start = Number(a[2]), end = Number(a[3]), check = a[4];
     if (end <= plain.length && start < end && checkOf(start, end) === check) { spans.push({ start, end, grade: m.grade }); continue; }
-    if (doc === String(sha).slice(0, 16)) return { ok: false, reason: 'a hidden range does not hold the text it was set on (the reading engine changed)' };
-    // The file changed and the range moved: hide every place that holds the same text.
+    // The file changed, or this reader places the text elsewhere (the app reads Word and PDF
+    // its own way): hide every place that holds the same text.
     const len = end - start;
     let found = 0;
     if (len > 0 && (plain.length - len + 1) * len <= RELOCATE_BUDGET)
       for (let i = 0; i + len <= plain.length; i++) if (checkOf(i, i + len) === check) { spans.push({ start: i, end: i + len, grade: m.grade }); found++; }
-    if (!found) return { ok: false, reason: 'the document changed and a hidden range could not be found again' };
+    if (!found) return { ok: false, reason: doc === String(sha).slice(0, 16) ? 'a hidden range could not be found in the text read from this file' : 'the document changed and a hidden range could not be found again' };
   }
   return { ok: true, spans };
 }

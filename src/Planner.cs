@@ -276,6 +276,7 @@ namespace Urtzi {
                 if(start<0 || end<=start || end>text.Length || end-start>MaxQuoteChars) return ToolJson(new Dictionary<string,object>{{"error","evidence range must be inside the document and at most 2000 characters"}});
                 string refusal=await MayReadOpen();
                 if(refusal!=null) return ToolJson(new Dictionary<string,object>{{"error",refusal}});
+                text=aiOpenText;
                 quote=text.Substring(start,end-start);
                 evidence=new object[]{new Dictionary<string,object>{{"file",file},{"name",Path.GetFileName(file)},{"start",start},{"end",end},{"quote",quote}}};
             }

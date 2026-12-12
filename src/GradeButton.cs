@@ -38,6 +38,12 @@ namespace Urtzi {
                 menu.Items.Add(head);
             }
             menu.Items.Add(new Separator());
+            // 글자 단위: hide only parts of this file (HiddenRanges.cs); rebuilt when the menu opens.
+            var hidden=new MenuItem {Header="일부만 가리기"};
+            menu.Items.Add(hidden);
+            hidden.Items.Add(new MenuItem {Header="…",IsEnabled=false});
+            menu.Opened+=delegate { FillHiddenMenu(hidden); };
+            menu.Items.Add(new Separator());
             var show=new MenuItem {Header="설정에서 모두 보기"};
             show.Click+=delegate { GoSettings(); };
             menu.Items.Add(show);
@@ -81,7 +87,8 @@ namespace Urtzi {
             string grade=await Task.Run(()=>GradeFor(file,out problem));
             if(request!=gradeRequest) return;
             gradeButton.Content="AI: "+(grade==null ? "확인 불가" : GradeNames[grade]);
-            gradeButton.ToolTip=grade==null ? problem : "AI가 이 문서를 어떻게 다룰지 · 눌러서 바꾸기";
+            gradeButton.ToolTip=grade==null ? problem : "AI가 이 문서를 어떻게 다룰지 · 눌러서 바꾸기 · 선택한 글만 가릴 수도 있음";
+            RefreshHidden(true);
         }
 
         internal void SetGrade(string grade,bool folder) {

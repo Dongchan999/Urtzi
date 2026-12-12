@@ -152,6 +152,11 @@ namespace Urtzi {
                 status.Text="파일의 본문 보기에서 질문할 글을 드래그해 선택하세요."; return;
             }
             int start=view.SelectionStart;
+            // Ranges the person hid from AI go as marks; the dialog shows what is sent (HiddenRanges.cs).
+            var seen=AiOpenDocumentNow(file);
+            if(seen.refusal!=null) { status.Text=HiddenProblem(seen.info); return; }
+            string original=quote;
+            quote=HideText(quote,seen.info,start);
             var dialog=new Window {Title="선택한 글에 질문",Owner=this,Width=580,Height=650,WindowStartupLocation=WindowStartupLocation.CenterOwner};
             var panel=new StackPanel {Margin=new Thickness(12)};
             dialog.Content=new ScrollViewer {Content=panel,VerticalScrollBarVisibility=ScrollBarVisibility.Auto};
@@ -165,7 +170,7 @@ namespace Urtzi {
             var source=new Button {Content="근거 문단으로 돌아가기",IsEnabled=false};
             foreach(var control in new UIElement[]{new TextBlock {Text="공급자"},provider,new TextBlock {Text="모델 ID"},model,
                 new TextBlock {Text="전송할 발췌문"},AiText(quote,110,true),new TextBlock {Text="질문"},prompt,send,msg,answer,source}) panel.Children.Add(control);
-            source.Click+=delegate {dialog.Close(); view.ShowRange(start,start+quote.Length,quote); view.Focus();};
+            source.Click+=delegate {dialog.Close(); view.ShowRange(start,start+original.Length,original); view.Focus();};
             using(var cancel=new CancellationTokenSource()) {
                 dialog.Closed+=delegate {cancel.Cancel();};
                 send.Click+=async delegate {
