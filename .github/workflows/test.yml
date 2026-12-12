@@ -1,0 +1,58 @@
+# Runs on every push and pull request.
+# - node: `npm test` on Linux, Windows and macOS with Node 18 and 22 (the CLI and MCP promise the same results everywhere).
+# - windows-app: builds Urtzi.exe with build.ps1 (the .NET Framework compiler that ships with Windows),
+#   then runs `npm test` again so tests that need the built Urtzi.exe run too.
+#   The self-test (Test-Urtzi.cmd) opens windows on a desktop; on GitHub's runner it is informative only.
+name: test
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  node:
+    name: npm test (${{ matrix.os }}, Node ${{ matrix.node }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        node: [18, 22]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm test
+
+  windows-app:
+    name: Windows app build
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build Urtzi.exe
+        shell: pwsh
+        run: |
+          & powershell.exe -NoProfile -ExecutionPolicy Bypass -File build.ps1
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path Urtzi.exe)) { throw 'build.ps1 failed' }
+          Get-Item Urtzi.exe | Format-List Name,Length
+      - name: npm test with the built Urtzi.exe
+        run: npm test
+      - name: Self-test (informative on the runner)
+        continue-on-error: true
+        timeout-minutes: 10
+        shell: cmd
+        run: Test-Urtzi.cmd --no-pause
