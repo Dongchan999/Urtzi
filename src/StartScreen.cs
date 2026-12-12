@@ -20,6 +20,7 @@ namespace Urtzi {
         readonly List<string> backStack=new List<string>(), forwardStack=new List<string>();
         bool onStart;
         string shownResource;
+        string pendingAnchor;   // "#id" of a link to another file, taken by OpenPath (Program.cs)
         static readonly string[] Readable={".html",".htm",".svg",".txt",".md",".docx",".pdf",".xlsx",".hwpx",".jsonl"};
 
         internal bool OnStartScreen {get{return onStart;}}
@@ -116,30 +117,52 @@ namespace Urtzi {
         internal void FollowLink(string href) {
             href=(href ?? "").Trim();
             if(href.StartsWith("urtzi:",StringComparison.OrdinalIgnoreCase)) { AppLink(href); return; }
-            if(href.StartsWith("#")) { status.Text="문서 안의 위치로 이동하는 링크는 아직 지원하지 않습니다."; return; }
+            if(href.StartsWith("#")) { JumpInDocument(href,true); return; }
             Uri web;
             if(Uri.TryCreate(href,UriKind.Absolute,out web) && (web.Scheme==Uri.UriSchemeHttp || web.Scheme==Uri.UriSchemeHttps)) {
+                // A page sent from Chrome linking to its own address with #id: stay in the page when the id is here.
+                if(web.Fragment.Length>1 && JumpInDocument(href,false)) return;
                 try { Process.Start(new ProcessStartInfo(web.AbsoluteUri) {UseShellExecute=true}); status.Text="기본 브라우저로 엽니다: "+web.Host; }
                 catch(Exception e) { status.Text="링크를 열 수 없습니다: "+e.Message; }
                 return;
             }
-            if(web!=null && web.IsFile) { OpenLocal(web.LocalPath); return; }
+            if(web!=null && web.IsFile) { OpenLocal(web.LocalPath,web.Fragment.TrimStart('#')); return; }
             if(Regex.IsMatch(href,@"^[A-Za-z][A-Za-z0-9+.\-]*:") && !Regex.IsMatch(href,@"^[A-Za-z]:[\\/]")) {
                 status.Text="이 형식의 링크는 열 수 없습니다."; return;
             }
             if(currentPath==null) { status.Text="상대 링크는 파일로 연 문서에서만 따라갈 수 있습니다."; return; }
             string local=href;
+            int hash=local.IndexOf('#');
+            string fragment=hash>=0 ? local.Substring(hash+1) : null;
             int cut=local.IndexOfAny(new[]{'#','?'}); if(cut>=0) local=local.Substring(0,cut);
             try {
                 local=Uri.UnescapeDataString(local).Replace('/',Path.DirectorySeparatorChar);
-                OpenLocal(Path.Combine(Path.GetDirectoryName(currentPath),local));
+                OpenLocal(Path.Combine(Path.GetDirectoryName(currentPath),local),fragment);
             } catch(Exception e) { status.Text="링크를 따라갈 수 없습니다: "+e.Message; }
         }
-        void OpenLocal(string path) {
+        // fragment: the link's #id without '#', or null. A link to the open file only moves within it;
+        // another file opens and then goes to that id.
+        void OpenLocal(string path,string fragment=null) {
             string target;
             try { target=Path.GetFullPath(path); } catch(Exception e) { status.Text="링크를 따라갈 수 없습니다: "+e.Message; return; }
+            if(!String.IsNullOrEmpty(fragment) && currentPath!=null && String.Equals(target,currentPath,StringComparison.OrdinalIgnoreCase)) {
+                JumpInDocument("#"+fragment,true); return;
+            }
             if(!File.Exists(target)) { status.Text="링크한 파일을 찾을 수 없습니다: "+Path.GetFileName(target); return; }
-            ReadFile(target);
+            pendingAnchor=String.IsNullOrEmpty(fragment) ? null : "#"+fragment;
+            try { ReadFile(target); } finally { pendingAnchor=null; }
+        }
+        // In-document links (#id): scroll to the element with that id (engine/native-document.js anchor).
+        // False when the link points outside the open document, or, unless reportMissing, when the id
+        // is not in it (a Chrome page's full address then opens in the browser as before).
+        bool JumpInDocument(string href,bool reportMissing) {
+            bool found;
+            if(!view.ShowAnchor(href,out found) || (!found && !reportMissing)) return false;
+            string id=href.Substring(href.IndexOf('#')+1);
+            try { id=Uri.UnescapeDataString(id); } catch(Exception) {}
+            if(!found) status.Text="이 문서에서 #"+id+" 위치를 찾지 못했습니다.";
+            else status.Text=id.Length==0 || id.Equals("top",StringComparison.OrdinalIgnoreCase) ? "문서 맨 위로 이동했습니다." : "문서 안의 위치로 이동했습니다: #"+id;
+            return true;
         }
         void AppLink(string href) {
             string rest=href.Substring("urtzi:".Length), action=rest, query="";

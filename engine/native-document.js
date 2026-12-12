@@ -282,6 +282,31 @@ var nativeDocument = (function (engine) {
     for (const source of commands) { if(!source.href) continue; const c=visibleCommand(source); if(c) visible.push(c); }
     return engine.linkAt(visible,x,y) || '';
   }
+  // In-document link: '#id', or the page's own address with '#id' (a page sent from Chrome
+  // keeps its address in <meta name="urtzi-source">). Returns the y to scroll to (the target's
+  // line, revealing it in a scrolled table), -1 when no element has that id, -2 when the link
+  // points outside this document.
+  function anchor(href) {
+    href = String(href || '').trim();
+    const hash = href.indexOf('#');
+    if (hash < 0 || !doc) return -2;
+    if (hash > 0) {
+      let source = '';
+      (function walk(n) {
+        if (!n || source) return;
+        if (n.tag === 'meta' && n.attrs && n.attrs.name === 'urtzi-source') source = n.attrs.content || '';
+        for (const c of n.children || []) walk(c);
+      })(doc.dom);
+      // The same address, written with or without percent-encoding.
+      const same = (u) => { try { return decodeURI(u); } catch (e) { return u; } };
+      const page = source.split('#')[0];
+      if (!page || same(href.slice(0, hash)) !== same(page)) return -2;
+    }
+    const offset = engine.anchorOffset(doc, href.slice(hash + 1));
+    if (offset < 0) return -1;
+    const y = locate(offset, true);
+    return y >= 0 ? y : doc.height || 0;
+  }
   function step() {
     if (doc.sections) return 0;
     const result = engine.solveStep(doc, { budget: 32, timeMs: 3 });
@@ -328,5 +353,5 @@ var nativeDocument = (function (engine) {
     }
     return JSON.stringify(tables);
   }
-  return { inspectAt, inspectFrame, docMap, examples, sidePanes, tops, memoryFor, summaryRequest, readSummary, open, openStart, openSettings, openBoard, openPlan, fontLoad, fontFaces, fontUse, fontWidth, fileKind, openHwpx, hwpxSkipped: hwpxSkippedJson, planCall, planCandidates, memoryNote, memoryEvent, memoryWithout, memorySearch, reportCurrent, reportText, webRead, openSheet, sheetCells, openText, openWord, imageSources, accessibleTables, layout, viewport, nearest, scrollTable, step, locate, linkAt };
+  return { anchor, inspectAt, inspectFrame, docMap, examples, sidePanes, tops, memoryFor, summaryRequest, readSummary, open, openStart, openSettings, openBoard, openPlan, fontLoad, fontFaces, fontUse, fontWidth, fileKind, openHwpx, hwpxSkipped: hwpxSkippedJson, planCall, planCandidates, memoryNote, memoryEvent, memoryWithout, memorySearch, reportCurrent, reportText, webRead, openSheet, sheetCells, openText, openWord, imageSources, accessibleTables, layout, viewport, nearest, scrollTable, step, locate, linkAt };
 })(UrtziEngine);

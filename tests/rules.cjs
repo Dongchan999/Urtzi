@@ -28,6 +28,24 @@ for (const d of ['보고서', '일기', '비밀']) fs.mkdirSync(path.join(docs, 
 fs.writeFileSync(path.join(docs, '보고서', 'r.html'), '<h1>보고</h1><p>매출은 3월에 늘었다.</p>');
 fs.writeFileSync(path.join(docs, '일기', 'd.html'), '<p>오늘은 병원에 다녀왔다.</p>');
 fs.writeFileSync(path.join(docs, '비밀', 'k.txt'), '비밀번호 1234');
+
+// A root written through a link (macOS /var -> /private/var, a Windows junction) still
+// grades the real files the MCP server hands over, and the other way round.
+{
+  const link = path.join(work, 'docs-link');
+  fs.symlinkSync(docs, link, process.platform === 'win32' ? 'junction' : 'dir');
+  const viaLink = Object.assign(Rl.empty(link), { grades: [{ path: '비밀/', grade: 'blocked' }] });
+  const viaReal = Object.assign(Rl.empty(fs.realpathSync(docs)), { grades: [{ path: '비밀/', grade: 'blocked' }] });
+  for (const r of [viaLink, viaReal]) for (const base of [link, docs, fs.realpathSync(docs)]) {
+    assert.equal(Rl.gradeOf(r, path.join(base, '비밀', 'k.txt')), 'blocked', r.root + ' / ' + base);
+    assert.equal(Rl.gradeOf(r, path.join(base, '비밀', 'new.txt')), 'blocked', 'a file not made yet');
+    assert.equal(Rl.gradeOf(r, path.join(base, '보고서', 'r.html')), 'normal');
+  }
+  const abs = Object.assign(Rl.empty(work), { grades: [{ path: path.join(link, '일기').replace(/\\/g, '/') + '/', grade: 'sensitive' }] });
+  assert.equal(Rl.gradeOf(abs, path.join(fs.realpathSync(docs), '일기', 'd.html')), 'sensitive', 'absolute pattern through a link');
+  assert.equal(Rl.gradeOf(abs, path.join(fs.realpathSync(docs), '보고서', 'r.html')), 'normal');
+  fs.unlinkSync(link);
+}
 fs.writeFileSync(path.join(docs, 'free.html'), '<p>공개 글</p>');
 
 // 2. the person's commands

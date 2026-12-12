@@ -96,10 +96,38 @@ function matcher(pattern) {
   }
   return new RegExp('^' + re + '$', 'i');
 }
-function relative(r, file) {
-  const rel = path.relative(r.root, path.resolve(file));
+// A path with its links resolved: the deepest folder that exists goes through
+// realpath and the rest is kept as written. The MCP server hands over real paths
+// (macOS /var is /private/var; Windows junctions and moved Documents folders), while
+// rules.json keeps the root as the person wrote it, so both sides are compared real.
+function real(p) {
+  let head = path.resolve(p), tail = [];
+  for (;;) {
+    try { return path.join(fs.realpathSync(head), ...tail); } catch (_) { /* not there yet */ }
+    const up = path.dirname(head);
+    if (up === head) return path.resolve(p);
+    tail.unshift(path.basename(head)); head = up;
+  }
+}
+// An absolute pattern with links resolved in its folder part (up to the first "*").
+const realPatterns = new Map();
+function realPattern(p) {
+  if (realPatterns.has(p)) return realPatterns.get(p);
+  const unix = p.replace(/\\/g, '/'), star = unix.indexOf('*');
+  let cut = star < 0 ? unix.length : unix.lastIndexOf('/', star);
+  if (star < 0 && unix.endsWith('/')) cut = unix.length - 1;
+  const out = cut > 0 ? real(unix.slice(0, cut)).replace(/\\/g, '/') + unix.slice(cut) : unix;
+  realPatterns.set(p, out);
+  return out;
+}
+function within(root, file) {
+  const rel = path.relative(root, file);
   if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return null;
   return rel.split(path.sep).join('/');
+}
+function relative(r, file) {
+  const plain = within(r.root, path.resolve(file));
+  return plain != null ? plain : within(real(r.root), real(file));
 }
 // A pattern that starts with a drive (C:\ or C:/), a UNC share (\\server) or "/" is
 // absolute and is matched against the full path; the app writes these when the person
@@ -110,10 +138,17 @@ function fullPath(file) { return path.resolve(file).replace(/\\/g, '/'); }
 function gradeOf(r, file) {
   if (!r) return 'normal';
   const rel = relative(r, file), full = fullPath(file);
+  let realFull = null;
   let g = r.default || 'normal';
   for (const rule of r.grades) {
-    const target = isAbsolutePattern(rule.path) ? full : rel;
-    if (target != null && matcher(rule.path).test(target)) g = rule.grade;
+    const m = matcher(rule.path);
+    let hit;
+    if (isAbsolutePattern(rule.path)) {
+      // The app writes the path it opened; the file may arrive by another way to the
+      // same place, so a miss is tried again with links resolved on both sides.
+      hit = m.test(full) || matcher(realPattern(rule.path)).test(realFull || (realFull = real(file).replace(/\\/g, '/')));
+    } else hit = rel != null && m.test(rel);
+    if (hit) g = rule.grade;
   }
   return g;
 }
